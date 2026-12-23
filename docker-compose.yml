@@ -1,36 +1,69 @@
+# Kurulum: ./kur.sh   Ayarlar: .env (şablonu .env.example)
 name: dino-hesap
+
+x-ortak: &ortak
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
 
 services:
   api:
-    build:
-      context: ./server
-    env_file:
-      - ./server/.env
+    <<: *ortak
+    build: ./server
+    env_file: .env
     environment:
       PORT: 3001
       AKTARIM_URL: http://aktarim:8080
+      # Cari arama, Netsis'e aktarımla aynı sunucu ve kullanıcıyı kullanır.
+      CARI_SQL_SERVER: ${NETSIS_SQL_SERVER:-}
+      CARI_SQL_USER: ${NETSIS_SQL_USER:-}
+      CARI_SQL_PASSWORD: ${NETSIS_SQL_PASSWORD:-}
+      CARI_SQL_DATABASE: ${NETSIS_SIRKET:-TEST2026}
+      CARI_SQL_ENCRYPT: "false"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/health"]
+      interval: 10s
+      start_period: 20s
+      retries: 6
     depends_on:
-      - aktarim
-    restart: unless-stopped
+      aktarim:
+        condition: service_healthy
 
-  # Netsis kontrol servisi. Dışarıya açılmaz; yalnızca api erişir.
+  # Netsis kontrol ve aktarım servisi. Dışarıya açılmaz; yalnızca api erişir.
   aktarim:
-    build:
-      context: ./aktarim
-    env_file:
-      - ./aktarim/.env
+    <<: *ortak
+    build: ./aktarim
     environment:
+      AKTARIM_ANAHTAR: ${AKTARIM_ANAHTAR:-}
+      NETSIS_SQL_SERVER: ${NETSIS_SQL_SERVER:-}
+      NETSIS_SQL_USER: ${NETSIS_SQL_USER:-}
+      NETSIS_SQL_PASSWORD: ${NETSIS_SQL_PASSWORD:-}
+      NETSIS_SIRKETLER: ${NETSIS_SIRKETLER:-}
+      NETSIS_CANLI_ONAY: ${NETSIS_CANLI_ONAY:-}
+      OPENSSL_CONF: ${NETSIS_OPENSSL_CONF:-/etc/ssl/openssl.cnf}
       YEDEK_KLASORU: /yedek
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      start_period: 20s
+      retries: 6
     volumes:
       # Geri alınan belgelerin Netsis'ten silinmeden önceki satırları
       - ./netsis-yedek:/yedek
-    restart: unless-stopped
 
   web:
-    build:
-      context: .
+    <<: *ortak
+    build: .
     ports:
       - "${WEB_PORT:-8090}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      start_period: 10s
+      retries: 6
     depends_on:
-      - api
-    restart: unless-stopped
+      api:
+        condition: service_healthy

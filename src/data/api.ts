@@ -820,40 +820,23 @@ export async function fetchEndOfDayReport(args: {
   return (await res.json()) as { ok: boolean; report: EndOfDayReport }
 }
 
-export async function deleteDataByDateDepot(args: {
-  userName: string
-  date: string
-  depot: string
-}): Promise<{ ok: boolean; deleted?: Record<string, unknown>; message?: string }> {
-  const qs = new URLSearchParams()
-  qs.set('date', args.date)
-  qs.set('depot', args.depot)
-  const res = await fetch(`/api/admin/data?${qs.toString()}`, {
-    method: 'DELETE',
-    headers: { 'x-user': args.userName },
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    return { ok: false, message: text || `HTTP ${res.status}` }
-  }
-  return (await res.json()) as { ok: boolean; deleted?: Record<string, unknown> }
+export type SilinecekPozisyon = { depo: string; kod: string; ad: string; fatura: number; tahsilat: number; hesap: 'yok' | 'taslak' | 'onay' | 'kapali'; aktarilmis: boolean }
+export type SilmeIstegi =
+  | { tur: 'dosya'; dosya: string }
+  | { tur: 'gun'; tarih: string; depo: string; butunDepolar: boolean }
+  | { tur: 'pozisyon'; tarih: string; depo: string; pozisyonlar: string[] }
+
+/** Günün pozisyonları ve silinirse gidecek kayıt sayıları. */
+export async function silineceklerGetir(tarih: string): Promise<SilinecekPozisyon[]> {
+  const res = await fetch(`/api/admin/veri?date=${encodeURIComponent(tarih)}`)
+  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `HTTP ${res.status}`)
+  return ((await res.json()) as { pozisyonlar: SilinecekPozisyon[] }).pozisyonlar
 }
 
-export async function deleteDataByImportFile(args: {
-  userName: string
-  fileName: string
-}): Promise<{ ok: boolean; deleted?: Record<string, unknown>; message?: string }> {
-  const qs = new URLSearchParams()
-  qs.set('fileName', args.fileName)
-  const res = await fetch(`/api/admin/import-file?${qs.toString()}`, {
-    method: 'DELETE',
-    headers: { 'x-user': args.userName },
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    return { ok: false, message: text || `HTTP ${res.status}` }
-  }
-  return (await res.json()) as { ok: boolean; deleted?: Record<string, unknown> }
+export async function veriSil(istek: SilmeIstegi): Promise<{ fatura: number; tahsilat: number; hesap: number }> {
+  const res = await fetch('/api/admin/veri', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(istek) })
+  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `HTTP ${res.status}`)
+  return ((await res.json()) as { silinen: { fatura: number; tahsilat: number; hesap: number } }).silinen
 }
 
 export interface ManimDekontCandidate {

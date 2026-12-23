@@ -14,12 +14,39 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Açılışta Manim, ISMS ve Netsis bağlantılarının durumu siyah pencereye yazılır.
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 
-## Kurulum (sunucu)
-1. SQL Server'da boş `DinoHesap` veritabanını ve ona yetkili bir kullanıcı oluşturun. Tablolar ilk açılışta kendiliğinden kurulur.
-2. `.env.example` dosyasını `server/.env` adıyla kopyalayıp doldurun. Netsis (`CARI_SQL_…`) için yalnızca okuma yetkili kullanıcı yeterlidir.
-3. `aktarim/.env.example` dosyasını `aktarim/.env` adıyla kopyalayıp doldurun. `AKTARIM_ANAHTAR` iki dosyada aynı olmalı. SQL kullanıcısının hedef şirkette okuma ve yazma yetkisi olmalı. `mkdir netsis-yedek && chown 1654 netsis-yedek` ile yedek klasörünü hazırlayın.
-4. `docker compose up -d --build` (adres: `:8090`, `WEB_PORT` ile değişir)
-5. İlk yöneticiyi `x-admin-secret` başlığıyla `POST /api/users` üzerinden açın.
+## Kurulum (Ubuntu, Docker)
+Gerekenler: Docker Engine ve Compose eklentisi (https://docs.docker.com/engine/install/ubuntu/). Sunucunun uygulama veritabanı, Netsis, ISMS (1433) ve Manim adreslerine ağdan erişebilmesi gerekir.
+
+1. **Veritabanı.** SQL Server'da (SSMS ile) boş veritabanını ve kullanıcısını açın; tablolar ilk açılışta kendiliğinden kurulur:
+   ```sql
+   CREATE DATABASE DinoHesap COLLATE Turkish_CI_AS;
+   GO
+   CREATE LOGIN dinohesap WITH PASSWORD = 'buraya-güçlü-şifre';
+   GO
+   USE DinoHesap;
+   CREATE USER dinohesap FOR LOGIN dinohesap;
+   ALTER ROLE db_owner ADD MEMBER dinohesap;
+   ```
+2. **Dosyalar.** Proje klasöründe paketi oluşturup sunucuya kopyalayın (şifreler ve yerel ayarlar pakete girmez):
+   ```powershell
+   git archive -o DinoHesap.tar.gz --prefix=dinohesap/ main
+   scp DinoHesap.tar.gz kullanici@sunucu:
+   ```
+3. **Kurulum.** Sunucuda:
+   ```bash
+   tar xzf DinoHesap.tar.gz && cd dinohesap
+   ./kur.sh      # .env dosyasını ve gizli anahtarları oluşturur
+   nano .env     # veritabanı, Netsis, Manim ve ISMS bilgileri
+   ./kur.sh      # kurar, ilk yöneticiyi sorar, bağlantıları denetler
+   ```
+   Uygulama `http://sunucu:8090` adresinde açılır (`WEB_PORT` ile değişir) ve sunucu yeniden başlayınca kendiliğinden kalkar.
+
+- **Güncelleme:** 2. adımı yineleyin, sunucuda `tar` ile üzerine açıp `./kur.sh` çalıştırın. `.env`, `netsis-yedek` ve veritabanı korunur.
+- **Bu bilgisayardaki verileri taşımak:** uygulamayı kapatın, `sqlcmd -S "(localdb)\DinoHesap" -Q "BACKUP DATABASE DinoHesap TO DISK='D:\DinoHesap.bak'"` ile yedek alın ve sunucudaki SQL Server'a `DinoHesap` adıyla geri yükleyin. Sonra 1. adımdaki kullanıcıyı bu veritabanında oluşturun. Kullanıcılar, ayarlar ve hesaplar birlikte gelir.
+- **Eski SQL Server:** Netsis bağlantısı "SSL Handshake" ya da "pre-login" hatası verirse `.env` içinde `NETSIS_OPENSSL_CONF` satırını açıp `./kur.sh` çalıştırın.
+- **Yedek:** `DinoHesap` veritabanını, `.env` dosyasını ve `netsis-yedek` klasörünü yedekleyin.
+- **Günlükler:** `docker compose logs --tail 100 api` (ya da `aktarim`, `web`).
+- **Dış ağdan kullanım:** bağlantı şifresizdir (http). İnternete açmadan önce önüne HTTPS sağlayan bir sunucu koyun ya da VPN kullanın.
 
 ## Kullanıcı rolleri
 - **Admin:** her şey; hesabı yeniden açma, aktarımı geri alma, ayarlar ve veri silme.
@@ -38,7 +65,7 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 
 **Netsis veritabanını değiştirme:** Yönetici, **Yönetim > Veritabanı** bölümüne adı yazar, **Bağlantıyı dene** ile kontrol edip kaydeder. Bakiye ve cari aramanın veritabanı da orada, ayrı alandadır; boşsa `CARI_SQL_DATABASE` kullanılır. SQL sunucusu, kullanıcı ve şifre ekrandan değişmez. `NETSIS_SIRKETLER` doluysa yalnızca oradaki adlar açılır.
 
-**Canlı şirkete geçiş:** Adı TEST ile başlamayan her veritabanı canlı sayılır ve yalnızca kontrol edilebilir. Yazmak için adını `aktarim/.env` içinde `NETSIS_CANLI_ONAY` listesine ekleyip servisi yeniden başlatın. Ekranda kırmızı uyarı görünür; her aktarım ve geri alma şirket adı yazılarak onaylanır. Otomatik aktarım canlı şirkette ayrıca, bir kez şirket adı yazılarak açılır; veritabanı değişince kapanır. Yerel çalıştırmada (BAT) canlıya yazma hep kapalıdır.
+**Canlı şirkete geçiş:** Adı TEST ile başlamayan her veritabanı canlı sayılır ve yalnızca kontrol edilebilir. Yazmak için adını sunucudaki `.env` dosyasında `NETSIS_CANLI_ONAY` listesine ekleyip `./kur.sh` çalıştırın. Ekranda kırmızı uyarı görünür; her aktarım ve geri alma şirket adı yazılarak onaylanır. Otomatik aktarım canlı şirkette ayrıca, bir kez şirket adı yazılarak açılır; veritabanı değişince kapanır. Yerel çalıştırmada (BAT) canlıya yazma hep kapalıdır.
 
 `aktarim/`, Dino Aktarım masaüstü programının kurallarını sunucuda çalıştıran .NET 8 servisidir; `aktarim/src/Kurallar` o programdan kopyalandı ve kasa çıkışı eklendi.
 

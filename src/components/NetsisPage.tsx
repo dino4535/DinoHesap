@@ -18,7 +18,6 @@ export function NetsisPage(props: {
   onTarih: (x: string) => void
   onDepo: (x: string) => void
   onPozisyon: (kod: string) => void
-  onAyarlar: () => void
 }) {
   const { tarih, depo } = props
   const anahtar = tarih && depo ? `${tarih}|${depo}` : ''
@@ -128,9 +127,6 @@ export function NetsisPage(props: {
         ) : null}
         <div className="netsis-ust-islem">
           {sonKontrol ? <span className="netsis-alt">Son kontrol<br />{formatDateTimeTr(sonKontrol)}</span> : null}
-          {props.yonetici ? (
-            <button className="btn btn-secondary" type="button" onClick={props.onAyarlar}>Ayarlar</button>
-          ) : null}
           <button className="btn btn-primary" type="button" onClick={kontrol} disabled={!anahtar || kontrolde || suren}>
             {kontrolde ? 'Kontrol ediliyor…' : 'Netsis ile kontrol et'}
           </button>

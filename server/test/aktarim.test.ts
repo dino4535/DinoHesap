@@ -71,8 +71,11 @@ it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, ger
   // Kilit: hesap açılamaz, gün ve dosya silinemez
   const h = { sourceFileDate: '2026-12-21', depotCode: 'DIST2K', positionCode: 'D2KDR01', gerekce: 'deneme açma' }
   expect(await iste('/api/mutabakat/reopen', h, 'yonetici')).toMatchObject({ durum: 409, metin: expect.stringContaining('geri alın') })
-  expect((await iste('/api/admin/data?date=2026-12-21&depot=DIST2K', undefined, 'yonetici', SIL)).durum).toBe(409)
-  expect((await iste(`/api/admin/import-file?fileName=${ad(21)}`, undefined, 'yonetici', SIL)).durum).toBe(409)
+  const sil = (govde: object) => iste('/api/admin/veri', govde, 'yonetici', SIL)
+  const g = { tarih: '2026-12-21', depo: 'DIST2K' }
+  for (const x of [{ ...g, tur: 'gun' }, { ...g, tur: 'gun', butunDepolar: true }, { tur: 'dosya', dosya: ad(21) }, { ...g, tur: 'pozisyon', pozisyonlar: ['D2KDR01'] }, { ...g, tur: 'pozisyon', pozisyonlar: ['D2KDR02', 'D2KDR01'] }])
+    expect((await sil(x)).durum, JSON.stringify(x)).toBe(409)
+  expect((await iste('/api/admin/veri?date=2026-12-21', undefined, 'yonetici')).veri.pozisyonlar.map((x: any) => [x.kod, x.hesap, x.aktarilmis])).toEqual([['D2KDR01', 'kapali', true], ['D2KDR02', 'yok', false]])
   expect((await poz(21, 'D2KDR01')).faturaSayisi).toBe(2)
 
   // Yeniden aktarma yeni kayıt açmaz, belgeler bizim sayılmaya devam eder

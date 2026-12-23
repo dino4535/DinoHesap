@@ -502,6 +502,8 @@ export default function App() {
   const [selectedDepot, setSelectedDepot] = useState<string>(initialNav.depot)
   // Import listesi gelmeden depo seçimi doğrulanmaz (adresten gelen depo silinmesin diye).
   const [importFilesLoaded, setImportFilesLoaded] = useState(false)
+  /** Veri silinince artar; aynı günün pozisyon listesi de yeniden alınır. */
+  const [veriSurumu, setVeriSurumu] = useState(0)
 
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [queueFilter, setQueueFilter] = useState<QueueStatus | 'all'>('all')
@@ -754,7 +756,7 @@ export default function App() {
         setPositions([])
       })
       .finally(() => setPositionsLoading(false))
-  }, [currentUser, selectedDataset.date, selectedDataset.depot])
+  }, [currentUser, selectedDataset.date, selectedDataset.depot, veriSurumu])
 
   useEffect(() => {
     if (!currentUser) return
@@ -2679,10 +2681,6 @@ export default function App() {
             setMutabakatStep(0)
             setPage('mutabakat')
           }}
-          onAyarlar={() => {
-            setYonetimBolumu('netsis-veritabani')
-            setPage('user-admin')
-          }}
         />
       ) : page === 'position-representative' ? (
         <>
@@ -2867,6 +2865,7 @@ export default function App() {
             onDosyalar={(l) => {
               setImportFiles(l)
               setSelectedPosition(null)
+              setVeriSurumu((n) => n + 1)
             }}
             farkLimiti={mutabakatDiffLimitTl}
             onFarkLimiti={setMutabakatDiffLimitTl}

@@ -75,7 +75,7 @@ it('başka pozisyona ve izin verilmeyen her uca kapalıdır', async () => {
     ['/api/users'], ['/api/users', { userName: 'x', password: 'deneme-1234', roleCode: 'ADMIN' }], ['/api/users/temsilci', { roleCode: 'ADMIN' }, 'PUT'],
     ['/api/netsis/durum?' + Q], ['/api/netsis/ayar'], ['/api/netsis/aktar', { date: '2026-12-21' }], [`/api/reports/end-of-day?${Q}`],
     ['/api/mutabakat-archive?' + Q], ['/api/edits'], ['/api/settings/cash-devices'], ['/api/cash-counts/receipts?' + Q], ['/api/baglantilar'],
-    ['/api/bayi-live-balances', {}], ['/api/isms-balances', {}], ['/api/cari-balances', {}], ['/api/import', {}], ['/api/admin/data?' + Q, undefined, 'DELETE'], ['/api/manim/dekont?bankName=Akbank&date=2026-12-21&amount=75'],
+    ['/api/bayi-live-balances', {}], ['/api/isms-balances', {}], ['/api/cari-balances', {}], ['/api/import', {}], ['/api/admin/veri', { tur: 'gun', tarih: '2026-12-21', depo: 'DIST2K' }, 'DELETE'], ['/api/admin/veri?date=2026-12-21'], ['/api/manim/dekont?bankName=Akbank&date=2026-12-21&amount=75'],
   ]
   const sonuc = await Promise.all(kapali.map(async ([yol, govde, yontem]) => [yol, (await iste(yol, govde, 'temsilci', yontem)).durum]))
   expect(sonuc.filter(([, d]) => d !== 403)).toEqual([])

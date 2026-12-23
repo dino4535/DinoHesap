@@ -20,7 +20,8 @@ import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdla
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
-import { AKTARILMIS_MESAJI, KILIT_SQL, aktarilmisSql, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
+import { AKTARILMIS_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
+import { silinecekler, veriSil, type SilmeKapsami } from './veriSil.js'
 import { buildPositionSkeleton, importFile, normalizeDepotCode } from './yukleme.js'
 import type { ImportPositionProgress, ImportResultFile, RawSalesFile } from './satisKayit.js'
 
@@ -2076,249 +2077,58 @@ async function isAdminAuthorized(req: express.Request, pool: mssql.ConnectionPoo
   return await requireAdminUser(pool, actor)
 }
 
-app.delete('/api/admin/data', async (req, res) => {
-  try {
-    const parsedDate = parseQueryDate(req.query.date)
-    if (!parsedDate.ok) {
-      res.status(400).send(parsedDate.error)
-      return
-    }
-    const depot = typeof req.query.depot === 'string' ? req.query.depot.trim() : ''
-    if (!parsedDate.date || !depot) {
-      res.status(400).send('date ve depot zorunlu')
-      return
-    }
+const VERI_SILME_YOLU = '/api/admin/veri'
 
+/** Silme ekranı: günün pozisyonları ve silinirse gidecek kayıt sayıları. */
+app.get(VERI_SILME_YOLU, async (req, res) => {
+  try {
+    const gun = parseQueryDate(req.query.date)
+    if (!gun.ok || !gun.date) {
+      res.status(400).send(gun.ok ? 'date zorunlu' : gun.error)
+      return
+    }
     const pool = await getPool()
     await ensureSchema(pool)
-    const ok = await isAdminAuthorized(req, pool)
-    if (!ok) {
+    if (!(await isAdminAuthorized(req, pool))) {
       res.status(403).send('Yetkisiz')
       return
     }
-
-    const r = await pool
-      .request()
-      .input('SourceFileDate', mssql.Date, parsedDate.date)
-      .input('DepotCode', mssql.NVarChar(32), depot)
-      .query(
-        `
-BEGIN TRAN;
-${KILIT_SQL}
-IF EXISTS (${aktarilmisSql('x.FileDate = @SourceFileDate AND x.DepotCode = @DepotCode')}) BEGIN ROLLBACK; THROW 50409, N'${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
-
-DECLARE @Inv TABLE (Code NVARCHAR(64) PRIMARY KEY);
-INSERT INTO @Inv (Code)
-SELECT i.invoice_code
-FROM dist2k.FACT_INVOICE i
-WHERE i.source_file_date = @SourceFileDate
-  AND i.source_depot_code = @DepotCode;
-
-DECLARE @Pay TABLE (PaymentKey NVARCHAR(300) PRIMARY KEY);
-INSERT INTO @Pay (PaymentKey)
-SELECT c.collection_code
-FROM dist2k.FACT_COLLECTION c
-WHERE c.source_file_date = @SourceFileDate
-  AND c.source_depot_code = @DepotCode;
-
-DECLARE @cPaymentAlloc INT = 0;
-DECLARE @cInvoiceAlloc INT = 0;
-DECLARE @cInvoiceDetails INT = 0;
-DECLARE @cPayments INT = 0;
-DECLARE @cCollections INT = 0;
-DECLARE @cInvoices INT = 0;
-DECLARE @cEdits INT = 0;
-DECLARE @cMutabakat INT = 0;
-DECLARE @cImportFiles INT = 0;
-
-DELETE pa FROM dbo.PaymentAllocations pa JOIN @Pay k ON k.PaymentKey = pa.PaymentKey;
-SET @cPaymentAlloc = @@ROWCOUNT;
-
-DELETE ia FROM dbo.InvoiceAllocations ia JOIN @Inv i ON i.Code = ia.InvoiceCode;
-SET @cInvoiceAlloc = @@ROWCOUNT;
-
-DELETE d FROM dist2k.FACT_INVOICE_LINE d JOIN @Inv i ON i.Code = d.invoice_code;
-SET @cInvoiceDetails = @@ROWCOUNT;
-
-DELETE ip FROM dist2k.FACT_INVOICE_PAYMENT ip JOIN @Inv i ON i.Code = ip.invoice_code;
-SET @cPayments = @@ROWCOUNT;
-
-DELETE c FROM dist2k.FACT_COLLECTION c
-WHERE c.source_file_date = @SourceFileDate
-  AND c.source_depot_code = @DepotCode;
-SET @cCollections = @@ROWCOUNT;
-
-DELETE i FROM dist2k.FACT_INVOICE i
-WHERE i.source_file_date = @SourceFileDate
-  AND i.source_depot_code = @DepotCode;
-SET @cInvoices = @@ROWCOUNT;
-
-DELETE e
-FROM dbo.AllocationEdits e
-WHERE (e.EntityType = 'invoice' AND EXISTS (SELECT 1 FROM @Inv i WHERE i.Code = e.EntityKey))
-   OR (e.EntityType = 'payment' AND EXISTS (SELECT 1 FROM @Pay p WHERE p.PaymentKey = e.EntityKey));
-SET @cEdits = @@ROWCOUNT;
-
-DELETE FROM dbo.Mutabakat
-WHERE SourceFileDate = @SourceFileDate
-  AND DepotCode = @DepotCode;
-SET @cMutabakat = @@ROWCOUNT;
-
-DELETE FROM dbo.ImportFiles
-WHERE FileDate = @SourceFileDate
-  AND DepotCode = @DepotCode;
-SET @cImportFiles = @@ROWCOUNT;
-
-DELETE FROM dbo.SatisPozisyon WHERE FileDate = @SourceFileDate AND DepotCode = @DepotCode;
-
-COMMIT;
-
-SELECT
-  @cInvoices AS invoicesDeleted,
-  @cPayments AS paymentsDeleted,
-  @cCollections AS collectionsDeleted,
-  @cInvoiceDetails AS invoiceDetailsDeleted,
-  @cInvoiceAlloc AS invoiceAllocationsDeleted,
-  @cPaymentAlloc AS paymentAllocationsDeleted,
-  @cEdits AS allocationEditsDeleted,
-  @cMutabakat AS mutabakatDeleted,
-  @cImportFiles AS importFilesDeleted;
-`,
-      )
-
-    res.json({ ok: true, deleted: r.recordset?.[0] ?? {} })
+    res.json({ ok: true, pozisyonlar: await silinecekler(pool, gun.date) })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
-    // Sürücü, SQL'den gelen mesajın başına kendi adını ekleyebilir.
-    if (msg.includes(AKTARILMIS_MESAJI)) res.status(409).send(AKTARILMIS_MESAJI)
-    else res.status(500).send(msg)
+    res.status(500).send(e instanceof Error ? e.message : 'Bilinmeyen hata')
   }
 })
 
-app.delete('/api/admin/import-file', async (req, res) => {
+app.delete(VERI_SILME_YOLU, async (req, res) => {
   try {
-    const fileName = typeof req.query.fileName === 'string' ? req.query.fileName.trim() : ''
-    if (!fileName) {
-      res.status(400).send('fileName zorunlu')
+    const g = (req.body ?? {}) as Record<string, unknown>
+    const metin = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
+    const gun = parseQueryDate(g.tarih)
+    const tarih = gun.ok ? gun.date : null
+    const depo = metin(g.depo)
+    let kapsam: SilmeKapsami | null = null
+    if (g.tur === 'dosya' && metin(g.dosya)) kapsam = { tur: 'dosya', dosya: metin(g.dosya) }
+    // Bütün depoların silinmesi açıkça istenmelidir; depo unutulmuşsa istek reddedilir.
+    else if (g.tur === 'gun' && tarih && (depo || g.butunDepolar === true)) kapsam = { tur: 'gun', tarih, depo: g.butunDepolar === true ? null : depo }
+    else if (g.tur === 'pozisyon' && tarih && depo && Array.isArray(g.pozisyonlar)) {
+      const pozisyonlar = [...new Set(g.pozisyonlar.map(metin))]
+      if (pozisyonlar.length > 0 && pozisyonlar.length <= 500 && pozisyonlar.every(Boolean)) kapsam = { tur: 'pozisyon', tarih, depo, pozisyonlar }
+    }
+    if (!kapsam) {
+      res.status(400).send('Neyin silineceği eksik ya da hatalı')
       return
     }
-
     const pool = await getPool()
     await ensureSchema(pool)
-    const ok = await isAdminAuthorized(req, pool)
-    if (!ok) {
+    if (!(await isAdminAuthorized(req, pool))) {
       res.status(403).send('Yetkisiz')
       return
     }
-
-    const r = await pool
-      .request()
-      .input('FileName', mssql.NVarChar(260), fileName)
-      .query(
-        `
-BEGIN TRAN;
-${KILIT_SQL}
-
-DECLARE @Inv TABLE (Code NVARCHAR(64) PRIMARY KEY);
-INSERT INTO @Inv (Code)
-SELECT i.invoice_code
-FROM dist2k.FACT_INVOICE i
-WHERE i.source_file_name = @FileName;
-
-DECLARE @Dataset TABLE (SourceFileDate DATE NOT NULL, SourceDepotCode NVARCHAR(32) NOT NULL, PRIMARY KEY (SourceFileDate, SourceDepotCode));
-INSERT INTO @Dataset (SourceFileDate, SourceDepotCode)
-SELECT DISTINCT i.source_file_date, i.source_depot_code
-FROM dist2k.FACT_INVOICE i
-WHERE i.source_file_name = @FileName
-  AND i.source_file_date IS NOT NULL
-  AND i.source_depot_code IS NOT NULL
-UNION
-SELECT DISTINCT c.source_file_date, c.source_depot_code
-FROM dist2k.FACT_COLLECTION c
-WHERE c.source_file_name = @FileName
-  AND c.source_file_date IS NOT NULL
-  AND c.source_depot_code IS NOT NULL;
-
-IF EXISTS (${aktarilmisSql('EXISTS (SELECT 1 FROM @Dataset d WHERE d.SourceFileDate = x.FileDate AND d.SourceDepotCode = x.DepotCode)')}) BEGIN ROLLBACK; THROW 50409, N'${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
-
-DECLARE @Pay TABLE (PaymentKey NVARCHAR(300) PRIMARY KEY);
-INSERT INTO @Pay (PaymentKey)
-SELECT DISTINCT c.collection_code
-FROM dist2k.FACT_COLLECTION c
-WHERE c.source_file_name = @FileName;
-
--- Başka günlerin dosyalarında bu faturalara bağlı tahsilatlar olabilir; onlara dokunulmaz.
-DECLARE @Col TABLE (PaymentKey NVARCHAR(300) PRIMARY KEY);
-INSERT INTO @Col (PaymentKey)
-SELECT PaymentKey FROM @Pay;
-
-DECLARE @cPaymentAlloc INT = 0;
-DECLARE @cInvoiceAlloc INT = 0;
-DECLARE @cInvoiceDetails INT = 0;
-DECLARE @cPayments INT = 0;
-DECLARE @cCollections INT = 0;
-DECLARE @cInvoices INT = 0;
-DECLARE @cEdits INT = 0;
-DECLARE @cMutabakat INT = 0;
-DECLARE @cImportFiles INT = 0;
-
-DELETE pa FROM dbo.PaymentAllocations pa JOIN @Pay k ON k.PaymentKey = pa.PaymentKey;
-SET @cPaymentAlloc = @@ROWCOUNT;
-
-DELETE ia FROM dbo.InvoiceAllocations ia JOIN @Inv i ON i.Code = ia.InvoiceCode;
-SET @cInvoiceAlloc = @@ROWCOUNT;
-
-DELETE d FROM dist2k.FACT_INVOICE_LINE d JOIN @Inv i ON i.Code = d.invoice_code;
-SET @cInvoiceDetails = @@ROWCOUNT;
-
-DELETE ip FROM dist2k.FACT_INVOICE_PAYMENT ip WHERE EXISTS (SELECT 1 FROM @Inv i WHERE i.Code = ip.invoice_code);
-SET @cPayments = @@ROWCOUNT;
-
-DELETE c FROM dist2k.FACT_COLLECTION c WHERE EXISTS (SELECT 1 FROM @Col k WHERE k.PaymentKey = c.collection_code);
-SET @cCollections = @@ROWCOUNT;
-
-DELETE i FROM dist2k.FACT_INVOICE i JOIN @Inv x ON x.Code = i.invoice_code;
-SET @cInvoices = @@ROWCOUNT;
-
-DELETE e
-FROM dbo.AllocationEdits e
-WHERE (e.EntityType = 'invoice' AND EXISTS (SELECT 1 FROM @Inv i WHERE i.Code = e.EntityKey))
-   OR (e.EntityType = 'payment' AND EXISTS (SELECT 1 FROM @Pay p WHERE p.PaymentKey = e.EntityKey));
-SET @cEdits = @@ROWCOUNT;
-
-DELETE m
-FROM dbo.Mutabakat m
-JOIN @Dataset d ON d.SourceFileDate = m.SourceFileDate AND d.SourceDepotCode = m.DepotCode;
-SET @cMutabakat = @@ROWCOUNT;
-
-DELETE p
-FROM dbo.SatisPozisyon p
-JOIN @Dataset d ON d.SourceFileDate = p.FileDate AND d.SourceDepotCode = p.DepotCode;
-
-DELETE FROM dbo.ImportFiles WHERE FileName = @FileName;
-SET @cImportFiles = @@ROWCOUNT;
-
-COMMIT;
-
-SELECT
-  @cInvoices AS invoicesDeleted,
-  @cPayments AS paymentsDeleted,
-  @cCollections AS collectionsDeleted,
-  @cInvoiceDetails AS invoiceDetailsDeleted,
-  @cInvoiceAlloc AS invoiceAllocationsDeleted,
-  @cPaymentAlloc AS paymentAllocationsDeleted,
-  @cEdits AS allocationEditsDeleted,
-  @cMutabakat AS mutabakatDeleted,
-  @cImportFiles AS importFilesDeleted;
-`,
-      )
-
-    res.json({ ok: true, deleted: r.recordset?.[0] ?? {} })
+    const r = await veriSil(pool, kapsam)
+    if (r.durum === 'aktarilmis') res.status(409).send(r.mesaj)
+    else res.json({ ok: true, silinen: { fatura: r.fatura, tahsilat: r.tahsilat, hesap: r.hesap } })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
-    // Sürücü, SQL'den gelen mesajın başına kendi adını ekleyebilir.
-    if (msg.includes(AKTARILMIS_MESAJI)) res.status(409).send(AKTARILMIS_MESAJI)
-    else res.status(500).send(msg)
+    res.status(500).send(e instanceof Error ? e.message : 'Bilinmeyen hata')
   }
 })
 

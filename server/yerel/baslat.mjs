@@ -4,12 +4,11 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import readline from 'node:readline'
 import util from 'node:util'
-import { Writable } from 'node:stream'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import dotenv from 'dotenv'
+import { baglantilariYaz, ilkYonetici } from '../kurulum.mjs'
 import mssql, { ORNEK, YEREL, baglantiHatasi } from './surucu.mjs'
 
 const sunucu = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -55,13 +54,6 @@ function disBaglantilar(ayar) {
   return { CARI2_SQL_ENCRYPT: 'false', ...eski, ...izinli(ayar) }
 }
 
-async function baglantilariYaz(anahtar) {
-  const r = await fetch(`http://127.0.0.1:${API}/api/baglantilar`, { headers: { 'x-admin-secret': anahtar } }).catch(() => null)
-  if (!r?.ok) return
-  yaz('\nBağlantılar:')
-  for (const b of (await r.json()).baglantilar) yaz(`  ${b.ad.padEnd(7)} ${b.durum === 'tamam' ? 'çalışıyor' : b.durum === 'yok' ? 'tanımlı değil' : 'ÇALIŞMIYOR'}${b.durum === 'yok' ? '' : `: ${b.mesaj}`}`)
-}
-
 const portAcik = (port) =>
   new Promise((tamam) => {
     const s = net.connect({ port, host: '127.0.0.1' })
@@ -105,44 +97,6 @@ async function veritabani() {
   }
   await ana.request().query(`IF DB_ID('${VERITABANI}') IS NULL CREATE DATABASE ${VERITABANI} COLLATE Turkish_CI_AS`)
   await ana.close()
-}
-
-/** Konsoldan satır okur; gizli sorularda yazılanlar ekranda görünmez. */
-function konsol() {
-  let sessiz = false
-  const cikti = new Writable({ write: (x, _k, bitti) => (sessiz || process.stdout.write(x), bitti()) })
-  const rl = readline.createInterface({ input: process.stdin, output: cikti, terminal: Boolean(process.stdin.isTTY) })
-  const satirlar = rl[Symbol.asyncIterator]()
-  rl.on('SIGINT', () => kapat(0))
-  return {
-    kapat: () => rl.close(),
-    async sor(soru, gizli = false) {
-      process.stdout.write(soru)
-      sessiz = gizli
-      const { value, done } = await satirlar.next()
-      sessiz = false
-      if (gizli) process.stdout.write('\n')
-      if (done) throw new Error('Kullanıcı oluşturulmadan pencere kapatıldı.')
-      return value.trim()
-    },
-  }
-}
-
-async function ilkYonetici(anahtar) {
-  const h = { 'Content-Type': 'application/json', 'x-admin-secret': anahtar }
-  const r = await fetch(`http://127.0.0.1:${API}/api/users`, { headers: h })
-  if (!r.ok) throw new Error(`Veritabanı hazırlanamadı: ${await r.text()}`)
-  if ((await r.json()).users.length > 0) return
-  yaz('\nİlk açılış: yönetici kullanıcısını oluşturun. Uygulamaya bununla gireceksiniz.')
-  const k = konsol()
-  let ad = ''
-  let sifre = ''
-  while (!ad) ad = await k.sor('Kullanıcı adı: ')
-  while (sifre.length < 6) sifre = await k.sor('Şifre (en az 6 karakter): ', true)
-  k.kapat()
-  const y = await fetch(`http://127.0.0.1:${API}/api/users`, { method: 'POST', headers: h, body: JSON.stringify({ userName: ad, password: sifre, roleCode: 'ADMIN' }) })
-  if (!y.ok) throw new Error(`Kullanıcı oluşturulamadı: ${await y.text()}`)
-  yaz(`${ad} oluşturuldu.`)
 }
 
 const surecler = []
@@ -202,14 +156,14 @@ async function ana() {
     AUTH_TOKEN_SECRET: fs.readFileSync(oturum, 'utf8'), ADMIN_SECRET: yonetici, AKTARIM_URL: `http://127.0.0.1:${AKTARIM}`, AKTARIM_ANAHTAR: aktarimAnahtar,
   })
   await Promise.all([bekle('Uygulama sunucusu', `http://127.0.0.1:${API}/api/health`), bekle('Netsis kontrol servisi', `http://127.0.0.1:${AKTARIM}/saglik`)])
-  await ilkYonetici(yonetici)
+  await ilkYonetici(`http://127.0.0.1:${API}`, yonetici, () => kapat(0))
   await vite.preview({ root: kok, preview: { port: WEB, strictPort: true, host: '127.0.0.1' }, logLevel: 'warn' })
 
   yaz(`\nHazır: ${adres}`)
   if (!ayar.NETSIS_SQL_USER || !ayar.NETSIS_SQL_PASSWORD) yaz(`Netsis bağlantısı tanımlı değil: cari arama ve Netsis kontrolü çalışmaz.\nTanımlamak için ${ayarDosyasi} dosyasına kullanıcı ve şifreyi yazıp uygulamayı yeniden açın.`)
   yaz('Kapatmak için bu pencereyi kapatın.')
   tarayici()
-  await baglantilariYaz(yonetici)
+  await baglantilariYaz(`http://127.0.0.1:${API}`, yonetici)
 }
 
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => kapat(0))

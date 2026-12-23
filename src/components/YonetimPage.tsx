@@ -71,7 +71,7 @@ export function YonetimPage(props: {
         ) : null}
         {bolum === 'kullanicilar' ? <Kullanicilar userName={userName} bildir={bildir} /> : null}
         {bolum === 'hesap' ? <HesapAyarlari userName={userName} dosyalar={props.dosyalar} farkLimiti={props.farkLimiti} onFarkLimiti={props.onFarkLimiti} bildir={bildir} /> : null}
-        {bolum === 'silme' ? <VeriSilme userName={userName} dosyalar={props.dosyalar} onDosyalar={props.onDosyalar} bildir={bildir} /> : null}
+        {bolum === 'silme' ? <VeriSilme userName={userName} dosyalar={props.dosyalar} tarih={props.tarih} depo={props.depo} onDosyalar={props.onDosyalar} bildir={bildir} /> : null}
         {netsisAcildi ? (
           <div hidden={!netsisMi(bolum)}>
             <NetsisAyarlar bolum={netsisMi(bolum) ? bolum : 'netsis-veritabani'} tarih={props.tarih} depo={props.depo} onDurum={setNetsisDurumu} />

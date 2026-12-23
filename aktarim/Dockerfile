@@ -9,7 +9,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 ENV TZ=Europe/Istanbul
 COPY --from=build /cikti .
-# Bağlanan klasörün sahibi sunucuda app (uid 1654) olmalı: chown 1654 netsis-yedek
+COPY openssl-eski.cnf .
+# Bağlanan klasörün sahibi sunucuda app (uid 1654) olmalı; kur.sh ayarlar.
 RUN mkdir /yedek && chown app /yedek
 USER app
 EXPOSE 8080

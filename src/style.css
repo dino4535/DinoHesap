@@ -3324,7 +3324,7 @@ td.fark-var {
 .netsis-tablo tbody tr:hover td { background: var(--bg-subtle); }
 .netsis-tablo tbody tr.secili td { background: var(--primary-soft); }
 .netsis-tablo tbody tr.secili .netsis-rozet.hazir { background: var(--surface); }
-.netsis .td-num, .yatan .td-num, .modal .netsis-tablo .td-num, .netsis-onay-tablo .td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.netsis .td-num, .yonetim .td-num, .yatan .td-num, .modal .netsis-tablo .td-num, .netsis-onay-tablo .td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .netsis-no { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .netsis-bos-satir { padding: 26px 20px !important; color: var(--muted); }
 .netsis-durum { min-width: 170px; }
@@ -3438,10 +3438,6 @@ td.fark-var {
 .yonetim-cihaz { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto 100px; align-items: center; gap: 14px; }
 .yonetim-cihaz .btn { margin-left: 0; }
 .yonetim-cihazlar form { margin-top: 14px; padding: 16px; border-radius: var(--radius-sm); background: var(--bg-subtle); }
-.yonetim-gunler ul { display: flex; flex-direction: column; gap: 8px; list-style: none; }
-.yonetim-gunler li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; overflow-wrap: anywhere; }
-.yonetim-gunler li > span { display: flex; flex-direction: column; }
-.yonetim-gunler li button { flex: none; color: var(--bad); font-weight: 500; }
 
 @media (max-width: 1050px) {
   .yonetim { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -3550,6 +3546,11 @@ body.rapor-acik { overflow: hidden; }
 .queue-seg.status-onay, .queue-chip.status-onay .queue-chip-dot { background: var(--primary); }
 .queue-badge.status-onay { background: var(--primary-soft); color: var(--primary-2); }
 .card.queue-onay { border-color: var(--primary); }
+.silme-tur { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 20px 16px; }
+.silme-kapsam { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 0 20px 16px; }
+.silme-kapsam .netsis-alan { width: 180px; }
+.silme-kapsam .btn { margin-left: auto; white-space: nowrap; }
+.silme-ad { overflow-wrap: anywhere; }
 .yonetim-pozisyonlar { margin: 18px 0; }
 .yonetim-pozisyonlar input[type='search'] { width: 100%; margin: 10px 0 8px; }
 .yonetim-pozisyonlar > div:last-child { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
