@@ -44,8 +44,11 @@ describe('gunSonuOzeti', () => {
   }
   const o = gunSonuOzeti(v)
   it('satış toplamı', () => {
-    expect(o.toplam).toEqual({ fatura: 3, musteri: 2, miktar: 15, brut: 255.5, iskonto: 5.5, net: 250, iskontoluFatura: 1, iptal: 1, iptalTutari: 70, odeme: { nakit: 100, havale: 100, vadeli: 50, kart: 0 }, tahsilat: { nakit: 59, banka: 20, adet: 3 } })
+    expect(o.toplam).toEqual({ fatura: 3, musteri: 2, miktar: 1.5, brut: 255.5, iskonto: 5.5, net: 250, iskontoluFatura: 1, iptal: 1, iptalTutari: 70, odeme: { nakit: 100, havale: 100, vadeli: 50, kart: 0 }, tahsilat: { nakit: 59, banka: 20, adet: 3 } })
     expect(o.urunler[0].ad).toBe('Çok')
+  })
+  it('miktar her yerde karton (10 paket) olarak verilir', () => {
+    expect([o.pozisyonlar.map((p) => p.miktar), o.urunler.map((u) => u.miktar)]).toEqual([[1.2, 0.3], [1.4, 0.1]])
   })
   it('kapanan pozisyonun nakdi torbasıyla aynıdır; açık hesaplar ayrı bildirilir', () => {
     const p = o.pozisyonlar[0]

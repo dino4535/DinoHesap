@@ -149,7 +149,7 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
           <div className="net"><span>Net satış</span><b>{formatMoney(t.net)}</b></div>
         </div>
         <dl className="rapor-sayilar">
-          <div><dt>Satış miktarı</dt><dd>{adet(t.miktar)} adet</dd></div>
+          <div><dt>Satış miktarı</dt><dd>{adet(t.miktar)} karton</dd></div>
           <div><dt>Fatura</dt><dd>{adet(t.fatura)}</dd></div>
           <div><dt>Müşteri</dt><dd>{adet(t.musteri)}</dd></div>
           <div><dt>Fatura ortalaması</dt><dd>{t.fatura ? formatMoney(t.net / t.fatura) : '-'}</dd></div>
@@ -203,7 +203,7 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
         <div className="rapor-tablo">
           <table>
             <thead>
-              <tr><th>Pozisyon</th><th className="metin">Temsilci</th><th>Fatura</th><th>Miktar</th><th>İskonto</th><th>Net satış</th>{odemeler.map((x) => <th key={x.k}>{x.ad.replace(' satış', '')}</th>)}<th>Nakit tahsilat</th><th>Torba</th><th>Fark</th></tr>
+              <tr><th>Pozisyon</th><th className="metin">Temsilci</th><th>Fatura</th><th>Miktar (karton)</th><th>İskonto</th><th>Net satış</th>{odemeler.map((x) => <th key={x.k}>{x.ad.replace(' satış', '')}</th>)}<th>Nakit tahsilat</th><th>Torba</th><th>Fark</th></tr>
             </thead>
             <tbody>
               {o.pozisyonlar.map((p) => (
@@ -241,13 +241,13 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
         <h2>Ürünler</h2>
         <div className="rapor-tablo">
           <table>
-            <thead><tr><th>Ürün</th><th>Miktar</th><th>Tutar</th><th>Satıştaki payı</th></tr></thead>
+            <thead><tr><th>Ürün</th><th>Miktar (karton)</th><th>Tutar</th><th>Satıştaki payı</th></tr></thead>
             <tbody>
               {o.urunler.map((u) => (
                 <tr key={u.kod}><th scope="row">{u.ad || u.kod}</th><td>{adet(u.miktar)}</td><td>{formatMoney(u.tutar)}</td><td>{yuzde(u.tutar, urunToplam)}</td></tr>
               ))}
             </tbody>
-            <tfoot><tr><th scope="row">{o.urunler.length} ürün</th><td>{adet(o.urunler.reduce((a, u) => a + u.miktar, 0))}</td><td>{formatMoney(urunToplam)}</td><td></td></tr></tfoot>
+            <tfoot><tr><th scope="row">{o.urunler.length} ürün</th><td>{adet(t.miktar)}</td><td>{formatMoney(urunToplam)}</td><td></td></tr></tfoot>
           </table>
         </div>
       </section>

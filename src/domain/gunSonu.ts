@@ -27,6 +27,9 @@ export type SatisToplami = {
 }
 export type PozisyonSatisi = SatisToplami & { kod: string; ad: string; temsilci: string; hesap: SatisVerisi['pozisyonlar'][number]['hesap'] }
 
+/** Dosyadaki miktar pakettir; raporda karton (10 paket) gösterilir. Netsis'e yazılan miktar değişmez. */
+const KARTON = 10
+const karton = (paket: number) => Math.round((paket / KARTON) * 100) / 100
 const kurus = (n: number) => Math.round(n * 100) / 100
 const TUR: Record<PaymentType, keyof OdemeDagilimi> = { NAKIT: 'nakit', VADETAH: 'nakit', HAVALE: 'havale', VADETAHHAV: 'havale', BANKCARD: 'kart', VADELI: 'vadeli' }
 
@@ -63,8 +66,8 @@ export function faturaDagilimi(f: SatisVerisi['faturalar'][number]): OdemeDagili
 const bos = (): SatisToplami => ({ fatura: 0, musteri: 0, miktar: 0, brut: 0, iskonto: 0, net: 0, iskontoluFatura: 0, iptal: 0, iptalTutari: 0, odeme: { nakit: 0, havale: 0, vadeli: 0, kart: 0 }, tahsilat: { nakit: 0, banka: 0, adet: 0 } })
 
 export function gunSonuOzeti(v: SatisVerisi) {
-  const satirlar = new Map<string, PozisyonSatisi>(v.pozisyonlar.map((p) => [p.kod, { ...bos(), kod: p.kod, ad: p.ad, temsilci: p.temsilci, hesap: p.hesap, miktar: p.miktar }]))
-  const toplam = { ...bos(), miktar: v.pozisyonlar.reduce((t, p) => t + p.miktar, 0) }
+  const satirlar = new Map<string, PozisyonSatisi>(v.pozisyonlar.map((p) => [p.kod, { ...bos(), kod: p.kod, ad: p.ad, temsilci: p.temsilci, hesap: p.hesap, miktar: karton(p.miktar) }]))
+  const toplam = { ...bos(), miktar: karton(v.pozisyonlar.reduce((t, p) => t + p.miktar, 0)) }
   const musteriler = new Map<SatisToplami, Set<string>>()
   for (const f of v.faturalar) {
     const o = faturaDagilimi(f)
@@ -108,7 +111,7 @@ export function gunSonuOzeti(v: SatisVerisi) {
   return {
     toplam,
     pozisyonlar,
-    urunler: [...v.urunler].sort((a, b) => b.tutar - a.tutar || a.sira - b.sira),
+    urunler: v.urunler.map((u) => ({ ...u, miktar: karton(u.miktar) })).sort((a, b) => b.tutar - a.tutar || a.sira - b.sira),
     acik: pozisyonlar.filter((p) => !p.hesap).map((p) => p.kod),
     hesap: { kapanan: kapanan.length, torba: hesap('torba'), girilen: hesap('girilen'), banka: hesap('banka'), duzeltme: hesap('duzeltme'), fark: hesap('fark') },
   }
