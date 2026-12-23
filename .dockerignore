@@ -1,8 +1,10 @@
 node_modules
 dist
 dist-ssr
-.env
-.env.*
+**/.env
+**/.env.*
+server
+aktarim
 .git
 .vscode
 npm-debug.log*

@@ -6,6 +6,7 @@ export default defineConfig({
   // Sunucu testleri server/ klasöründe ayrı çalışır.
   test: { include: ['src/**/*.test.ts'] },
   server: {
+    watch: { ignored: ['**/aktarim/**', '**/server/**'] },
     proxy: {
       '/api': process.env.API_ADRESI ?? 'http://localhost:3001',
     },

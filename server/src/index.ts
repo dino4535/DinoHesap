@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
 import { ensureSchema } from './schema.js'
+import { netsisUclari } from './netsisUclar.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
@@ -46,14 +47,31 @@ const env = {
   cariSqlDatabase: process.env.CARI_SQL_DATABASE ?? process.env.DINO_SQL_DATABASE ?? '',
   cariSqlPort: process.env.CARI_SQL_PORT ? Number(process.env.CARI_SQL_PORT) : undefined,
   cariSqlEncrypt: (process.env.CARI_SQL_ENCRYPT ?? process.env.SQL_ENCRYPT ?? 'true').toLowerCase() !== 'false',
-  cariSqlTrustServerCertificate: (process.env.CARI_SQL_TRUST_SERVER_CERT ?? process.env.SQL_TRUST_SERVER_CERT ?? 'true').toLowerCase() !== 'false',
+  cariSqlTrustServerCertificate:
+    (process.env.CARI_SQL_TRUST_SERVER_CERT ?? process.env.SQL_TRUST_SERVER_CERT ?? 'true').toLowerCase() !== 'false',
   ismsSqlServer: process.env.CARI2_SQL_SERVER ?? process.env.ISMS_SQL_SERVER ?? '',
   ismsSqlUser: process.env.CARI2_SQL_USER ?? process.env.ISMS_SQL_USER ?? '',
   ismsSqlPassword: process.env.CARI2_SQL_PASSWORD ?? process.env.ISMS_SQL_PASSWORD ?? '',
   ismsSqlDatabase: process.env.CARI2_SQL_DATABASE ?? process.env.ISMS_SQL_DATABASE ?? '',
-  ismsSqlPort: process.env.CARI2_SQL_PORT ? Number(process.env.CARI2_SQL_PORT) : process.env.ISMS_SQL_PORT ? Number(process.env.ISMS_SQL_PORT) : undefined,
-  ismsSqlEncrypt: (process.env.CARI2_SQL_ENCRYPT ?? process.env.ISMS_SQL_ENCRYPT ?? process.env.SQL_ENCRYPT ?? 'true').toLowerCase() !== 'false',
-  ismsSqlTrustServerCertificate: (process.env.CARI2_SQL_TRUST_SERVER_CERT ?? process.env.ISMS_SQL_TRUST_SERVER_CERT ?? process.env.SQL_TRUST_SERVER_CERT ?? 'true').toLowerCase() !== 'false',
+  ismsSqlPort: process.env.CARI2_SQL_PORT
+    ? Number(process.env.CARI2_SQL_PORT)
+    : process.env.ISMS_SQL_PORT
+      ? Number(process.env.ISMS_SQL_PORT)
+      : undefined,
+  ismsSqlEncrypt:
+    (
+      process.env.CARI2_SQL_ENCRYPT ??
+      process.env.ISMS_SQL_ENCRYPT ??
+      process.env.SQL_ENCRYPT ??
+      'true'
+    ).toLowerCase() !== 'false',
+  ismsSqlTrustServerCertificate:
+    (
+      process.env.CARI2_SQL_TRUST_SERVER_CERT ??
+      process.env.ISMS_SQL_TRUST_SERVER_CERT ??
+      process.env.SQL_TRUST_SERVER_CERT ??
+      'true'
+    ).toLowerCase() !== 'false',
   ismsSqlSchema: process.env.CARI2_SQL_SCHEMA ?? process.env.ISMS_SQL_SCHEMA ?? 'dbo',
   ismsSqlTable: process.env.CARI2_SQL_TABLE ?? process.env.ISMS_SQL_TABLE ?? 'Cari$',
   port: process.env.PORT ? Number(process.env.PORT) : 3001,
@@ -147,7 +165,12 @@ async function syncManimConfigFromEnvironment() {
     parsedFromFiles.LOGIN_URL,
     env.manimLoginUrl,
   ])
-  const nextAuthPath = firstNonEmpty([process.env.MANIM_AUTH_PATH, parsedFromFiles.MANIM_AUTH_PATH, env.manimAuthPath, '/auth/login'])
+  const nextAuthPath = firstNonEmpty([
+    process.env.MANIM_AUTH_PATH,
+    parsedFromFiles.MANIM_AUTH_PATH,
+    env.manimAuthPath,
+    '/auth/login',
+  ])
   const nextUser = firstNonEmpty([
     process.env.MANIM_USER,
     process.env.MANIM_USERNAME,
@@ -159,7 +182,10 @@ async function syncManimConfigFromEnvironment() {
   ])
   const nextPassword = firstNonEmpty([process.env.MANIM_PASSWORD, parsedFromFiles.MANIM_PASSWORD, env.manimPassword])
   const nextToken = firstNonEmpty([process.env.MANIM_TOKEN, parsedFromFiles.MANIM_TOKEN, env.manimToken])
-  const skewRaw = firstNonEmpty([process.env.MANIM_TOKEN_REFRESH_SKEW_SEC, parsedFromFiles.MANIM_TOKEN_REFRESH_SKEW_SEC])
+  const skewRaw = firstNonEmpty([
+    process.env.MANIM_TOKEN_REFRESH_SKEW_SEC,
+    parsedFromFiles.MANIM_TOKEN_REFRESH_SKEW_SEC,
+  ])
   const skew = Number(skewRaw)
 
   env.manimBaseUrl = nextBaseUrl
@@ -229,7 +255,9 @@ function buildCounterId(args: { rawId?: unknown; transactionDateTime?: unknown }
   if (time) {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:[.:](\d{1,6}))?/.exec(time)
     if (m) {
-      const ms = String(m[7] ?? '000').slice(0, 3).padEnd(3, '0')
+      const ms = String(m[7] ?? '000')
+        .slice(0, 3)
+        .padEnd(3, '0')
       return `${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}${m[6]}${ms}`
     }
   }
@@ -366,17 +394,14 @@ async function loadManimReceipts(accountId: string): Promise<ManimReceiptCandida
         const obj = r as any
         const receiptNo = String(obj?.receiptNo ?? '').trim()
         const receiptDate = String(obj?.receiptDate ?? '').trim()
-        const amount = typeof obj?.receiptAmount === 'number' ? obj.receiptAmount : toNumberFlexible(obj?.receiptAmount) ?? 0
+        const amount =
+          typeof obj?.receiptAmount === 'number' ? obj.receiptAmount : (toNumberFlexible(obj?.receiptAmount) ?? 0)
         const direction = typeof obj?.direction === 'string' ? obj.direction : undefined
         const explanation = typeof obj?.explanation === 'string' ? obj.explanation : undefined
         const receiptStatusCode = String(obj?.receiptStatus?.code ?? '').trim() || undefined
         const correspondentCode =
-          String(
-            obj?.correspondentCode ??
-              obj?.correspondent?.code ??
-              obj?.correspondent?.erpCode ??
-              '',
-          ).trim() || undefined
+          String(obj?.correspondentCode ?? obj?.correspondent?.code ?? obj?.correspondent?.erpCode ?? '').trim() ||
+          undefined
         const correspondentLabel = String(obj?.correspondent?.label ?? '').trim() || undefined
         const bankAccountId = typeof obj?.bankAccount?._id === 'string' ? obj.bankAccount._id : accountId
         const bankAccountLabel = typeof obj?.bankAccount?.label === 'string' ? obj.bankAccount.label : undefined
@@ -691,7 +716,10 @@ async function loadManimReceiptsRemote(args: {
     .map((obj) => {
       const receiptNo = String(obj?.receiptNo ?? '').trim()
       const receiptDate = String(obj?.receiptDate ?? '').trim()
-      const amount = typeof obj?.receiptAmount === 'number' ? (obj.receiptAmount as number) : toNumberFlexible(obj?.receiptAmount) ?? 0
+      const amount =
+        typeof obj?.receiptAmount === 'number'
+          ? (obj.receiptAmount as number)
+          : (toNumberFlexible(obj?.receiptAmount) ?? 0)
       const direction = typeof obj?.direction === 'string' ? obj.direction : undefined
       const explanation = typeof obj?.explanation === 'string' ? obj.explanation : undefined
       const receiptStatusCode =
@@ -702,13 +730,13 @@ async function loadManimReceiptsRemote(args: {
               : '') ??
             '',
         ).trim() || undefined
-      const correspondentObj = typeof obj?.correspondent === 'object' && obj?.correspondent ? (obj.correspondent as Record<string, unknown>) : null
+      const correspondentObj =
+        typeof obj?.correspondent === 'object' && obj?.correspondent
+          ? (obj.correspondent as Record<string, unknown>)
+          : null
       const correspondentCode =
         String(
-          obj?.correspondentCode ??
-            (correspondentObj?.code as unknown) ??
-            (correspondentObj?.erpCode as unknown) ??
-            '',
+          obj?.correspondentCode ?? (correspondentObj?.code as unknown) ?? (correspondentObj?.erpCode as unknown) ?? '',
         ).trim() || undefined
       const correspondentLabel = String(correspondentObj?.label ?? '').trim() || undefined
       if (!receiptNo || !receiptDate || !Number.isFinite(amount)) return null
@@ -738,7 +766,9 @@ let ismsPoolPromise: Promise<mssql.ConnectionPool> | null = null
 function getPool() {
   if (!poolPromise) {
     if (/^hesapkapatma$/i.test(env.sqlDatabase.trim())) {
-      throw new Error('SQL_DATABASE eski HesapKapatma veritabanını gösteriyor. Bu uygulama kendi veritabanıyla (DinoHesap) çalışır.')
+      throw new Error(
+        'SQL_DATABASE eski HesapKapatma veritabanını gösteriyor. Bu uygulama kendi veritabanıyla (DinoHesap) çalışır.',
+      )
     }
     if (!env.sqlServer || !env.sqlUser || !env.sqlPassword || !env.sqlDatabase) {
       throw new Error('SQL bağlantı env değişkenleri eksik: SQL_SERVER, SQL_USER, SQL_PASSWORD, SQL_DATABASE')
@@ -761,7 +791,9 @@ function getPool() {
 function getCariPool() {
   if (!cariPoolPromise) {
     if (!env.cariSqlServer || !env.cariSqlUser || !env.cariSqlPassword || !env.cariSqlDatabase) {
-      throw new Error('Cari SQL bağlantı env değişkenleri eksik: CARI_SQL_SERVER, CARI_SQL_USER, CARI_SQL_PASSWORD, CARI_SQL_DATABASE')
+      throw new Error(
+        'Cari SQL bağlantı env değişkenleri eksik: CARI_SQL_SERVER, CARI_SQL_USER, CARI_SQL_PASSWORD, CARI_SQL_DATABASE',
+      )
     }
     cariPoolPromise = new mssql.ConnectionPool({
       server: env.cariSqlServer,
@@ -781,7 +813,9 @@ function getCariPool() {
 function getIsmsPool() {
   if (!ismsPoolPromise) {
     if (!env.ismsSqlServer || !env.ismsSqlUser || !env.ismsSqlPassword || !env.ismsSqlDatabase) {
-      throw new Error('ISMS SQL bağlantı env değişkenleri eksik: CARI2_SQL_SERVER, CARI2_SQL_USER, CARI2_SQL_PASSWORD, CARI2_SQL_DATABASE')
+      throw new Error(
+        'ISMS SQL bağlantı env değişkenleri eksik: CARI2_SQL_SERVER, CARI2_SQL_USER, CARI2_SQL_PASSWORD, CARI2_SQL_DATABASE',
+      )
     }
     ismsPoolPromise = new mssql.ConnectionPool({
       server: env.ismsSqlServer,
@@ -805,7 +839,8 @@ function parseYmdDateText(value: unknown) {
   const yyyy = Number(m[1])
   const mm = Number(m[2])
   const dd = Number(m[3])
-  if (!Number.isFinite(yyyy) || !Number.isFinite(mm) || !Number.isFinite(dd)) return { ok: false as const, error: 'Tarih formatı geçersiz' }
+  if (!Number.isFinite(yyyy) || !Number.isFinite(mm) || !Number.isFinite(dd))
+    return { ok: false as const, error: 'Tarih formatı geçersiz' }
   const d = new Date(Date.UTC(yyyy, mm - 1, dd))
   if (Number.isNaN(d.getTime())) return { ok: false as const, error: 'Tarih formatı geçersiz' }
   return { ok: true as const, date: s }
@@ -844,15 +879,48 @@ async function fetchCariBorcBakiyeleri(args: { asOfDateYmd: string; cariCodes: s
     .request()
     .input('TableName', mssql.NVarChar(128), 'TBLCAHAR')
     .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU', 'CHKODU', 'CH_KODU', 'CARI_CODE', 'CUST_CODE'])
-  const dateCol = pickColumnName(colsUpper, ['TARIH', 'TAR', 'ISLEM_TARIHI', 'ISLEMTARIHI', 'TARIHSAAT', 'TARIH_SAAT', 'DATE_', 'TRH'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+    'CHKODU',
+    'CH_KODU',
+    'CARI_CODE',
+    'CUST_CODE',
+  ])
+  const dateCol = pickColumnName(colsUpper, [
+    'TARIH',
+    'TAR',
+    'ISLEM_TARIHI',
+    'ISLEMTARIHI',
+    'TARIHSAAT',
+    'TARIH_SAAT',
+    'DATE_',
+    'TRH',
+  ])
   if (!codeCol || !dateCol) {
     throw new Error('TBLCAHAR kolonları tespit edilemedi (cari kodu / tarih)')
   }
 
-  const balanceColCandidate = pickColumnName(colsUpper, ['BAKIYE', 'CARIBAKIYE', 'CARI_BAKIYE', 'BAK', 'NETBAKIYE', 'NET_BAKIYE'])
+  const balanceColCandidate = pickColumnName(colsUpper, [
+    'BAKIYE',
+    'CARIBAKIYE',
+    'CARI_BAKIYE',
+    'BAK',
+    'NETBAKIYE',
+    'NET_BAKIYE',
+  ])
   const borcCol = pickColumnName(colsUpper, ['BORC', 'BORC_TUTAR', 'BORC_TUTARI', 'DEBIT', 'DB'])
   const alacakCol = pickColumnName(colsUpper, ['ALACAK', 'ALACAK_TUTAR', 'ALACAK_TUTARI', 'CREDIT', 'CR'])
 
@@ -932,6 +1000,7 @@ type ScreenPermissions = {
   canMutabakat: boolean
   canBayiHavaleMatch: boolean
   canPositionRepresentative: boolean
+  canNetsisAktarim: boolean
   canUserAdmin: boolean
 }
 
@@ -944,9 +1013,23 @@ function normalizeRoleCode(value: string): RoleCode {
 
 function defaultPermissionsForRole(roleCode: RoleCode): ScreenPermissions {
   if (roleCode === 'ADMIN') {
-    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: true }
+    return {
+      canMain: true,
+      canMutabakat: true,
+      canBayiHavaleMatch: true,
+      canPositionRepresentative: true,
+      canNetsisAktarim: true,
+      canUserAdmin: true,
+    }
   }
-  return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: false }
+  return {
+    canMain: true,
+    canMutabakat: true,
+    canBayiHavaleMatch: true,
+    canPositionRepresentative: true,
+    canNetsisAktarim: roleCode === 'PLAN_MUHASEBE',
+    canUserAdmin: false,
+  }
 }
 
 const MUTABAKAT_DIFF_LIMIT_SETTING_KEY = 'MutabakatDiffLimitTl'
@@ -965,8 +1048,13 @@ function normalizePermissions(input: unknown, fallback: ScreenPermissions): Scre
   return {
     canMain: typeof obj.canMain === 'boolean' ? obj.canMain : fallback.canMain,
     canMutabakat: typeof obj.canMutabakat === 'boolean' ? obj.canMutabakat : fallback.canMutabakat,
-    canBayiHavaleMatch: typeof obj.canBayiHavaleMatch === 'boolean' ? obj.canBayiHavaleMatch : fallback.canBayiHavaleMatch,
-    canPositionRepresentative: typeof obj.canPositionRepresentative === 'boolean' ? obj.canPositionRepresentative : fallback.canPositionRepresentative,
+    canBayiHavaleMatch:
+      typeof obj.canBayiHavaleMatch === 'boolean' ? obj.canBayiHavaleMatch : fallback.canBayiHavaleMatch,
+    canPositionRepresentative:
+      typeof obj.canPositionRepresentative === 'boolean'
+        ? obj.canPositionRepresentative
+        : fallback.canPositionRepresentative,
+    canNetsisAktarim: typeof obj.canNetsisAktarim === 'boolean' ? obj.canNetsisAktarim : fallback.canNetsisAktarim,
     canUserAdmin: typeof obj.canUserAdmin === 'boolean' ? obj.canUserAdmin : fallback.canUserAdmin,
   }
 }
@@ -984,9 +1072,9 @@ async function upsertUserPermissions(
     .input('CanMutabakat', mssql.Bit, permissions.canMutabakat)
     .input('CanBayiHavaleMatch', mssql.Bit, permissions.canBayiHavaleMatch)
     .input('CanPositionRepresentative', mssql.Bit, permissions.canPositionRepresentative)
+    .input('CanNetsisAktarim', mssql.Bit, permissions.canNetsisAktarim)
     .input('CanUserAdmin', mssql.Bit, permissions.canUserAdmin)
-    .input('UpdatedBy', mssql.NVarChar(64), actorUserName)
-    .query(`
+    .input('UpdatedBy', mssql.NVarChar(64), actorUserName).query(`
 MERGE dbo.UserScreenPermissions WITH (HOLDLOCK) AS t
 USING (SELECT
   @UserName AS UserName,
@@ -994,6 +1082,7 @@ USING (SELECT
   @CanMutabakat AS CanMutabakat,
   @CanBayiHavaleMatch AS CanBayiHavaleMatch,
   @CanPositionRepresentative AS CanPositionRepresentative,
+  @CanNetsisAktarim AS CanNetsisAktarim,
   @CanUserAdmin AS CanUserAdmin,
   @UpdatedBy AS UpdatedBy
 ) AS s
@@ -1004,20 +1093,18 @@ WHEN MATCHED THEN
     CanMutabakat = s.CanMutabakat,
     CanBayiHavaleMatch = s.CanBayiHavaleMatch,
     CanPositionRepresentative = s.CanPositionRepresentative,
+    CanNetsisAktarim = s.CanNetsisAktarim,
     CanUserAdmin = s.CanUserAdmin,
     UpdatedBy = s.UpdatedBy,
     UpdatedAt = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN
-  INSERT (UserName, CanMain, CanMutabakat, CanBayiHavaleMatch, CanPositionRepresentative, CanUserAdmin, UpdatedBy)
-  VALUES (s.UserName, s.CanMain, s.CanMutabakat, s.CanBayiHavaleMatch, s.CanPositionRepresentative, s.CanUserAdmin, s.UpdatedBy);
+  INSERT (UserName, CanMain, CanMutabakat, CanBayiHavaleMatch, CanPositionRepresentative, CanNetsisAktarim, CanUserAdmin, UpdatedBy)
+  VALUES (s.UserName, s.CanMain, s.CanMutabakat, s.CanBayiHavaleMatch, s.CanPositionRepresentative, s.CanNetsisAktarim, s.CanUserAdmin, s.UpdatedBy);
 `)
 }
 
 async function verifyUser(pool: mssql.ConnectionPool, userName: string, password: string) {
-  const r = await pool
-    .request()
-    .input('UserName', mssql.NVarChar(64), userName)
-    .query(`
+  const r = await pool.request().input('UserName', mssql.NVarChar(64), userName).query(`
 SELECT TOP 1
   u.UserName,
   u.PasswordSalt,
@@ -1029,6 +1116,7 @@ SELECT TOP 1
   p.CanMutabakat,
   p.CanBayiHavaleMatch,
   p.CanPositionRepresentative,
+  p.CanNetsisAktarim,
   p.CanUserAdmin
 FROM dbo.Users u
 LEFT JOIN dbo.UserScreenPermissions p ON p.UserName = u.UserName
@@ -1047,6 +1135,7 @@ WHERE u.UserName = @UserName
         CanMutabakat: boolean | null
         CanBayiHavaleMatch: boolean | null
         CanPositionRepresentative: boolean | null
+        CanNetsisAktarim: boolean | null
         CanUserAdmin: boolean | null
       }
     | undefined
@@ -1060,7 +1149,11 @@ WHERE u.UserName = @UserName
     canMain: row.CanMain == null ? defaults.canMain : Boolean(row.CanMain),
     canMutabakat: row.CanMutabakat == null ? defaults.canMutabakat : Boolean(row.CanMutabakat),
     canBayiHavaleMatch: row.CanBayiHavaleMatch == null ? defaults.canBayiHavaleMatch : Boolean(row.CanBayiHavaleMatch),
-    canPositionRepresentative: row.CanPositionRepresentative == null ? defaults.canPositionRepresentative : Boolean(row.CanPositionRepresentative),
+    canPositionRepresentative:
+      row.CanPositionRepresentative == null
+        ? defaults.canPositionRepresentative
+        : Boolean(row.CanPositionRepresentative),
+    canNetsisAktarim: row.CanNetsisAktarim == null ? defaults.canNetsisAktarim : Boolean(row.CanNetsisAktarim),
     canUserAdmin: row.CanUserAdmin == null ? defaults.canUserAdmin : Boolean(row.CanUserAdmin),
   }
   return { userName: row.UserName, roleCode, isAdmin: roleCode === 'ADMIN', permissions }
@@ -1083,7 +1176,9 @@ async function createUser(
     .input('PasswordHash', mssql.VarBinary(32), hash)
     .input('IsAdmin', mssql.Bit, roleCode === 'ADMIN')
     .input('RoleCode', mssql.NVarChar(32), roleCode)
-    .query('INSERT INTO dbo.Users (UserName, PasswordSalt, PasswordHash, IsAdmin, RoleCode) VALUES (@UserName, @PasswordSalt, @PasswordHash, @IsAdmin, @RoleCode)')
+    .query(
+      'INSERT INTO dbo.Users (UserName, PasswordSalt, PasswordHash, IsAdmin, RoleCode) VALUES (@UserName, @PasswordSalt, @PasswordHash, @IsAdmin, @RoleCode)',
+    )
   await upsertUserPermissions(pool, userName, permissions, actorUserName)
 }
 
@@ -1282,8 +1377,7 @@ async function upsertMutabakatDiffLimitTl(pool: mssql.ConnectionPool, value: num
     .request()
     .input('SettingKey', mssql.NVarChar(64), MUTABAKAT_DIFF_LIMIT_SETTING_KEY)
     .input('SettingValue', mssql.NVarChar(256), String(normalized))
-    .input('UpdatedBy', mssql.NVarChar(64), updatedBy)
-    .query(`
+    .input('UpdatedBy', mssql.NVarChar(64), updatedBy).query(`
 MERGE dbo.AppSettings WITH (HOLDLOCK) AS t
 USING (SELECT @SettingKey AS SettingKey, @SettingValue AS SettingValue, @UpdatedBy AS UpdatedBy) AS s
 ON t.SettingKey = s.SettingKey
@@ -1337,7 +1431,11 @@ app.put('/api/settings/cash-devices', async (req, res) => {
       return
     }
     const depotCode = normalizeDepotCode(req.body?.depotCode)
-    const creds = normalizeDeviceCredentials({ ip: req.body?.deviceIp, user: req.body?.deviceUser, password: req.body?.devicePassword })
+    const creds = normalizeDeviceCredentials({
+      ip: req.body?.deviceIp,
+      user: req.body?.deviceUser,
+      password: req.body?.devicePassword,
+    })
     if (!depotCode || !creds.ip || !creds.user || !creds.password) {
       res.status(400).send('Eksik alan')
       return
@@ -1355,8 +1453,7 @@ app.put('/api/settings/cash-devices', async (req, res) => {
       .input('DeviceIp', mssql.NVarChar(128), creds.ip)
       .input('DeviceUser', mssql.NVarChar(64), creds.user)
       .input('DevicePassword', mssql.NVarChar(128), creds.password)
-      .input('UpdatedBy', mssql.NVarChar(64), actor)
-      .query(`
+      .input('UpdatedBy', mssql.NVarChar(64), actor).query(`
 MERGE dbo.DepotCashDeviceSettings WITH (HOLDLOCK) AS t
 USING (SELECT @DepotCode AS DepotCode, @DeviceIp AS DeviceIp, @DeviceUser AS DeviceUser, @DevicePassword AS DevicePassword, @UpdatedBy AS UpdatedBy) AS s
 ON t.DepotCode = s.DepotCode
@@ -1380,7 +1477,11 @@ app.post('/api/settings/cash-devices/test', async (req, res) => {
       res.status(401).send('Yetkisiz')
       return
     }
-    const creds = normalizeDeviceCredentials({ ip: req.body?.deviceIp, user: req.body?.deviceUser, password: req.body?.devicePassword })
+    const creds = normalizeDeviceCredentials({
+      ip: req.body?.deviceIp,
+      user: req.body?.deviceUser,
+      password: req.body?.devicePassword,
+    })
     if (!creds.ip || !creds.user || !creds.password) {
       res.status(400).send('Eksik alan')
       return
@@ -1393,7 +1494,12 @@ app.post('/api/settings/cash-devices/test', async (req, res) => {
       return
     }
     const today = new Date().toISOString().slice(0, 10)
-    const receipts = await fetchKisanReceiptsFromDevice({ ip: creds.ip, user: creds.user, password: creds.password, dateYmd: today })
+    const receipts = await fetchKisanReceiptsFromDevice({
+      ip: creds.ip,
+      user: creds.user,
+      password: creds.password,
+      dateYmd: today,
+    })
     res.json({ ok: true, count: receipts.length })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Baglanti test edilemedi'
@@ -1432,22 +1538,34 @@ app.get('/api/cash-counts/receipts', async (req, res) => {
     const deviceRes = await pool
       .request()
       .input('DepotCode', mssql.NVarChar(32), depotCode)
-      .query('SELECT TOP 1 DeviceIp, DeviceUser, DevicePassword FROM dbo.DepotCashDeviceSettings WHERE DepotCode = @DepotCode')
-    const drow = deviceRes.recordset?.[0] as { DeviceIp?: unknown; DeviceUser?: unknown; DevicePassword?: unknown } | undefined
-    const creds = normalizeDeviceCredentials({ ip: drow?.DeviceIp, user: drow?.DeviceUser, password: drow?.DevicePassword })
+      .query(
+        'SELECT TOP 1 DeviceIp, DeviceUser, DevicePassword FROM dbo.DepotCashDeviceSettings WHERE DepotCode = @DepotCode',
+      )
+    const drow = deviceRes.recordset?.[0] as
+      | { DeviceIp?: unknown; DeviceUser?: unknown; DevicePassword?: unknown }
+      | undefined
+    const creds = normalizeDeviceCredentials({
+      ip: drow?.DeviceIp,
+      user: drow?.DeviceUser,
+      password: drow?.DevicePassword,
+    })
     if (!creds.ip || !creds.user || !creds.password) {
       res.status(400).send('Bu depo icin cihaz ayari bulunamadi')
       return
     }
 
-    const rawReceipts = await fetchKisanReceiptsFromDevice({ ip: creds.ip, user: creds.user, password: creds.password, dateYmd: dateText })
+    const rawReceipts = await fetchKisanReceiptsFromDevice({
+      ip: creds.ip,
+      user: creds.user,
+      password: creds.password,
+      dateYmd: dateText,
+    })
     const usedRes = await pool
       .request()
       .input('DeviceIp', mssql.NVarChar(128), creds.ip)
       .input('SourceFileDate', mssql.Date, excludeDate)
       .input('DepotCode', mssql.NVarChar(32), excludeDepot)
-      .input('PositionCode', mssql.NVarChar(64), excludePosition)
-      .query(`
+      .input('PositionCode', mssql.NVarChar(64), excludePosition).query(`
 SELECT ReceiptId, ReceiptDateTime
 FROM dbo.MutabakatCashReceiptUsageItems
 WHERE DeviceIp = @DeviceIp
@@ -1586,7 +1704,9 @@ app.post('/api/auth/login', async (req, res) => {
 app.post('/api/ui-events', async (req, res) => {
   try {
     const actor = String(req.header('x-user') ?? '').trim() || null
-    const eventType = String(req.body?.type ?? '').trim().toLowerCase()
+    const eventType = String(req.body?.type ?? '')
+      .trim()
+      .toLowerCase()
     const message = String(req.body?.message ?? '').trim()
     const context = req.body?.context
     if ((eventType !== 'success' && eventType !== 'error' && eventType !== 'info') || !message) {
@@ -1613,7 +1733,9 @@ app.post('/api/ui-events', async (req, res) => {
       .input('EventType', mssql.NVarChar(16), eventType)
       .input('Message', mssql.NVarChar(1024), message.slice(0, 1024))
       .input('ContextJson', mssql.NVarChar(mssql.MAX), contextJson)
-      .query('INSERT INTO dbo.UiEventLog (UserName, EventType, Message, ContextJson) VALUES (@UserName, @EventType, @Message, @ContextJson)')
+      .query(
+        'INSERT INTO dbo.UiEventLog (UserName, EventType, Message, ContextJson) VALUES (@UserName, @EventType, @Message, @ContextJson)',
+      )
     res.json({ ok: true })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
@@ -1691,6 +1813,7 @@ SELECT
   p.CanMutabakat,
   p.CanBayiHavaleMatch,
   p.CanPositionRepresentative,
+  p.CanNetsisAktarim,
   p.CanUserAdmin
 FROM dbo.Users u
 LEFT JOIN dbo.UserScreenPermissions p ON p.UserName = u.UserName
@@ -1708,8 +1831,13 @@ ORDER BY u.UserName
         permissions: {
           canMain: row.CanMain == null ? defaults.canMain : Boolean(row.CanMain),
           canMutabakat: row.CanMutabakat == null ? defaults.canMutabakat : Boolean(row.CanMutabakat),
-          canBayiHavaleMatch: row.CanBayiHavaleMatch == null ? defaults.canBayiHavaleMatch : Boolean(row.CanBayiHavaleMatch),
-          canPositionRepresentative: row.CanPositionRepresentative == null ? defaults.canPositionRepresentative : Boolean(row.CanPositionRepresentative),
+          canBayiHavaleMatch:
+            row.CanBayiHavaleMatch == null ? defaults.canBayiHavaleMatch : Boolean(row.CanBayiHavaleMatch),
+          canPositionRepresentative:
+            row.CanPositionRepresentative == null
+              ? defaults.canPositionRepresentative
+              : Boolean(row.CanPositionRepresentative),
+          canNetsisAktarim: row.CanNetsisAktarim == null ? defaults.canNetsisAktarim : Boolean(row.CanNetsisAktarim),
           canUserAdmin: row.CanUserAdmin == null ? defaults.canUserAdmin : Boolean(row.CanUserAdmin),
         },
       }
@@ -1752,8 +1880,7 @@ app.put('/api/users/:userName', async (req, res) => {
       .input('UserName', mssql.NVarChar(64), targetUserName)
       .input('IsAdmin', mssql.Bit, roleCode === 'ADMIN')
       .input('RoleCode', mssql.NVarChar(32), roleCode)
-      .input('IsActive', mssql.Bit, isActive)
-      .query(`
+      .input('IsActive', mssql.Bit, isActive).query(`
 UPDATE dbo.Users
 SET
   IsAdmin = @IsAdmin,
@@ -2152,8 +2279,15 @@ app.post('/api/position-representatives', async (req, res) => {
     const positionCode = String(req.body?.positionCode ?? '').trim()
     const representativeName = String(req.body?.representativeName ?? '').trim()
     const phoneNumber = String(req.body?.phoneNumber ?? '').trim()
-    const cariKod = String(req.body?.cariKod ?? '').trim().slice(0, 15) || null
-    const cariAd = cariKod ? String(req.body?.cariAd ?? '').trim().slice(0, 100) || null : null
+    const cariKod =
+      String(req.body?.cariKod ?? '')
+        .trim()
+        .slice(0, 15) || null
+    const cariAd = cariKod
+      ? String(req.body?.cariAd ?? '')
+          .trim()
+          .slice(0, 100) || null
+      : null
     if (!positionCode || !representativeName || !phoneNumber) {
       res.status(400).send('Eksik alan')
       return
@@ -2212,7 +2346,15 @@ WHERE PositionCode = @PositionCode
 `,
       )
     const row = readBack.recordset?.[0] as
-      | { PositionCode: string; RepresentativeName: string; PhoneNumber: string | null; CariKod: string | null; CariAd: string | null; UpdatedBy: string | null; UpdatedAt: Date }
+      | {
+          PositionCode: string
+          RepresentativeName: string
+          PhoneNumber: string | null
+          CariKod: string | null
+          CariAd: string | null
+          UpdatedBy: string | null
+          UpdatedAt: Date
+        }
       | undefined
     if (!row) {
       res.status(500).send('Kayıt okunamadı')
@@ -2431,10 +2573,7 @@ app.post('/api/import', upload.array('files'), async (req, res) => {
       })
     }
 
-    const job = enqueueImportJob(
-      queuedFiles,
-      userName,
-    )
+    const job = enqueueImportJob(queuedFiles, userName)
     res.status(202).json({
       ok: true,
       accepted: true,
@@ -2618,7 +2757,9 @@ app.get('/api/manim/dekont', async (req, res) => {
 
     const { startIso, endIso } = manimIstanbulUtcRange(targetDay)
 
-    const scored: Array<ManimReceiptCandidate & { dayDiff: number; amountDiff: number; directionPenalty: number; timeScore: number }> = []
+    const scored: Array<
+      ManimReceiptCandidate & { dayDiff: number; amountDiff: number; directionPenalty: number; timeScore: number }
+    > = []
 
     for (const acc of matchedAccounts) {
       const receipts = hasManimRemoteConfig()
@@ -2654,9 +2795,7 @@ app.get('/api/manim/dekont', async (req, res) => {
     const top = scored.slice(0, 10)
 
     const exact =
-      top.find((x) => x.amountDiff <= 0.01 && x.dayDiff === 0) ??
-      top.find((x) => x.amountDiff <= 0.01) ??
-      null
+      top.find((x) => x.amountDiff <= 0.01 && x.dayDiff === 0) ?? top.find((x) => x.amountDiff <= 0.01) ?? null
 
     const candidates = top.map((x) => ({
       receiptNo: x.receiptNo,
@@ -2702,7 +2841,9 @@ app.get('/api/manim/receipts', async (req, res) => {
     }
 
     const bankName = String(req.query.bankName ?? '').trim()
-    const allBanksRaw = String(req.query.allBanks ?? '').trim().toLowerCase()
+    const allBanksRaw = String(req.query.allBanks ?? '')
+      .trim()
+      .toLowerCase()
     const allBanks = allBanksRaw === '1' || allBanksRaw === 'true'
     const parsedDate = parseQueryDate(req.query.date)
     if (!parsedDate.ok || !parsedDate.date) {
@@ -2713,14 +2854,22 @@ app.get('/api/manim/receipts', async (req, res) => {
       res.status(400).send('date zorunlu, bankName veya allBanks=1 gönderin')
       return
     }
-    const includePreviousDayRaw = String(req.query.includePreviousDay ?? '').trim().toLowerCase()
+    const includePreviousDayRaw = String(req.query.includePreviousDay ?? '')
+      .trim()
+      .toLowerCase()
     const includePreviousDay = includePreviousDayRaw === '1' || includePreviousDayRaw === 'true'
     const parsedFrom = req.query.fromDate ? parseQueryDate(req.query.fromDate) : null
-    const onlyPendingIncomingRaw = String(req.query.onlyUntransferredIncoming ?? '').trim().toLowerCase()
+    const onlyPendingIncomingRaw = String(req.query.onlyUntransferredIncoming ?? '')
+      .trim()
+      .toLowerCase()
     const onlyPendingIncoming = onlyPendingIncomingRaw === '1' || onlyPendingIncomingRaw === 'true'
-    const onlyIncomingRaw = String(req.query.onlyIncoming ?? '').trim().toLowerCase()
+    const onlyIncomingRaw = String(req.query.onlyIncoming ?? '')
+      .trim()
+      .toLowerCase()
     const onlyIncoming = onlyPendingIncoming || onlyIncomingRaw === '1' || onlyIncomingRaw === 'true'
-    const untilNowRaw = String(req.query.untilNow ?? '').trim().toLowerCase()
+    const untilNowRaw = String(req.query.untilNow ?? '')
+      .trim()
+      .toLowerCase()
     const untilNow = untilNowRaw === '1' || untilNowRaw === 'true'
     const limitRaw = Number(req.query.limit)
     const limitCap = onlyIncoming ? 20000 : 5000
@@ -2772,7 +2921,11 @@ app.get('/api/manim/receipts', async (req, res) => {
     if (parsedFrom && parsedFrom.ok && parsedFrom.date && parsedFrom.date.getTime() < parsedDate.date.getTime()) {
       // Çok günlük aralık (en fazla 31 gün)
       const fromDay = new Date(Math.max(parsedFrom.date.getTime(), parsedDate.date.getTime() - 31 * 86400000))
-      for (const d = new Date(fromDay.getTime()); d.getTime() <= parsedDate.date.getTime(); d.setUTCDate(d.getUTCDate() + 1)) {
+      for (
+        const d = new Date(fromDay.getTime());
+        d.getTime() <= parsedDate.date.getTime();
+        d.setUTCDate(d.getUTCDate() + 1)
+      ) {
         targets.add(manimIsoDay(d))
       }
       startIso = manimIstanbulUtcRange(manimIsoDay(fromDay)).startIso
@@ -2800,11 +2953,17 @@ app.get('/api/manim/receipts', async (req, res) => {
         const day = manimIsoDay(dt)
         if (!targets.has(day)) continue
         if (onlyIncoming) {
-          const dir = String(r.direction ?? '').trim().toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          const dir = String(r.direction ?? '')
+            .trim()
+            .toLocaleLowerCase('tr-TR')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
           if (['out', 'outgoing', 'cikis', 'giden', 'withdraw', 'debit', 'borc'].includes(dir)) continue
         }
         if (onlyPendingIncoming) {
-          const st = String((r as any).receiptStatusCode ?? '').trim().toUpperCase()
+          const st = String((r as any).receiptStatusCode ?? '')
+            .trim()
+            .toUpperCase()
           if (st === 'AKTARILDI' || st.includes('TRANSFER')) continue
         }
         const row: ManimReceiptCandidate & { timeScore: number } = {
@@ -2848,10 +3007,36 @@ async function fetchCariVadesiGelmisBakiyeleri(args: { asOfDateYmd: string; cari
     .request()
     .input('TableName', mssql.NVarChar(128), 'TBLCAHAR')
     .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU', 'CHKODU', 'CH_KODU', 'CARI_CODE', 'CUST_CODE'])
-  const dateCol = pickColumnName(colsUpper, ['TARIH', 'TAR', 'ISLEM_TARIHI', 'ISLEMTARIHI', 'TARIHSAAT', 'TARIH_SAAT', 'DATE_', 'TRH'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+    'CHKODU',
+    'CH_KODU',
+    'CARI_CODE',
+    'CUST_CODE',
+  ])
+  const dateCol = pickColumnName(colsUpper, [
+    'TARIH',
+    'TAR',
+    'ISLEM_TARIHI',
+    'ISLEMTARIHI',
+    'TARIHSAAT',
+    'TARIH_SAAT',
+    'DATE_',
+    'TRH',
+  ])
   if (!codeCol || !dateCol) {
     throw new Error('TBLCAHAR kolonları tespit edilemedi (cari kodu / tarih)')
   }
@@ -2972,10 +3157,36 @@ async function fetchCariVadesiGelmemisBakiyeleri(args: { asOfDateYmd: string; ca
     .request()
     .input('TableName', mssql.NVarChar(128), 'TBLCAHAR')
     .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU', 'CHKODU', 'CH_KODU', 'CARI_CODE', 'CUST_CODE'])
-  const dateCol = pickColumnName(colsUpper, ['TARIH', 'TAR', 'ISLEM_TARIHI', 'ISLEMTARIHI', 'TARIHSAAT', 'TARIH_SAAT', 'DATE_', 'TRH'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+    'CHKODU',
+    'CH_KODU',
+    'CARI_CODE',
+    'CUST_CODE',
+  ])
+  const dateCol = pickColumnName(colsUpper, [
+    'TARIH',
+    'TAR',
+    'ISLEM_TARIHI',
+    'ISLEMTARIHI',
+    'TARIHSAAT',
+    'TARIH_SAAT',
+    'DATE_',
+    'TRH',
+  ])
   if (!codeCol || !dateCol) {
     throw new Error('TBLCAHAR kolonları tespit edilemedi (cari kodu / tarih)')
   }
@@ -3088,10 +3299,36 @@ async function fetchCariGunAlacakToplamlari(args: { dayYmd: string; cariCodes: s
     .request()
     .input('TableName', mssql.NVarChar(128), 'TBLCAHAR')
     .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU', 'CHKODU', 'CH_KODU', 'CARI_CODE', 'CUST_CODE'])
-  const dateCol = pickColumnName(colsUpper, ['TARIH', 'TAR', 'ISLEM_TARIHI', 'ISLEMTARIHI', 'TARIHSAAT', 'TARIH_SAAT', 'DATE_', 'TRH'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+    'CHKODU',
+    'CH_KODU',
+    'CARI_CODE',
+    'CUST_CODE',
+  ])
+  const dateCol = pickColumnName(colsUpper, [
+    'TARIH',
+    'TAR',
+    'ISLEM_TARIHI',
+    'ISLEMTARIHI',
+    'TARIHSAAT',
+    'TARIH_SAAT',
+    'DATE_',
+    'TRH',
+  ])
   const alacakCol = pickColumnName(colsUpper, ['ALACAK', 'ALACAK_TUTAR', 'ALACAK_TUTARI', 'CREDIT', 'CR'])
   if (!codeCol || !dateCol || !alacakCol) return new Map<string, number>()
 
@@ -3137,10 +3374,36 @@ async function fetchCariAlacakPencereToplamlari(args: { startYmd: string; endYmd
     .request()
     .input('TableName', mssql.NVarChar(128), 'TBLCAHAR')
     .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU', 'CHKODU', 'CH_KODU', 'CARI_CODE', 'CUST_CODE'])
-  const dateCol = pickColumnName(colsUpper, ['TARIH', 'TAR', 'ISLEM_TARIHI', 'ISLEMTARIHI', 'TARIHSAAT', 'TARIH_SAAT', 'DATE_', 'TRH'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+    'CHKODU',
+    'CH_KODU',
+    'CARI_CODE',
+    'CUST_CODE',
+  ])
+  const dateCol = pickColumnName(colsUpper, [
+    'TARIH',
+    'TAR',
+    'ISLEM_TARIHI',
+    'ISLEMTARIHI',
+    'TARIHSAAT',
+    'TARIH_SAAT',
+    'DATE_',
+    'TRH',
+  ])
   const alacakCol = pickColumnName(colsUpper, ['ALACAK', 'ALACAK_TUTAR', 'ALACAK_TUTARI', 'CREDIT', 'CR'])
   if (!codeCol || !dateCol || !alacakCol) return new Map<string, number>()
 
@@ -3190,11 +3453,34 @@ async function fetchIsmsBakiyeleri(args: { customerCodes: string[]; asOfDateYmd?
     .request()
     .input('SchemaName', mssql.NVarChar(128), schemaName)
     .input('TableName', mssql.NVarChar(128), tableName)
-    .query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @SchemaName AND TABLE_NAME = @TableName`)
-  const colsUpper = new Set<string>((colsRes.recordset ?? []).map((r) => String((r as any).COLUMN_NAME ?? '').trim().toUpperCase()).filter(Boolean))
+    .query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @SchemaName AND TABLE_NAME = @TableName`,
+    )
+  const colsUpper = new Set<string>(
+    (colsRes.recordset ?? [])
+      .map((r) =>
+        String((r as any).COLUMN_NAME ?? '')
+          .trim()
+          .toUpperCase(),
+      )
+      .filter(Boolean),
+  )
 
-  const codeCol = pickColumnName(colsUpper, ['CustomerCode', 'CUSTOMERCODE', 'CARKOD', 'CARIKOD', 'CARI_KOD', 'CARI_KODU'])
-  const outstandingCol = pickColumnName(colsUpper, ['InvoiceOutStandingAmountDocCur', 'INVOICEOUTSTANDINGAMOUNTDOCCUR', 'OUTSTANDING', 'KALAN', 'KALAN_TUTAR'])
+  const codeCol = pickColumnName(colsUpper, [
+    'CustomerCode',
+    'CUSTOMERCODE',
+    'CARKOD',
+    'CARIKOD',
+    'CARI_KOD',
+    'CARI_KODU',
+  ])
+  const outstandingCol = pickColumnName(colsUpper, [
+    'InvoiceOutStandingAmountDocCur',
+    'INVOICEOUTSTANDINGAMOUNTDOCCUR',
+    'OUTSTANDING',
+    'KALAN',
+    'KALAN_TUTAR',
+  ])
   const dateCol = pickColumnName(colsUpper, [
     'TARIH',
     'TAR',
@@ -3276,12 +3562,16 @@ GROUP BY l.code
 
 /** Satış dosyasındaki 16 haneli e-fatura no -> Netsis BELGE_NO (yıldan sonraki ilk sıfır atılır). */
 function netsisBelgeNoFromLegal(legalNumber: string) {
-  const s = String(legalNumber ?? '').trim().toUpperCase()
+  const s = String(legalNumber ?? '')
+    .trim()
+    .toUpperCase()
   return s.length === 16 ? s.slice(0, 7) + s.slice(8) : s
 }
 
 function collectionKeyOf(cari: string, day: string, amount: number) {
-  return `${String(cari ?? '').trim().toUpperCase()}|${String(day ?? '').slice(0, 10)}|${(Number(amount) || 0).toFixed(2)}`
+  return `${String(cari ?? '')
+    .trim()
+    .toUpperCase()}|${String(day ?? '').slice(0, 10)}|${(Number(amount) || 0).toFixed(2)}`
 }
 
 app.post('/api/bayi-live-balances', async (req, res) => {
@@ -3302,13 +3592,21 @@ app.post('/api/bayi-live-balances', async (req, res) => {
       ),
     ).slice(0, 800)
     const invoices = (Array.isArray(req.body?.invoices) ? (req.body.invoices as any[]) : [])
-      .map((x) => ({ key: String(x?.key ?? ''), cari: String(x?.cari ?? '').trim().toUpperCase(), belge: netsisBelgeNoFromLegal(String(x?.legalNumber ?? '')) }))
+      .map((x) => ({
+        key: String(x?.key ?? ''),
+        cari: String(x?.cari ?? '')
+          .trim()
+          .toUpperCase(),
+        belge: netsisBelgeNoFromLegal(String(x?.legalNumber ?? '')),
+      }))
       .filter((x) => x.key && x.cari && x.belge)
       .slice(0, 5000)
     const collections = (Array.isArray(req.body?.collections) ? (req.body.collections as any[]) : [])
       .map((x) => ({
         key: String(x?.key ?? ''),
-        cari: String(x?.cari ?? '').trim().toUpperCase(),
+        cari: String(x?.cari ?? '')
+          .trim()
+          .toUpperCase(),
         amount: Number(x?.amount) || 0,
         day: String(x?.day ?? '').slice(0, 10),
         // Netsis'e gecikmeli işlenebilen kalemler (ör. banka havalesi) için kaç gün sonrası da kabul edilsin
@@ -3331,7 +3629,14 @@ app.post('/api/bayi-live-balances', async (req, res) => {
     }
 
     if (codes.length === 0) {
-      res.json({ ok: true, asOf: new Date().toISOString(), balances: [], postedInvoiceKeys: [], postedCollectionKeys: [], groups: [] })
+      res.json({
+        ok: true,
+        asOf: new Date().toISOString(),
+        balances: [],
+        postedInvoiceKeys: [],
+        postedCollectionKeys: [],
+        groups: [],
+      })
       return
     }
 
@@ -3375,9 +3680,16 @@ SELECT CAST(CARI_KOD AS NVARCHAR(64)) AS code,
 FROM dbo.TBLCAHAR WITH (NOLOCK)
 WHERE TARIH >= @From${asOfSql}
   AND CARI_KOD IN (${names.join(', ')})`)
-      for (const row of (mov.recordset ?? []) as Array<{ code: string; belge: string | null; day: string; alacak: number }>) {
+      for (const row of (mov.recordset ?? []) as Array<{
+        code: string
+        belge: string | null
+        day: string
+        alacak: number
+      }>) {
         const code = String(row.code).trim().toUpperCase()
-        const belge = String(row.belge ?? '').trim().toUpperCase()
+        const belge = String(row.belge ?? '')
+          .trim()
+          .toUpperCase()
         if (belge) belgeSet.add(`${code}|${belge}`)
         if ((Number(row.alacak) || 0) > 0) {
           const k = collectionKeyOf(code, row.day, Number(row.alacak))
@@ -3401,7 +3713,10 @@ WHERE TARIH >= DATEADD(day, 1, @AsOf) AND ALACAK > 0
     }
 
     // --- Grup (aynı depoda aynı vergi numarası) ---------------------------------
-    const groups: Array<{ vkn: string; members: Array<{ code: string; balance: number; debtItems: Array<{ day: string; amount: number }> }> }> = []
+    const groups: Array<{
+      vkn: string
+      members: Array<{ code: string; balance: number; debtItems: Array<{ day: string; amount: number }> }>
+    }> = []
     if (depot) {
       const vknByCode = new Map<string, string>()
       for (const part of chunk(codes, 500)) {
@@ -3414,7 +3729,8 @@ WHERE TARIH >= DATEADD(day, 1, @AsOf) AND ALACAK > 0
 SELECT CAST(CARI_KOD AS NVARCHAR(64)) AS code, LTRIM(RTRIM(CAST(VERGI_NUMARASI AS NVARCHAR(32)))) AS vkn
 FROM dbo.TBLCASABIT WITH (NOLOCK)
 WHERE CARI_KOD IN (${names.join(', ')}) AND ISNULL(LTRIM(RTRIM(VERGI_NUMARASI)), '') <> ''`)
-        for (const row of (rows.recordset ?? []) as Array<{ code: string; vkn: string }>) vknByCode.set(String(row.code).trim().toUpperCase(), String(row.vkn).trim())
+        for (const row of (rows.recordset ?? []) as Array<{ code: string; vkn: string }>)
+          vknByCode.set(String(row.code).trim().toUpperCase(), String(row.vkn).trim())
       }
       const vkns = Array.from(new Set(vknByCode.values())).slice(0, 300)
       if (vkns.length > 0) {
@@ -3430,7 +3746,8 @@ WHERE CARI_KOD IN (${names.join(', ')}) AND ISNULL(LTRIM(RTRIM(VERGI_NUMARASI)),
 SELECT CAST(CARI_KOD AS NVARCHAR(64)) AS code, LTRIM(RTRIM(CAST(VERGI_NUMARASI AS NVARCHAR(32)))) AS vkn
 FROM dbo.TBLCASABIT WITH (NOLOCK)
 WHERE VERGI_NUMARASI IN (${names.join(', ')})`)
-          for (const row of (rows.recordset ?? []) as Array<{ code: string; vkn: string }>) candidates.set(String(row.code).trim().toUpperCase(), String(row.vkn).trim())
+          for (const row of (rows.recordset ?? []) as Array<{ code: string; vkn: string }>)
+            candidates.set(String(row.code).trim().toUpperCase(), String(row.vkn).trim())
         }
         // Yalnızca bu depoda işlem görmüş cariler (başka depodaki aynı VKN'li cariler gruba girmez)
         const inDepot = new Set<string>(vknByCode.keys())
@@ -3447,7 +3764,8 @@ WHERE VERGI_NUMARASI IN (${names.join(', ')})`)
 SELECT DISTINCT customer_code AS code FROM dist2k.FACT_INVOICE WHERE source_depot_code = @Depot AND customer_code IN (${names.join(', ')})
 UNION
 SELECT DISTINCT customer_code FROM dist2k.FACT_COLLECTION WHERE source_depot_code = @Depot AND customer_code IN (${names.join(', ')})`)
-          for (const row of (rows.recordset ?? []) as Array<{ code: string }>) inDepot.add(String(row.code).trim().toUpperCase())
+          for (const row of (rows.recordset ?? []) as Array<{ code: string }>)
+            inDepot.add(String(row.code).trim().toUpperCase())
         }
         const membersByVkn = new Map<string, string[]>()
         for (const [code, vkn] of candidates.entries()) {
@@ -3471,7 +3789,8 @@ SELECT DISTINCT customer_code FROM dist2k.FACT_COLLECTION WHERE source_depot_cod
           const bal = await r.query(`
 SELECT CAST(CARI_KOD AS NVARCHAR(64)) AS code, CAST(SUM(ISNULL(BORC, 0)) - SUM(ISNULL(ALACAK, 0)) AS DECIMAL(18, 2)) AS balance
 FROM dbo.TBLCAHAR WITH (NOLOCK) WHERE CARI_KOD IN (${names.join(', ')})${asOfSql} GROUP BY CARI_KOD`)
-          for (const row of (bal.recordset ?? []) as Array<{ code: string; balance: number }>) memberBalance.set(String(row.code).trim().toUpperCase(), Number(row.balance) || 0)
+          for (const row of (bal.recordset ?? []) as Array<{ code: string; balance: number }>)
+            memberBalance.set(String(row.code).trim().toUpperCase(), Number(row.balance) || 0)
           const r2 = bindAsOf(cariPool.request())
           part.forEach((c, i) => r2.input(`c${i}`, mssql.NVarChar(64), c))
           const debts = await r2.query(`
@@ -3488,7 +3807,9 @@ WHERE CARI_KOD IN (${names.join(', ')}) AND BORC > 0 AND TARIH >= DATEADD(day, -
         for (const [vkn, list] of multi) {
           groups.push({
             vkn,
-            members: list.sort().map((code) => ({ code, balance: memberBalance.get(code) ?? 0, debtItems: memberDebts.get(code) ?? [] })),
+            members: list
+              .sort()
+              .map((code) => ({ code, balance: memberBalance.get(code) ?? 0, debtItems: memberDebts.get(code) ?? [] })),
           })
         }
       }
@@ -3553,7 +3874,9 @@ app.post('/api/cari-balances', async (req, res) => {
       .filter((x) => !!x)
       .slice(0, 800)
 
-    const kindRaw = String(req.body?.kind ?? '').trim().toUpperCase()
+    const kindRaw = String(req.body?.kind ?? '')
+      .trim()
+      .toUpperCase()
     const kind = kindRaw === 'OVERDUE' ? 'OVERDUE' : kindRaw === 'NOT_DUE' ? 'NOT_DUE' : 'TOTAL'
 
     const pool = await getPool()
@@ -3695,7 +4018,11 @@ app.post('/api/cari-credit-window', async (req, res) => {
       return
     }
 
-    const map = await fetchCariAlacakPencereToplamlari({ startYmd: parsedStart.date, endYmd: parsedEnd.date, cariCodes: codes })
+    const map = await fetchCariAlacakPencereToplamlari({
+      startYmd: parsedStart.date,
+      endYmd: parsedEnd.date,
+      cariCodes: codes,
+    })
     res.json({
       ok: true,
       credits: codes.map((code) => ({ code, total: Number(map.get(code) ?? 0) || 0 })),
@@ -3722,8 +4049,7 @@ app.get('/api/positions', async (req, res) => {
     const r = await pool
       .request()
       .input('SourceFileDate', mssql.Date, sourceFileDate)
-      .input('SourceDepotCode', mssql.NVarChar(32), sourceDepotCode)
-      .query(`
+      .input('SourceDepotCode', mssql.NVarChar(32), sourceDepotCode).query(`
 ;WITH base AS (
   SELECT
     i.position_code AS code,
@@ -4047,7 +4373,13 @@ WHERE c.position_code = @PositionCode
 
     const paymentsByInvoiceCode = new Map<
       string,
-      Array<{ code?: string; issueDate?: string; amount: number; paymentFormCode?: string; paymentFormDescription?: string }>
+      Array<{
+        code?: string
+        issueDate?: string
+        amount: number
+        paymentFormCode?: string
+        paymentFormDescription?: string
+      }>
     >()
     for (const row of invPayRes.recordset ?? []) {
       const invoiceCode = String(row.InvoiceCode ?? '').trim()
@@ -4067,21 +4399,29 @@ WHERE c.position_code = @PositionCode
       inv.payments = paymentsByInvoiceCode.get(inv.code) ?? []
     }
 
-    const detailsByInvoiceCode = new Map<string, Array<{
-      product: { sequence?: number; code?: string; description?: string }
-      quantity?: number
-      netAmount?: number
-      grossAmount?: number
-      price?: number
-      availability?: number
-    }>>()
+    const detailsByInvoiceCode = new Map<
+      string,
+      Array<{
+        product: { sequence?: number; code?: string; description?: string }
+        quantity?: number
+        netAmount?: number
+        grossAmount?: number
+        price?: number
+        availability?: number
+      }>
+    >()
     for (const row of detailRes.recordset ?? []) {
       const invoiceCode = String(row.InvoiceCode ?? '').trim()
       if (!invoiceCode) continue
       const arr = detailsByInvoiceCode.get(invoiceCode) ?? []
       arr.push({
         product: {
-          sequence: typeof row.ProductSequence === 'number' ? row.ProductSequence : row.ProductSequence != null ? Number(row.ProductSequence) : undefined,
+          sequence:
+            typeof row.ProductSequence === 'number'
+              ? row.ProductSequence
+              : row.ProductSequence != null
+                ? Number(row.ProductSequence)
+                : undefined,
           code: row.ProductCode ?? undefined,
           description: row.ProductDescription ?? undefined,
         },
@@ -4461,7 +4801,9 @@ app.post('/api/mutabakat', async (req, res) => {
 
     const depotCode = String(req.body?.depotCode ?? '').trim()
     const positionCode = String(req.body?.positionCode ?? '').trim()
-    const mode = String(req.body?.mode ?? '').trim().toUpperCase()
+    const mode = String(req.body?.mode ?? '')
+      .trim()
+      .toUpperCase()
     if (!depotCode || !positionCode || (mode !== 'NAKIT' && mode !== 'BANKA' && mode !== 'KARMA')) {
       res.status(400).send('Eksik alan')
       return
@@ -4478,7 +4820,9 @@ app.post('/api/mutabakat', async (req, res) => {
     const adjustmentsJson = Array.isArray(adjustments) ? JSON.stringify(adjustments) : null
     const adjustmentAmount = Array.isArray(adjustments)
       ? adjustments.reduce((s: number, a: any) => {
-          const t = String(a?.type ?? '').trim().toUpperCase()
+          const t = String(a?.type ?? '')
+            .trim()
+            .toUpperCase()
           if (t === 'GELMEYEN_HAVALE_NAKIT') return s
           return s + (toNumberFlexible(a?.amount) ?? toNumberOrUndef(a?.amount) ?? 0)
         }, 0)
@@ -4487,7 +4831,12 @@ app.post('/api/mutabakat', async (req, res) => {
 
     const cashJson = req.body?.cashJson
     const cashJsonStr = cashJson != null ? JSON.stringify(cashJson) : null
-    const rawCounterSelections: Array<{ deviceIp?: unknown; receiptId?: unknown; transactionDateTime?: unknown; autoNo?: unknown }> = []
+    const rawCounterSelections: Array<{
+      deviceIp?: unknown
+      receiptId?: unknown
+      transactionDateTime?: unknown
+      autoNo?: unknown
+    }> = []
     if (cashJson && typeof cashJson === 'object') {
       const list = (cashJson as any).counterSelections
       if (Array.isArray(list)) {
@@ -4510,10 +4859,13 @@ app.post('/api/mutabakat', async (req, res) => {
       })
       .filter((x) => !!x.receiptId)
     const bankName = String(req.body?.bankName ?? '').trim() || null
-    const bankDepositAmount = toNumberFlexible(req.body?.bankDepositAmount) ?? toNumberOrUndef(req.body?.bankDepositAmount) ?? null
+    const bankDepositAmount =
+      toNumberFlexible(req.body?.bankDepositAmount) ?? toNumberOrUndef(req.body?.bankDepositAmount) ?? null
     const dekontNo = String(req.body?.dekontNo ?? '').trim() || null
     const bankExplanation = String(req.body?.bankExplanation ?? '').trim() || null
-    const bankReceiptDateTime = safeDate(typeof req.body?.bankReceiptDateTime === 'string' ? req.body.bankReceiptDateTime : '')
+    const bankReceiptDateTime = safeDate(
+      typeof req.body?.bankReceiptDateTime === 'string' ? req.body.bankReceiptDateTime : '',
+    )
 
     const pool = await getPool()
     await ensureSchema(pool)
@@ -4523,7 +4875,11 @@ app.post('/api/mutabakat', async (req, res) => {
       return
     }
 
-    if ((mode === 'NAKIT' || mode === 'KARMA') && cashCounterSelections.length > 0 && cashCounterSelections.some((x) => !x.deviceIp)) {
+    if (
+      (mode === 'NAKIT' || mode === 'KARMA') &&
+      cashCounterSelections.length > 0 &&
+      cashCounterSelections.some((x) => !x.deviceIp)
+    ) {
       const ipRes = await pool
         .request()
         .input('DepotCode', mssql.NVarChar(32), depotCode)
@@ -4565,8 +4921,7 @@ WHERE SourceFileDate = @SourceFileDate
           .input('DeviceIp', mssql.NVarChar(128), deviceIp)
           .input('SourceFileDate', mssql.Date, parsedDate.date)
           .input('DepotCode', mssql.NVarChar(32), depotCode)
-          .input('PositionCode', mssql.NVarChar(64), positionCode)
-          .query(`
+          .input('PositionCode', mssql.NVarChar(64), positionCode).query(`
 SELECT ReceiptId, ReceiptDateTime
 FROM dbo.MutabakatCashReceiptUsageItems
 WHERE DeviceIp = @DeviceIp
@@ -4955,6 +5310,9 @@ WHERE SourceFileDate = @SourceFileDate
       userName,
     })
 
+    // Kapanan pozisyon arka planda Netsis'e karşı kontrol edilir; sonucu Netsis Aktarımı sayfasında görünür.
+    netsis.arkadaKontrol({ tarih: parsedDate.date, depo: depotCode, kullanici: userName })
+
     res.json({
       ok: true,
       record: {
@@ -5011,7 +5369,15 @@ app.post('/api/mutabakat/reopen', async (req, res) => {
       res.status(409).send('Hesap kapalı değil')
       return
     }
-    await archiveMutabakatSnapshot({ pool, sourceFileDate: parsedDate.date, depotCode, positionCode, action: 'REOPEN', userName, gerekce })
+    await archiveMutabakatSnapshot({
+      pool,
+      sourceFileDate: parsedDate.date,
+      depotCode,
+      positionCode,
+      action: 'REOPEN',
+      userName,
+      gerekce,
+    })
     res.json({ ok: true })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
@@ -5197,8 +5563,7 @@ app.get('/api/reports/end-of-day', async (req, res) => {
     const mutabakatRes = await pool
       .request()
       .input('SourceFileDate', mssql.Date, parsedDate.date)
-      .input('DepotCode', mssql.NVarChar(32), depotCode)
-      .query(`
+      .input('DepotCode', mssql.NVarChar(32), depotCode).query(`
 SELECT
   m.PositionCode,
   m.BankName,
@@ -5218,8 +5583,7 @@ WHERE m.SourceFileDate = @SourceFileDate
     const invoiceEditRes = await pool
       .request()
       .input('SourceFileDate', mssql.Date, parsedDate.date)
-      .input('DepotCode', mssql.NVarChar(32), depotCode)
-      .query(`
+      .input('DepotCode', mssql.NVarChar(32), depotCode).query(`
 SELECT TOP 5000
   e.ChangedAt,
   e.ChangedBy,
@@ -5242,8 +5606,7 @@ ORDER BY e.ChangedAt DESC
     const paymentEditRes = await pool
       .request()
       .input('SourceFileDate', mssql.Date, parsedDate.date)
-      .input('DepotCode', mssql.NVarChar(32), depotCode)
-      .query(`
+      .input('DepotCode', mssql.NVarChar(32), depotCode).query(`
 SELECT TOP 5000
   e.ChangedAt,
   e.ChangedBy,
@@ -5265,7 +5628,15 @@ ORDER BY e.ChangedAt DESC
 `)
 
     const bankTotals = new Map<string, { bankName: string; totalAmount: number; recordCount: number }>()
-    const cashByPositionMap = new Map<string, { positionCode: string; representativeName: string; denominationTotals: Record<string, number>; totalCash: number }>()
+    const cashByPositionMap = new Map<
+      string,
+      {
+        positionCode: string
+        representativeName: string
+        denominationTotals: Record<string, number>
+        totalCash: number
+      }
+    >()
     const cashOverallMap = new Map<string, number>()
     const adjustmentRows: Array<{
       positionCode: string
@@ -5302,7 +5673,8 @@ ORDER BY e.ChangedAt DESC
       if (row.CashJson) {
         try {
           const parsed = JSON.parse(String(row.CashJson)) as { banknoteCounts?: Record<string, unknown> }
-          if (parsed && parsed.banknoteCounts && typeof parsed.banknoteCounts === 'object') banknoteCounts = parsed.banknoteCounts
+          if (parsed && parsed.banknoteCounts && typeof parsed.banknoteCounts === 'object')
+            banknoteCounts = parsed.banknoteCounts
         } catch {}
       }
       for (const d of denoms) {
@@ -5315,11 +5687,24 @@ ORDER BY e.ChangedAt DESC
       }
       cashByPositionMap.set(key, pos)
 
-      let adjustments: Array<{ type?: unknown; description?: unknown; amount?: unknown; cariKod?: unknown; cariAd?: unknown }> = []
+      let adjustments: Array<{
+        type?: unknown
+        description?: unknown
+        amount?: unknown
+        cariKod?: unknown
+        cariAd?: unknown
+      }> = []
       if (row.AdjustmentsJson) {
         try {
           const parsed = JSON.parse(String(row.AdjustmentsJson))
-          if (Array.isArray(parsed)) adjustments = parsed as Array<{ type?: unknown; description?: unknown; amount?: unknown; cariKod?: unknown; cariAd?: unknown }>
+          if (Array.isArray(parsed))
+            adjustments = parsed as Array<{
+              type?: unknown
+              description?: unknown
+              amount?: unknown
+              cariKod?: unknown
+              cariAd?: unknown
+            }>
         } catch {}
       }
       for (const a of adjustments) {
@@ -5345,7 +5730,9 @@ ORDER BY e.ChangedAt DESC
       if (repCmp !== 0) return repCmp
       return a.positionCode.localeCompare(b.positionCode, 'tr', { sensitivity: 'base' })
     })
-    const cashOverallRows = denoms.map((d) => ({ denomination: d, amount: cashOverallMap.get(d) ?? 0 })).filter((x) => x.amount > 0)
+    const cashOverallRows = denoms
+      .map((d) => ({ denomination: d, amount: cashOverallMap.get(d) ?? 0 }))
+      .filter((x) => x.amount > 0)
 
     const invoiceAllocationChanges = (invoiceEditRes.recordset ?? []).map((row) => ({
       changedAt: row.ChangedAt ? new Date(row.ChangedAt).toISOString() : undefined,
@@ -5460,6 +5847,25 @@ ORDER BY Id DESC
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
   }
+})
+
+const netsis = netsisUclari(app, {
+  havuz: async () => {
+    const pool = await getPool()
+    await ensureSchema(pool)
+    return pool
+  },
+  yetkili: async (pool, userName) => {
+    const u = await requireActiveUser(pool, userName)
+    if (!u.active) return { bak: false, yonet: false }
+    const r = await pool.request().input('UserName', mssql.NVarChar(64), userName).query('SELECT CanNetsisAktarim FROM dbo.UserScreenPermissions WHERE UserName = @UserName')
+    const izin = r.recordset?.[0]?.CanNetsisAktarim as boolean | null | undefined
+    return { bak: izin ?? defaultPermissionsForRole(u.roleCode).canNetsisAktarim, yonet: u.isAdmin }
+  },
+  tarihOku: (x) => {
+    const p = parseQueryDate(x)
+    return p.ok ? p.date : null
+  },
 })
 
 const server = http.createServer(app)

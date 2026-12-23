@@ -86,8 +86,8 @@ export function normalizeDepotCode(value: unknown) {
 type Grup = { invoices: RawInvoice[]; collections: RawCollection[] }
 type Anahtar = { tarih: Date; depo: string; pozisyon: string }
 
-const metin = (v: unknown) => (toStringOrUndef(v) ?? '').trim()
-const tahsilatAnahtari = (c: RawCollection) =>
+export const metin = (v: unknown) => (toStringOrUndef(v) ?? '').trim()
+export const tahsilatAnahtari = (c: RawCollection) =>
   computePaymentKey(metin(c.INVOICE_CODE), {
     code: toStringOrUndef(c.CODE),
     issueDate: toStringOrUndef(c.ISSUEDATE),

@@ -54,6 +54,7 @@ import {
   type Cari,
 } from './data/api'
 import { CariSecici } from './components/CariSecici'
+import { NetsisPage } from './components/NetsisPage'
 import { faturaDosyaNakdi, faturaNakdi, tahsilatNakdi, torbaHesapla } from './domain/torba'
 import { clearSessionUser, loadSessionUser, saveSessionUser, type SessionUser } from './data/local'
 import { allocateGroupFifoByDue, cappedLateTransfer, computeBayiLiveBalance, type GroupMember } from './domain/bayiBalance'
@@ -66,7 +67,7 @@ import {
   summarizeQueue,
   type QueueStatus,
 } from './domain/workQueue'
-import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers } from './components/Icons'
+import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconNetsis } from './components/Icons'
 import {
   transferAmount,
   type Allocation,
@@ -216,9 +217,9 @@ function roleLabel(roleCode: RoleCode) {
 
 function defaultPermissionsForRole(roleCode: RoleCode): ScreenPermissions {
   if (roleCode === 'ADMIN') {
-    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: true }
+    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: true, canUserAdmin: true }
   }
-  return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: false }
+  return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: roleCode === 'PLAN_MUHASEBE', canUserAdmin: false }
 }
 
 function parseTrDecimalInput(value: string) {
@@ -426,6 +427,7 @@ function LoginPage(props: { onLogin: (user: SessionUser) => void }) {
                         canBayiHavaleMatch: typeof p?.canBayiHavaleMatch === 'boolean' ? p.canBayiHavaleMatch : base.canBayiHavaleMatch,
                         canPositionRepresentative:
                           typeof p?.canPositionRepresentative === 'boolean' ? p.canPositionRepresentative : base.canPositionRepresentative,
+                        canNetsisAktarim: typeof p?.canNetsisAktarim === 'boolean' ? p.canNetsisAktarim : base.canNetsisAktarim,
                         canUserAdmin: typeof p?.canUserAdmin === 'boolean' ? p.canUserAdmin : roleCode === 'ADMIN',
                       },
                     })
@@ -905,6 +907,7 @@ export default function App() {
         u.permissions.canMutabakat ? 'Mutabakat' : null,
         u.permissions.canBayiHavaleMatch ? 'Bayi Havale' : null,
         u.permissions.canPositionRepresentative ? 'Pozisyon-Temsilci' : null,
+        u.permissions.canNetsisAktarim ? 'Netsis Aktarımı' : null,
         u.permissions.canUserAdmin ? 'Kullanıcı Yönetimi' : null,
       ]
         .filter(Boolean)
@@ -1239,6 +1242,7 @@ export default function App() {
   const canMutabakatPage = effectivePermissions.canMutabakat
   const canBayiHavaleMatchPage = effectivePermissions.canBayiHavaleMatch
   const canPositionRepresentativePage = effectivePermissions.canPositionRepresentative
+  const canNetsisPage = effectivePermissions.canNetsisAktarim
   const canUserAdminPage = currentUser?.roleCode === 'ADMIN'
 
   useEffect(() => {
@@ -1249,6 +1253,7 @@ export default function App() {
     if (canBayiHavaleMatchPage) allowedPages.push('bayi-havale-match')
     if (canMutabakatPage) allowedPages.push('end-of-day-report')
     if (canPositionRepresentativePage) allowedPages.push('position-representative')
+    if (canNetsisPage) allowedPages.push('netsis')
     if (canUserAdminPage) allowedPages.push('user-admin')
     if (allowedPages.length === 0) {
       onLogout()
@@ -1257,7 +1262,7 @@ export default function App() {
     if (!allowedPages.includes(page)) {
       setPage(allowedPages[0])
     }
-  }, [currentUser, page, canMainPage, canMutabakatPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canUserAdminPage])
+  }, [currentUser, page, canMainPage, canMutabakatPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canUserAdminPage])
 
   // --- Adres çubuğu senkronizasyonu -------------------------------------
   const navState: NavState = useMemo(
@@ -3392,6 +3397,8 @@ export default function App() {
         ? 'Bayi Havale Eşleme'
       : page === 'end-of-day-report'
         ? 'Gün Sonu Raporu'
+      : page === 'netsis'
+        ? 'Netsis Aktarımı'
       : page === 'position-representative'
         ? 'Pozisyon - Temsilci'
         : page === 'user-admin'
@@ -3470,6 +3477,19 @@ export default function App() {
                 <span>Bayi Havale Eşleme</span>
               </button>
             ) : null}
+            {canNetsisPage ? (
+              <button
+                className={`nav-item ${page === 'netsis' ? 'active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setSelectedPosition(null)
+                  setPage('netsis')
+                }}
+              >
+                <span className="nav-icon"><IconNetsis /></span>
+                <span>Netsis Aktarımı</span>
+              </button>
+            ) : null}
             {canPositionRepresentativePage ? (
               <button
                 className={`nav-item ${page === 'position-representative' ? 'active' : ''}`}
@@ -3523,7 +3543,9 @@ export default function App() {
             <div className="main-header-left">
               <div className="main-title">{pageTitle}</div>
               <div className="main-subtitle">
-                {page === 'position-representative'
+                {page === 'netsis'
+                  ? 'Kapanan hesapların Netsis kontrolü'
+                  : page === 'position-representative'
                   ? 'Pozisyona göre temsilci tanımlama'
                   : page === 'bayi-havale-match'
                     ? 'Bayi havale eşleme kontrol ekranı'
@@ -3906,6 +3928,21 @@ export default function App() {
             </>
           )}
         </>
+      ) : page === 'netsis' ? (
+        <NetsisPage
+          yonetici={currentUser.roleCode === 'ADMIN'}
+          tarih={selectedDataset.date ?? ''}
+          depo={selectedDataset.depot ?? ''}
+          tarihler={dateOptions}
+          depolar={depotOptions}
+          onTarih={setSelectedDate}
+          onDepo={setSelectedDepot}
+          onPozisyon={(kod) => {
+            setSelectedPosition(kod)
+            setMutabakatStep(0)
+            setPage('mutabakat')
+          }}
+        />
       ) : page === 'position-representative' ? (
         <>
           <div className="header">
@@ -4297,6 +4334,10 @@ export default function App() {
                             />
                             Pozisyon-Temsilci
                           </label>
+                          <label>
+                            <input type="checkbox" checked={newUserPermissions.canNetsisAktarim} onChange={(e) => updateCreatePermission('canNetsisAktarim', e.target.checked)} />
+                            Netsis Aktarımı
+                          </label>
                           <label className="admin-check-disabled">
                             <input type="checkbox" checked={newUserRoleCode === 'ADMIN'} disabled />
                             Kullanıcı Yönetimi
@@ -4434,6 +4475,7 @@ export default function App() {
                                   u.permissions.canMutabakat ? 'Mutabakat' : null,
                                   u.permissions.canBayiHavaleMatch ? 'Bayi Havale' : null,
                                   u.permissions.canPositionRepresentative ? 'Pozisyon-Temsilci' : null,
+                                  u.permissions.canNetsisAktarim ? 'Netsis Aktarımı' : null,
                                   u.permissions.canUserAdmin ? 'Kullanıcı Yönetimi' : null,
                                 ].filter(Boolean) as string[]
                               ).map((label) => (
@@ -4446,6 +4488,7 @@ export default function App() {
                                 u.permissions.canMutabakat,
                                 u.permissions.canBayiHavaleMatch,
                                 u.permissions.canPositionRepresentative,
+                                u.permissions.canNetsisAktarim,
                                 u.permissions.canUserAdmin,
                               ].some(Boolean)
                                 ? null
@@ -4665,6 +4708,10 @@ export default function App() {
                             onChange={(e) => updateEditPermission('canPositionRepresentative', e.target.checked)}
                           />
                           Pozisyon-Temsilci
+                        </label>
+                        <label>
+                          <input type="checkbox" checked={editPermissions.canNetsisAktarim} onChange={(e) => updateEditPermission('canNetsisAktarim', e.target.checked)} />
+                          Netsis Aktarımı
                         </label>
                         <label className="admin-check-disabled">
                           <input type="checkbox" checked={editRoleCode === 'ADMIN'} disabled />

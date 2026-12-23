@@ -8,6 +8,17 @@ services:
       - ./server/.env
     environment:
       PORT: 3001
+      AKTARIM_URL: http://aktarim:8080
+    depends_on:
+      - aktarim
+    restart: unless-stopped
+
+  # Netsis kontrol servisi. Dışarıya açılmaz; yalnızca api erişir.
+  aktarim:
+    build:
+      context: ./aktarim
+    env_file:
+      - ./aktarim/.env
     restart: unless-stopped
 
   web:

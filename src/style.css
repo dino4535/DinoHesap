@@ -3468,3 +3468,32 @@ td.fark-var {
 .duzeltme-tablosu td { padding-left: 6px; padding-right: 6px; }
 .duzeltme-tablosu :is(select, input) { width: 100%; min-width: 0; }
 .duzeltme-tablosu .cari-secici { min-width: 0; }
+
+/* Netsis Aktarımı */
+.netsis-secim { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.netsis-secim > div:not(.netsis-sirket) { display: flex; flex-direction: column; gap: 5px; min-width: 150px; }
+.netsis-secim label { font-size: 12px; font-weight: 700; color: var(--text-2); }
+.netsis-sirket { display: flex; align-items: center; gap: 12px; margin-left: auto; color: var(--text-2); }
+.netsis-bildirim { margin: 12px 0; padding: 10px 14px; border-radius: var(--radius-sm); }
+.netsis-bildirim.sorun { background: var(--bad-soft); color: var(--danger-2); }
+.netsis-bildirim.uyari { background: var(--warn-soft); color: #7c4a03; }
+.netsis-ozet, .netsis-bos { margin: 14px 0; color: var(--text-2); max-width: 90ch; }
+.netsis-ozet strong { color: var(--text); }
+.netsis-alt { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.netsis-rozet { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--idle-soft); color: var(--text-2); }
+.netsis-rozet.hazir, .netsis-rozet.aktarilmis { background: var(--ok-soft); color: #166534; }
+.netsis-rozet.uyari, .netsis-rozet.eski { background: var(--warn-soft); color: #92400e; }
+.netsis-rozet.sorun { background: var(--bad-soft); color: var(--danger-2); }
+.netsis-tablo td, .netsis-satirlar td { vertical-align: top; }
+.netsis-tablo :is(th, td) { padding-left: 10px; padding-right: 10px; }
+.netsis-tablo .netsis-rozet { white-space: nowrap; }
+.netsis-islem .btn { display: block; width: 100%; margin-left: 0; padding: 6px 10px; white-space: nowrap; }
+.netsis-islem .btn + .btn { margin-top: 6px; }
+.netsis-satirlar { max-height: 60vh; margin-top: 12px; overflow: auto; }
+.netsis-satirlar thead th { position: sticky; top: 0; background: var(--surface); }
+.netsis-mesaj { min-width: 260px; }
+.netsis-ayar h3 { margin: 20px 0 6px; font-size: 14px; }
+.netsis-ayar { overflow-y: auto; max-height: 72vh; }
+.netsis-ayar-tablo td { padding-top: 4px; padding-bottom: 4px; }
+.netsis-ayar-tablo input { width: 100%; min-width: 0; padding: 7px 10px; }
+.netsis-ayar .modal-actions { display: flex; gap: 10px; margin-top: 20px; }

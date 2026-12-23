@@ -349,6 +349,32 @@ BEGIN
   ALTER TABLE dbo.PositionRepresentativeMap ADD PhoneNumber NVARCHAR(32) NULL;
 END
 
+-- Boşsa role göre: plan/muhasebe ve yönetici açık, şef kapalı
+IF COL_LENGTH('dbo.UserScreenPermissions', 'CanNetsisAktarim') IS NULL
+  ALTER TABLE dbo.UserScreenPermissions ADD CanNetsisAktarim BIT NULL;
+
+IF OBJECT_ID('dbo.NetsisAyar', 'U') IS NULL
+  CREATE TABLE dbo.NetsisAyar (
+    Id INT NOT NULL CONSTRAINT PK_NetsisAyar PRIMARY KEY CONSTRAINT CK_NetsisAyar CHECK (Id = 1),
+    AyarJson NVARCHAR(MAX) NOT NULL,
+    UpdatedBy NVARCHAR(64) NOT NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_NetsisAyar_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+
+-- Pozisyonun son Netsis kontrolü. Imza, kontrol anındaki verinin özetidir; değişirse sonuç eskimiştir.
+IF OBJECT_ID('dbo.NetsisKontrol', 'U') IS NULL
+  CREATE TABLE dbo.NetsisKontrol (
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Sirket NVARCHAR(64) NOT NULL,
+    Imza CHAR(64) NOT NULL,
+    SonucJson NVARCHAR(MAX) NOT NULL,
+    Kullanici NVARCHAR(64) NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_NetsisKontrol_Zaman DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_NetsisKontrol PRIMARY KEY (FileDate, DepotCode, PositionCode)
+  );
+
 IF COL_LENGTH('dbo.PositionRepresentativeMap', 'CariKod') IS NULL
   ALTER TABLE dbo.PositionRepresentativeMap ADD CariKod NVARCHAR(15) NULL, CariAd NVARCHAR(100) NULL;
 

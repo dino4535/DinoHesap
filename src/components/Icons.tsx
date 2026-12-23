@@ -106,3 +106,14 @@ export function IconUpload(p: IconProps) {
     </Svg>
   )
 }
+
+/** Netsis aktarımı: veritabanına giden ok */
+export function IconNetsis(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <ellipse cx="15" cy="6" rx="6" ry="2.5" />
+      <path d="M9 6v4M21 6v12c0 1.4-2.7 2.5-6 2.5s-6-1.1-6-2.5v-1" />
+      <path d="M3 13.5h9M9.5 11l2.5 2.5L9.5 16" />
+    </Svg>
+  )
+}

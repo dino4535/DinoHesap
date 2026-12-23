@@ -1,6 +1,7 @@
 // Sunucuyu geçici LocalDB veritabanlarıyla açar; .env okumaz, ağdaki sunuculara bağlanmaz.
 // Elle: node test/yerelSunucu.mjs [port]   (Ctrl+C ile veritabanları da kaldırılır)
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -8,16 +9,28 @@ import { fileURLToPath } from 'node:url'
 import { yerelDb } from './yerelDb.mjs'
 
 const kok = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const aktarimKok = path.resolve(kok, '../aktarim') // önce: dotnet build aktarim/src
 
 export async function sunucuAc(port) {
   const [db, cari] = await Promise.all([yerelDb('HesapTestUc'), yerelDb('HesapTestNetsis')])
-  await cari.pool.request().query(`CREATE TABLE dbo.TBLCASABIT (CARI_KOD varchar(15), CARI_ISIM varchar(100), VERGI_NUMARASI varchar(15));
-INSERT dbo.TBLCASABIT VALUES ('D2K0001', N'ÞÝRÝN BÜFE', '1111111111'), ('P001', N'AHMET YILMAZ', NULL), ('P002', N'AYÞE DEMÝR', NULL)`)
+  // Netsis belgelerinden üretilen tablo yapısı ve İzmir (şube 4) için uydurma kartlar
+  await cari.pool.request().batch(fs.readFileSync(path.join(aktarimKok, 'tests/netsis-sema.sql'), 'utf8'))
+  await cari.pool.request().batch(`
+INSERT TBLCASABIT (SUBE_KODU, ISLETME_KODU, CARI_KOD, CARI_ISIM, VERGI_NUMARASI, M_KOD) VALUES (4, 1, 'D2K0001', N'ÞÝRÝN BÜFE', '1111111111', '120-04-99-0001'), (4, 1, 'D2K0002', N'IÞIK MARKET', '2222222222', '120-04-99-0002'), (4, 1, 'P001', N'AHMET YILMAZ', NULL, '195-01'), (4, 1, 'P002', N'AYÞE DEMÝR', NULL, '195-02');
+INSERT TBLSTSABIT (SUBE_KODU, ISLETME_KODU, STOK_KODU, STOK_ADI, SATIS_FIAT4) VALUES (4, 1, 'URUN1', N'URUN 1', 104.71);
+INSERT TBLKASAMAS (SUBE_KODU, KSMAS_KOD, KSMAS_NAME, MUH_KOD) VALUES (0, 'GAZ01', N'GAZÝEMÝR KASA', '100-04');
+INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES (4, 1, '600-04-01-0001', 'H', 12), (4, 1, '391-04-01-0003', 'H', 12), (4, 1, '391-04-01-0004', 'H', 12), (4, 1, '100-04', 'H', 12);`)
+  const aktarimAnahtar = crypto.randomBytes(24).toString('hex')
+  const ortak = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, TEMP: process.env.TEMP }
+  const servis = spawn('dotnet', [path.join(aktarimKok, 'src/bin/Debug/net8.0/aktarim.dll'), '--urls', `http://localhost:${port + 1}`], {
+    cwd: aktarimKok, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...ortak, AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: cari.ad, NETSIS_TEST_BAGLANTI: 'Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;Pooling=false;Connect Timeout=30' },
+  })
   const adminSecret = crypto.randomBytes(24).toString('hex')
   const surec = spawn(process.execPath, ['--import', 'tsx', '--import', './test/kanca.mjs', 'src/index.ts'], {
     cwd: kok,
     env: {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, TEMP: process.env.TEMP,
+      ...ortak, AKTARIM_URL: `http://localhost:${port + 1}`, AKTARIM_ANAHTAR: aktarimAnahtar,
       SQL_SERVER: 'yerel', SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: db.ad,
       CARI_SQL_SERVER: 'yerel', CARI_SQL_USER: 'yerel', CARI_SQL_PASSWORD: 'yerel', CARI_SQL_DATABASE: cari.ad,
       AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port),
@@ -25,19 +38,20 @@ INSERT dbo.TBLCASABIT VALUES ('D2K0001', N'ÞÝRÝN BÜFE', '1111111111'), ('P00
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let cikti = ''
-  surec.stdout.on('data', (x) => (cikti += x))
-  surec.stderr.on('data', (x) => (cikti += x))
+  for (const p of [surec, servis]) for (const y of [p.stdout, p.stderr]) y.on('data', (x) => (cikti += x))
   const kapat = async () => {
-    if (surec.exitCode === null) {
-      surec.kill()
-      await once(surec, 'exit')
+    for (const p of [surec, servis]) {
+      if (p.exitCode !== null) continue
+      p.kill()
+      await once(p, 'exit')
     }
     await Promise.all([db.kapat(), cari.kapat()])
   }
   const adres = `http://localhost:${port}`
   for (let i = 0; i < 100; i++) {
-    if (surec.exitCode !== null) break
-    if ((await fetch(`${adres}/api/health`).catch(() => null))?.ok) return { adres, adminSecret, db, kapat, cikti: () => cikti }
+    if (surec.exitCode !== null || servis.exitCode !== null) break
+    const hazir = await Promise.all([`${adres}/api/health`, `http://localhost:${port + 1}/saglik`].map((u) => fetch(u).then((r) => r.ok, () => false)))
+    if (hazir.every(Boolean)) return { adres, adminSecret, db, netsis: cari, kapat, cikti: () => cikti }
     await new Promise((r) => setTimeout(r, 150))
   }
   await kapat()
@@ -48,6 +62,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const s = await sunucuAc(Number(process.argv[2] ?? 3101))
   // Yalnızca bu geçici veritabanında geçerli deneme kullanıcısı
   const r = await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ userName: 'deneme', password: 'deneme-1234', roleCode: 'ADMIN' }) })
+  const { VARSAYILAN_AYAR } = await import('./varsayilanAyar.mjs')
+  await s.db.pool.request().input('j', JSON.stringify({ ...VARSAYILAN_AYAR, sirket: s.netsis.ad })).query("INSERT dbo.NetsisAyar (Id, AyarJson, UpdatedBy) VALUES (1, @j, 'deneme')")
   console.log(`Hazır: ${s.adres} (kullanıcı: ${r.status})`)
   for (const sinyal of ['SIGINT', 'SIGTERM']) process.on(sinyal, () => s.kapat().then(() => process.exit(0)))
 }

@@ -619,6 +619,7 @@ export interface ScreenPermissions {
   canMutabakat: boolean
   canBayiHavaleMatch: boolean
   canPositionRepresentative: boolean
+  canNetsisAktarim: boolean
   canUserAdmin: boolean
 }
 

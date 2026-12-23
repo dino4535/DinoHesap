@@ -20,6 +20,7 @@ export type SessionUser = {
     canMutabakat: boolean
     canBayiHavaleMatch: boolean
     canPositionRepresentative: boolean
+    canNetsisAktarim: boolean
     canUserAdmin: boolean
   }
 }
@@ -45,8 +46,8 @@ export function loadSessionUser(): SessionUser | null {
       const roleCode: SessionUser['roleCode'] = roleCodeRaw === 'ADMIN' || roleCodeRaw === 'PLAN_MUHASEBE' ? roleCodeRaw : 'SHEF'
       const fallbackPermissions =
         roleCode === 'ADMIN'
-          ? { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: true }
-          : { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canUserAdmin: false }
+          ? { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: true, canUserAdmin: true }
+          : { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: roleCode === 'PLAN_MUHASEBE', canUserAdmin: false }
       const p = (parsed.permissions && typeof parsed.permissions === 'object' ? parsed.permissions : null) as
         | Partial<SessionUser['permissions']>
         | null
@@ -56,6 +57,7 @@ export function loadSessionUser(): SessionUser | null {
         canBayiHavaleMatch: typeof p?.canBayiHavaleMatch === 'boolean' ? p.canBayiHavaleMatch : fallbackPermissions.canBayiHavaleMatch,
         canPositionRepresentative:
           typeof p?.canPositionRepresentative === 'boolean' ? p.canPositionRepresentative : fallbackPermissions.canPositionRepresentative,
+        canNetsisAktarim: typeof p?.canNetsisAktarim === 'boolean' ? p.canNetsisAktarim : fallbackPermissions.canNetsisAktarim,
         canUserAdmin: typeof p?.canUserAdmin === 'boolean' ? p.canUserAdmin : roleCode === 'ADMIN',
       }
       return { userName, token, isAdmin: roleCode === 'ADMIN' || Boolean(parsed.isAdmin), roleCode, permissions }
