@@ -5,11 +5,12 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline'
+import util from 'node:util'
 import { Writable } from 'node:stream'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import dotenv from 'dotenv'
-import mssql, { YEREL } from './surucu.mjs'
+import mssql, { ORNEK, YEREL, baglantiHatasi } from './surucu.mjs'
 
 const sunucu = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const kok = path.resolve(sunucu, '..')
@@ -46,8 +47,39 @@ const portAcik = (port) =>
   })
 const tarayici = () => process.env.DINO_TARAYICI !== '0' && spawn('explorer.exe', [adres], { stdio: 'ignore', detached: true }).unref()
 
+/** Sürücü bazı hataları nesne olarak verir; okunabilir metne çevirir. */
+function hataMetni(e) {
+  const l = (Array.isArray(e) ? e : [e?.originalError ?? e, e]).flat()
+  const m = l.map((x) => x?.message).find((x) => typeof x === 'string' && x && x !== '[object Object]')
+  return m ?? util.inspect(e, { depth: 4 })
+}
+
+function localDbKomutu() {
+  const klasor = 'C:\\Program Files\\Microsoft SQL Server'
+  const surumler = fs.existsSync(klasor) ? fs.readdirSync(klasor).filter((x) => /^\d+$/.test(x)).sort((a, b) => b - a) : []
+  const yol = surumler.map((x) => path.join(klasor, x, 'Tools\\Binn\\SqlLocalDB.exe')).find((x) => fs.existsSync(x))
+  if (!yol) throw new Error('SQL Server LocalDB kurulu değil. Microsoft SQL Server Express LocalDB kurun.')
+  return yol
+}
+
 async function veritabani() {
-  const ana = await new mssql.ConnectionPool({ server: YEREL, database: 'master' }).connect()
+  const localDb = localDbKomutu()
+  const var_ = execFileSync(localDb, ['info'], { encoding: 'utf8' }).split(/\r?\n/).some((x) => x.trim().toLowerCase() === ORNEK.toLowerCase())
+  try {
+    if (!var_) execFileSync(localDb, ['create', ORNEK], { stdio: 'pipe' })
+    execFileSync(localDb, ['start', ORNEK], { stdio: 'pipe' })
+  } catch (e) {
+    throw new Error(`Yerel veritabanı sunucusu (LocalDB ${ORNEK}) açılamadı:\n${String(e.stdout ?? '').trim() || hataMetni(e)}`)
+  }
+  let ana
+  for (let i = 1; !ana; i++) {
+    try {
+      ana = await new mssql.ConnectionPool({ server: YEREL, database: 'master' }).connect()
+    } catch {
+      if (i === 3) throw new Error(`Yerel veritabanına bağlanılamadı: ${await baglantiHatasi()}`)
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
   await ana.request().query(`IF DB_ID('${VERITABANI}') IS NULL CREATE DATABASE ${VERITABANI} COLLATE Turkish_CI_AS`)
   await ana.close()
 }
@@ -156,4 +188,4 @@ async function ana() {
 }
 
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => kapat(0))
-ana().catch((e) => kapat(1, e.message))
+ana().catch((e) => kapat(1, hataMetni(e)))
