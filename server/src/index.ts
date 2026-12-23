@@ -17,6 +17,8 @@ import { cariVeritabaniOku } from './netsis.js'
 import { dekontlariHazirla, dekontlariOku } from './dekontlar.js'
 import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
+import { nakitUclari } from './nakitUclar.js'
+import { iptalUclari } from './iptalUclar.js'
 import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdlari, temsilciCarileri, temsilciEngeli, temsilciGunleri, temsilciIzi, type Temsilci } from './temsilci.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
@@ -5932,6 +5934,18 @@ const netsis = netsisUclari(app, {
     return p.ok ? p.date : null
   },
 })
+
+const havuzVeSema = async () => {
+  const pool = await getPool()
+  await ensureSchema(pool)
+  return pool
+}
+const rolSor = async (pool: mssql.ConnectionPool, userName: string) => {
+  const u = await requireActiveUser(pool, userName)
+  return u.active ? u.roleCode : null
+}
+nakitUclari(app, { havuz: havuzVeSema, rol: rolSor })
+iptalUclari(app, { havuz: havuzVeSema, rol: rolSor })
 
 const server = http.createServer(app)
 server.requestTimeout = env.httpRequestTimeoutMs

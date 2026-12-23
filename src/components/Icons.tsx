@@ -117,3 +117,24 @@ export function IconNetsis(p: IconProps) {
     </Svg>
   )
 }
+
+/** Nakit takibi: banknot */
+export function IconNakit(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.8" />
+      <path d="M6 9.5v5M18 9.5v5" />
+    </Svg>
+  )
+}
+
+/** İptal faturalar: üstü çizili belge */
+export function IconIptal(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M9.5 11.5l5 5M14.5 11.5l-5 5" />
+    </Svg>
+  )
+}

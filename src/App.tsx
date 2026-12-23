@@ -46,6 +46,8 @@ import { GunSonuPage } from './components/GunSonuPage'
 import { OnayAdimi } from './components/OnayAdimi'
 import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
+import { NakitPage } from './components/NakitPage'
+import { IptalPage } from './components/IptalPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
 import { dekontEksigi, dekontToplami, type Dekont } from './domain/bankaEslesme'
 import { depotLabel } from './domain/depo'
@@ -63,7 +65,7 @@ import {
   summarizeQueue,
   type QueueStatus,
 } from './domain/workQueue'
-import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconNetsis } from './components/Icons'
+import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconIptal, IconNakit, IconNetsis } from './components/Icons'
 import {
   transferAmount,
   type Allocation,
@@ -1023,6 +1025,7 @@ export default function App() {
   const canNetsisPage = effectivePermissions.canNetsisAktarim
   const canUserAdminPage = currentUser?.roleCode === 'ADMIN'
   const canReportPage = canMutabakatPage && !temsilciGirisi
+  const canNakitPage = currentUser != null && onaylayabilir(currentUser.roleCode)
 
   useEffect(() => {
     if (!currentUser) return
@@ -1030,7 +1033,8 @@ export default function App() {
     if (canMainPage) allowedPages.push('main')
     if (canMutabakatPage) allowedPages.push('mutabakat')
     if (canBayiHavaleMatchPage) allowedPages.push('bayi-havale-match')
-    if (canReportPage) allowedPages.push('end-of-day-report')
+    if (canReportPage) allowedPages.push('end-of-day-report', 'iptal')
+    if (canNakitPage) allowedPages.push('nakit')
     if (canPositionRepresentativePage) allowedPages.push('position-representative')
     if (canNetsisPage) allowedPages.push('netsis')
     if (canUserAdminPage) allowedPages.push('user-admin')
@@ -1041,7 +1045,7 @@ export default function App() {
     if (!allowedPages.includes(page)) {
       setPage(allowedPages[0])
     }
-  }, [currentUser, page, canMainPage, canMutabakatPage, canReportPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canUserAdminPage])
+  }, [currentUser, page, canMainPage, canMutabakatPage, canReportPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canNakitPage, canUserAdminPage])
 
   // --- Adres çubuğu senkronizasyonu -------------------------------------
   const navState: NavState = useMemo(
@@ -2461,6 +2465,10 @@ export default function App() {
         ? 'Bayi Havale Eşleme'
       : page === 'end-of-day-report'
         ? 'Gün Sonu Raporu'
+      : page === 'nakit'
+        ? 'Nakit Takibi'
+      : page === 'iptal'
+        ? 'İptal Faturalar'
       : page === 'netsis'
         ? 'Netsis Aktarımı'
       : page === 'position-representative'
@@ -2536,6 +2544,32 @@ export default function App() {
               >
                 <span className="nav-icon"><IconReport /></span>
                 <span>Gün Sonu Raporu</span>
+              </button>
+            ) : null}
+            {canReportPage ? (
+              <button
+                className={`nav-item ${page === 'iptal' ? 'active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setSelectedPosition(null)
+                  setPage('iptal')
+                }}
+              >
+                <span className="nav-icon"><IconIptal /></span>
+                <span>İptal Faturalar</span>
+              </button>
+            ) : null}
+            {canNakitPage ? (
+              <button
+                className={`nav-item ${page === 'nakit' ? 'active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setSelectedPosition(null)
+                  setPage('nakit')
+                }}
+              >
+                <span className="nav-icon"><IconNakit /></span>
+                <span>Nakit Takibi</span>
               </button>
             ) : null}
             {canBayiHavaleMatchPage ? (
@@ -2627,6 +2661,10 @@ export default function App() {
                     ? 'Bayi havale eşleme kontrol ekranı'
                   : page === 'end-of-day-report'
                     ? 'Günün satışı, tahsilatı ve kapanan hesaplar'
+                  : page === 'nakit'
+                    ? "Depodaki nakit, Loomis gönderimleri ve Netsis kasası"
+                  : page === 'iptal'
+                    ? 'e-Fatura ve e-Arşiv iptalleri'
                   : page === 'mutabakat'
                     ? 'Mutabakat akışı'
                     : page === 'user-admin'
@@ -2670,6 +2708,10 @@ export default function App() {
           <div className="app-container">
             {page === 'end-of-day-report' ? (
         <GunSonuPage userName={currentUser.userName} tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
+      ) : page === 'nakit' ? (
+        <NakitPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
+      ) : page === 'iptal' ? (
+        <IptalPage tarih={selectedDataset.date ?? ''} dosyalar={importFiles} />
       ) : page === 'netsis' ? (
         <NetsisPage
           yonetici={currentUser.roleCode === 'ADMIN'}

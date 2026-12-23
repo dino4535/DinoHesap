@@ -477,6 +477,48 @@ BEGIN
   EXEC('CREATE SCHEMA dist2k');
 END
 
+-- Depodaki nakdin sayılmaya başladığı gün ve o günün başındaki tutar
+IF OBJECT_ID('dbo.NakitBaslangic', 'U') IS NULL
+  CREATE TABLE dbo.NakitBaslangic (
+    DepotCode NVARCHAR(32) NOT NULL CONSTRAINT PK_NakitBaslangic PRIMARY KEY,
+    Tarih DATE NOT NULL,
+    Tutar DECIMAL(18,2) NOT NULL,
+    Giren NVARCHAR(64) NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_NakitBaslangic_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+
+-- Loomis'e teslim edilen nakit. Geri alınan gönderim silinmez, Iptal = 1 olur.
+IF OBJECT_ID('dbo.LoomisGonderim', 'U') IS NULL
+  CREATE TABLE dbo.LoomisGonderim (
+    Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LoomisGonderim PRIMARY KEY,
+    DepotCode NVARCHAR(32) NOT NULL,
+    Tarih DATE NOT NULL,
+    FisNo NVARCHAR(50) NULL,
+    Aciklama NVARCHAR(200) NULL,
+    Toplam DECIMAL(18,2) NOT NULL,
+    Gonderen NVARCHAR(64) NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_LoomisGonderim_Zaman DEFAULT (SYSUTCDATETIME()),
+    Iptal BIT NOT NULL CONSTRAINT DF_LoomisGonderim_Iptal DEFAULT (0),
+    IptalEden NVARCHAR(64) NULL,
+    IptalZamani DATETIME2(0) NULL,
+    IptalNedeni NVARCHAR(400) NULL
+  );
+
+IF OBJECT_ID('dbo.LoomisGonderimSatir', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.LoomisGonderimSatir (
+    GonderimId INT NOT NULL CONSTRAINT FK_LoomisSatir_Gonderim REFERENCES dbo.LoomisGonderim (Id),
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Tutar DECIMAL(18,2) NOT NULL,
+    Iptal BIT NOT NULL CONSTRAINT DF_LoomisSatir_Iptal DEFAULT (0),
+    CONSTRAINT PK_LoomisGonderimSatir PRIMARY KEY (GonderimId, FileDate, PositionCode)
+  );
+  -- Bir pozisyonun bir günü en çok bir geçerli gönderimde olabilir.
+  CREATE UNIQUE INDEX UX_LoomisSatir_Gecerli ON dbo.LoomisGonderimSatir (FileDate, DepotCode, PositionCode) WHERE Iptal = 0;
+END
+
 IF OBJECT_ID('dist2k.DIM_POSITION', 'U') IS NULL
 BEGIN
   CREATE TABLE dist2k.DIM_POSITION (
