@@ -791,9 +791,7 @@ function getPool() {
 function getCariPool() {
   if (!cariPoolPromise) {
     if (!env.cariSqlServer || !env.cariSqlUser || !env.cariSqlPassword || !env.cariSqlDatabase) {
-      throw new Error(
-        'Cari SQL bağlantı env değişkenleri eksik: CARI_SQL_SERVER, CARI_SQL_USER, CARI_SQL_PASSWORD, CARI_SQL_DATABASE',
-      )
+      throw new Error('Netsis bağlantısı tanımlı değil. Ayar dosyasına SQL sunucusu, kullanıcı ve şifreyi yazın (CARI_SQL_…).')
     }
     cariPoolPromise = new mssql.ConnectionPool({
       server: env.cariSqlServer,
@@ -5873,6 +5871,7 @@ server.requestTimeout = env.httpRequestTimeoutMs
 server.headersTimeout = env.httpHeadersTimeoutMs
 server.keepAliveTimeout = env.httpKeepAliveTimeoutMs
 
-server.listen(env.port, () => {
+// HOST verilirse yalnızca o adresten dinler (yerelde 127.0.0.1); verilmezse tüm ağdan.
+server.listen({ port: env.port, host: process.env.HOST || undefined }, () => {
   process.stdout.write(`API listening on http://localhost:${env.port}\n`)
 })

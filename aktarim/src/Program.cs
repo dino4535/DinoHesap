@@ -69,6 +69,7 @@ namespace DinoAktarim
                 var a = new Ayarlar { SqlSunucu = Ortam("NETSIS_SQL_SERVER"), VtKullanici = Ortam("NETSIS_SQL_USER"), VtSifre = Ortam("NETSIS_SQL_PASSWORD") };
                 // Yalnızca testlerde: Windows oturumuyla LocalDB
                 var yerel = Ortam("NETSIS_TEST_BAGLANTI");
+                if (yerel == "" && (a.SqlSunucu == "" || a.VtKullanici == "" || a.VtSifre == "")) throw new AktarimHatasi("Netsis bağlantısı tanımlı değil: SQL sunucusu, kullanıcı ve şifreyi ayar dosyasına yazın.");
                 return await Task.Run(() => { using (var o = yerel != "" ? new SqlOturum(a, sube(), yerel + ";Database=" + sirket) : new SqlOturum(a, sirket, sube())) return Yanit(200, is_(o, a)); });
             }
             catch (AktarimHatasi ex) { Gunluk.Hata("İstek", ex); return Yanit(422, new { hata = ex.Message }); }

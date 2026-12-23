@@ -4,6 +4,14 @@ Satış dosyasını (DIST…_SALES.json) yükleme, pozisyon hesabını kapatma v
 
 Tasarım ve aşamalar: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`. Aşama 1 (hesap kapatma) ve aşama 2 (Netsis kontrolü) tamam; **Netsis'e henüz hiçbir şey yazılmıyor**.
 
+## Bu bilgisayarda çalıştırma
+`DinoHesap-Baslat.bat` dosyasına çift tıklayın. İlk açılışta yönetici adı ve şifresi sorar, sonra tarayıcıda `http://localhost:8090` açılır. Pencere kapanınca uygulama da kapanır.
+
+- Veriler bu bilgisayardaki LocalDB'de `DinoHesap` veritabanında kalıcı durur; uygulamaya başka bilgisayardan erişilemez.
+- Netsis kontrolü için `yerel-ayar.txt` dosyasına SQL kullanıcısını ve şifresini yazın. Yerelde yalnızca adı TEST ile başlayan şirketlere bağlanır.
+- Gerekenler: Node.js, .NET SDK 8 ya da üstü, SQL Server LocalDB, ODBC Driver 17.
+- Para sayma cihazı, Manim ve ISMS bağlantıları yerelde tanımlı değildir.
+
 ## Kurulum (sunucu)
 1. SQL Server'da boş `DinoHesap` veritabanını ve ona yetkili bir kullanıcı oluşturun. Tablolar ilk açılışta kendiliğinden kurulur.
 2. `.env.example` dosyasını `server/.env` adıyla kopyalayıp doldurun. Netsis (`CARI_SQL_…`) için yalnızca okuma yetkili kullanıcı yeterlidir.

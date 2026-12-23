@@ -29,3 +29,6 @@ user.txt
 *.sw?
 
 uploads
+
+# Yerel çalıştırma ayarı (şifre içerir)
+yerel-ayar.txt
