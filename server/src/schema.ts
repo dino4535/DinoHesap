@@ -1,0 +1,540 @@
+import mssql from 'mssql'
+
+/** Uygulamanın kendi veritabanını (DinoHesap) kurar ve günceller. Tekrar çalıştırmak güvenlidir. */
+export async function ensureSchema(pool: mssql.ConnectionPool) {
+  await pool.request().batch(`
+IF OBJECT_ID('dbo.Users', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.Users (
+    Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    UserName NVARCHAR(64) NOT NULL UNIQUE,
+    PasswordSalt VARBINARY(16) NOT NULL,
+    PasswordHash VARBINARY(32) NOT NULL,
+    IsAdmin BIT NOT NULL CONSTRAINT DF_Users_IsAdmin DEFAULT (0),
+    IsActive BIT NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT (1),
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Users_CreatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF COL_LENGTH('dbo.Users', 'IsAdmin') IS NULL
+BEGIN
+  ALTER TABLE dbo.Users ADD IsAdmin BIT NOT NULL CONSTRAINT DF_Users_IsAdmin DEFAULT (0);
+END
+
+IF COL_LENGTH('dbo.Users', 'RoleCode') IS NULL
+BEGIN
+  ALTER TABLE dbo.Users ADD RoleCode NVARCHAR(32) NULL;
+END
+
+IF COL_LENGTH('dbo.Users', 'RoleCode') IS NOT NULL
+BEGIN
+  EXEC(N'
+UPDATE dbo.Users
+SET RoleCode = CASE WHEN IsAdmin = 1 THEN ''ADMIN'' ELSE ''SHEF'' END
+WHERE RoleCode IS NULL OR LTRIM(RTRIM(RoleCode)) = '''';
+');
+END
+
+IF COL_LENGTH('dbo.Users', 'RoleCode') IS NOT NULL
+BEGIN
+  EXEC(N'
+UPDATE dbo.Users
+SET IsAdmin = 1, RoleCode = ''ADMIN''
+WHERE UserName = ''hk_admin'';
+');
+END
+
+IF OBJECT_ID('dbo.UserScreenPermissions', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.UserScreenPermissions (
+    UserName NVARCHAR(64) NOT NULL PRIMARY KEY,
+    CanMain BIT NOT NULL CONSTRAINT DF_UserScreenPermissions_CanMain DEFAULT (1),
+    CanMutabakat BIT NOT NULL CONSTRAINT DF_UserScreenPermissions_CanMutabakat DEFAULT (1),
+    CanBayiHavaleMatch BIT NOT NULL CONSTRAINT DF_UserScreenPermissions_CanBayiHavaleMatch DEFAULT (1),
+    CanPositionRepresentative BIT NOT NULL CONSTRAINT DF_UserScreenPermissions_CanPositionRepresentative DEFAULT (1),
+    CanUserAdmin BIT NOT NULL CONSTRAINT DF_UserScreenPermissions_CanUserAdmin DEFAULT (0),
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_UserScreenPermissions_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+MERGE dbo.UserScreenPermissions WITH (HOLDLOCK) AS t
+USING (
+  SELECT
+    UserName,
+    CAST(1 AS BIT) AS CanMain,
+    CAST(1 AS BIT) AS CanMutabakat,
+    CAST(1 AS BIT) AS CanBayiHavaleMatch,
+    CAST(1 AS BIT) AS CanPositionRepresentative,
+    CASE WHEN IsAdmin = 1 THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END AS CanUserAdmin
+  FROM dbo.Users
+) AS s
+ON t.UserName = s.UserName
+WHEN NOT MATCHED BY TARGET THEN
+  INSERT (UserName, CanMain, CanMutabakat, CanBayiHavaleMatch, CanPositionRepresentative, CanUserAdmin)
+  VALUES (s.UserName, s.CanMain, s.CanMutabakat, s.CanBayiHavaleMatch, s.CanPositionRepresentative, s.CanUserAdmin);
+
+IF OBJECT_ID('dbo.AppSettings', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.AppSettings (
+    SettingKey NVARCHAR(64) NOT NULL PRIMARY KEY,
+    SettingValue NVARCHAR(256) NULL,
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_AppSettings_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+MERGE dbo.AppSettings WITH (HOLDLOCK) AS t
+USING (
+  SELECT 'MutabakatDiffLimitTl' AS SettingKey, '0.01' AS SettingValue
+) AS s
+ON t.SettingKey = s.SettingKey
+WHEN NOT MATCHED THEN
+  INSERT (SettingKey, SettingValue)
+  VALUES (s.SettingKey, s.SettingValue);
+
+IF OBJECT_ID('dbo.DepotCashDeviceSettings', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.DepotCashDeviceSettings (
+    DepotCode NVARCHAR(32) NOT NULL PRIMARY KEY,
+    DeviceIp NVARCHAR(128) NOT NULL,
+    DeviceUser NVARCHAR(64) NOT NULL,
+    DevicePassword NVARCHAR(128) NOT NULL,
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_DepotCashDeviceSettings_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF OBJECT_ID('dbo.MutabakatCashReceiptUsage', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.MutabakatCashReceiptUsage (
+    SourceFileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    DeviceIp NVARCHAR(128) NOT NULL,
+    ReceiptId NVARCHAR(64) NOT NULL,
+    ReceiptDateTime DATETIME2(0) NULL,
+    AutoNo NVARCHAR(64) NULL,
+    SelectedBy NVARCHAR(64) NULL,
+    SelectedAt DATETIME2(0) NOT NULL CONSTRAINT DF_MutabakatCashReceiptUsage_SelectedAt DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_MutabakatCashReceiptUsage PRIMARY KEY (SourceFileDate, DepotCode, PositionCode),
+    CONSTRAINT UQ_MutabakatCashReceiptUsage_DeviceReceipt UNIQUE (DeviceIp, ReceiptId)
+  );
+END
+
+IF OBJECT_ID('dbo.MutabakatCashReceiptUsage', 'U') IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1
+     FROM sys.key_constraints
+     WHERE [name] = 'UQ_MutabakatCashReceiptUsage_DeviceReceipt'
+       AND [parent_object_id] = OBJECT_ID('dbo.MutabakatCashReceiptUsage')
+   )
+BEGIN
+  ALTER TABLE dbo.MutabakatCashReceiptUsage
+    ADD CONSTRAINT UQ_MutabakatCashReceiptUsage_DeviceReceipt UNIQUE (DeviceIp, ReceiptId);
+END
+
+IF OBJECT_ID('dbo.MutabakatCashReceiptUsageItems', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.MutabakatCashReceiptUsageItems (
+    SourceFileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    DeviceIp NVARCHAR(128) NOT NULL,
+    ReceiptId NVARCHAR(64) NOT NULL,
+    ReceiptDateTime DATETIME2(0) NULL,
+    AutoNo NVARCHAR(64) NULL,
+    SelectedBy NVARCHAR(64) NULL,
+    SelectedAt DATETIME2(0) NOT NULL CONSTRAINT DF_MutabakatCashReceiptUsageItems_SelectedAt DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_MutabakatCashReceiptUsageItems PRIMARY KEY (SourceFileDate, DepotCode, PositionCode, DeviceIp, ReceiptId),
+    CONSTRAINT UQ_MutabakatCashReceiptUsageItems_DeviceReceipt UNIQUE (DeviceIp, ReceiptId)
+  );
+END
+
+IF OBJECT_ID('dbo.MutabakatCashReceiptUsageItems', 'U') IS NOT NULL
+   AND NOT EXISTS (
+     SELECT 1
+     FROM sys.key_constraints
+     WHERE [name] = 'UQ_MutabakatCashReceiptUsageItems_DeviceReceipt'
+       AND [parent_object_id] = OBJECT_ID('dbo.MutabakatCashReceiptUsageItems')
+   )
+BEGIN
+  ALTER TABLE dbo.MutabakatCashReceiptUsageItems
+    ADD CONSTRAINT UQ_MutabakatCashReceiptUsageItems_DeviceReceipt UNIQUE (DeviceIp, ReceiptId);
+END
+
+IF OBJECT_ID('dbo.UiEventLog', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.UiEventLog (
+    Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_UiEventLog_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    UserName NVARCHAR(64) NULL,
+    EventType NVARCHAR(16) NOT NULL,
+    Message NVARCHAR(1024) NOT NULL,
+    ContextJson NVARCHAR(MAX) NULL
+  );
+END
+
+IF OBJECT_ID('dbo.ImportFiles', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.ImportFiles (
+    Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    FileName NVARCHAR(260) NOT NULL UNIQUE,
+    FileDate DATE NULL,
+    DepotCode NVARCHAR(32) NULL,
+    DepotCodeParsed NVARCHAR(32) NULL,
+    DepotCodeSelected NVARCHAR(32) NULL,
+    ImportedAt DATETIME2(0) NOT NULL CONSTRAINT DF_ImportFiles_ImportedAt DEFAULT (SYSUTCDATETIME()),
+    InvoiceCount INT NOT NULL,
+    PaymentCount INT NOT NULL
+  );
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'DepotCodeParsed') IS NULL
+BEGIN
+  ALTER TABLE dbo.ImportFiles ADD DepotCodeParsed NVARCHAR(32) NULL;
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'DepotCodeSelected') IS NULL
+BEGIN
+  ALTER TABLE dbo.ImportFiles ADD DepotCodeSelected NVARCHAR(32) NULL;
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'JsonId') IS NULL
+BEGIN
+  ALTER TABLE dbo.ImportFiles ADD JsonId NVARCHAR(64) NULL;
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'JsonId') IS NOT NULL
+   AND EXISTS (
+     SELECT 1
+     FROM sys.columns c
+     JOIN sys.types t ON t.user_type_id = c.user_type_id
+     WHERE c.object_id = OBJECT_ID('dbo.ImportFiles')
+       AND c.name = 'JsonId'
+       AND t.name NOT IN ('nvarchar')
+   )
+BEGIN
+  IF COL_LENGTH('dbo.ImportFiles', 'JsonId2') IS NULL
+  BEGIN
+    EXEC(N'ALTER TABLE dbo.ImportFiles ADD JsonId2 NVARCHAR(64) NULL;');
+  END
+
+  EXEC(N'UPDATE dbo.ImportFiles SET JsonId2 = CONVERT(NVARCHAR(64), JsonId) WHERE JsonId IS NOT NULL;');
+
+  EXEC(N'ALTER TABLE dbo.ImportFiles DROP COLUMN JsonId;');
+  EXEC sp_rename 'dbo.ImportFiles.JsonId2', 'JsonId', 'COLUMN';
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'JsonRowCount') IS NULL
+BEGIN
+  ALTER TABLE dbo.ImportFiles ADD JsonRowCount INT NULL;
+END
+
+IF COL_LENGTH('dbo.ImportFiles', 'JsonModDate') IS NULL
+BEGIN
+  ALTER TABLE dbo.ImportFiles ADD JsonModDate DATETIME2(0) NULL;
+END
+
+IF OBJECT_ID('dbo.InvoiceAllocations', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.InvoiceAllocations (
+    InvoiceCode NVARCHAR(64) NOT NULL PRIMARY KEY,
+    AllocationsJson NVARCHAR(MAX) NOT NULL,
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_InvoiceAllocations_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF OBJECT_ID('dbo.InvoiceAllocations', 'U') IS NOT NULL
+   AND EXISTS (
+     SELECT 1
+     FROM sys.foreign_keys
+     WHERE name = 'FK_InvoiceAllocations_Invoices'
+       AND parent_object_id = OBJECT_ID('dbo.InvoiceAllocations')
+   )
+BEGIN
+  ALTER TABLE dbo.InvoiceAllocations DROP CONSTRAINT FK_InvoiceAllocations_Invoices;
+END
+
+IF OBJECT_ID('dbo.PaymentAllocations', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.PaymentAllocations (
+    PaymentKey NVARCHAR(300) NOT NULL PRIMARY KEY,
+    AllocationsJson NVARCHAR(MAX) NOT NULL,
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_PaymentAllocations_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF OBJECT_ID('dbo.AllocationEdits', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.AllocationEdits (
+    Id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    EntityType NVARCHAR(16) NOT NULL,
+    EntityKey NVARCHAR(300) NOT NULL,
+    FromJson NVARCHAR(MAX) NULL,
+    ToJson NVARCHAR(MAX) NOT NULL,
+    ChangedBy NVARCHAR(64) NULL,
+    ChangedAt DATETIME2(0) NOT NULL CONSTRAINT DF_AllocationEdits_ChangedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF OBJECT_ID('dbo.Mutabakat', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.Mutabakat (
+    SourceFileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Mode NVARCHAR(8) NOT NULL,
+    TorbaTutari DECIMAL(18,4) NOT NULL,
+    EnteredAmount DECIMAL(18,4) NOT NULL,
+    AdjustmentAmount DECIMAL(18,4) NOT NULL,
+    DiffAmount DECIMAL(18,4) NOT NULL,
+    CashJson NVARCHAR(MAX) NULL,
+    BankName NVARCHAR(64) NULL,
+    BankDepositAmount DECIMAL(18,4) NULL,
+    DekontNo NVARCHAR(64) NULL,
+    AdjustmentsJson NVARCHAR(MAX) NULL,
+    Status NVARCHAR(16) NOT NULL CONSTRAINT DF_Mutabakat_Status DEFAULT ('DRAFT'),
+    CreatedBy NVARCHAR(64) NULL,
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Mutabakat_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Mutabakat_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+    CompletedBy NVARCHAR(64) NULL,
+    CompletedAt DATETIME2(0) NULL,
+    CONSTRAINT PK_Mutabakat PRIMARY KEY (SourceFileDate, DepotCode, PositionCode)
+  );
+END
+
+IF OBJECT_ID('dbo.MutabakatArchive', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.MutabakatArchive (
+    ArchiveId BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    SourceFileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Action NVARCHAR(16) NOT NULL,
+    SnapshotJson NVARCHAR(MAX) NOT NULL,
+    CreatedBy NVARCHAR(64) NULL,
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_MutabakatArchive_CreatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MutabakatArchive_Key' AND object_id = OBJECT_ID('dbo.MutabakatArchive'))
+  CREATE INDEX IX_MutabakatArchive_Key ON dbo.MutabakatArchive (SourceFileDate, DepotCode, PositionCode, CreatedAt DESC);
+
+IF COL_LENGTH('dbo.Mutabakat', 'BankReceiptDateTime') IS NULL
+BEGIN
+  ALTER TABLE dbo.Mutabakat ADD BankReceiptDateTime DATETIME2(0) NULL;
+END
+IF COL_LENGTH('dbo.Mutabakat', 'BankExplanation') IS NULL
+BEGIN
+  ALTER TABLE dbo.Mutabakat ADD BankExplanation NVARCHAR(512) NULL;
+END
+
+IF OBJECT_ID('dbo.PositionRepresentativeMap', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.PositionRepresentativeMap (
+    PositionCode NVARCHAR(64) NOT NULL PRIMARY KEY,
+    RepresentativeName NVARCHAR(128) NOT NULL,
+    PhoneNumber NVARCHAR(32) NULL,
+    UpdatedBy NVARCHAR(64) NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_PositionRepresentativeMap_UpdatedAt DEFAULT (SYSUTCDATETIME())
+  );
+END
+
+IF COL_LENGTH('dbo.PositionRepresentativeMap', 'PhoneNumber') IS NULL
+BEGIN
+  ALTER TABLE dbo.PositionRepresentativeMap ADD PhoneNumber NVARCHAR(32) NULL;
+END
+
+IF COL_LENGTH('dbo.PositionRepresentativeMap', 'CariKod') IS NULL
+  ALTER TABLE dbo.PositionRepresentativeMap ADD CariKod NVARCHAR(15) NULL, CariAd NVARCHAR(100) NULL;
+
+IF COL_LENGTH('dbo.Mutabakat', 'YenidenKaydet') IS NULL
+  ALTER TABLE dbo.Mutabakat ADD YenidenKaydet BIT NOT NULL CONSTRAINT DF_Mutabakat_YenidenKaydet DEFAULT (0);
+
+-- Yüklenen dosyaların aslı (gzip)
+IF OBJECT_ID('dbo.SatisDosyasi', 'U') IS NULL
+  CREATE TABLE dbo.SatisDosyasi (
+    Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SatisDosyasi PRIMARY KEY,
+    FileName NVARCHAR(260) NOT NULL,
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    Sha256 CHAR(64) NOT NULL,
+    Icerik VARBINARY(MAX) NOT NULL,
+    Yukleyen NVARCHAR(64) NOT NULL,
+    YuklemeZamani DATETIME2(0) NOT NULL CONSTRAINT DF_SatisDosyasi_Zaman DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT UQ_SatisDosyasi UNIQUE (FileDate, DepotCode, Sha256)
+  );
+
+-- Her pozisyonun şu anki verisi hangi dosyadan geldi
+IF OBJECT_ID('dbo.SatisPozisyon', 'U') IS NULL
+  CREATE TABLE dbo.SatisPozisyon (
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Ozet CHAR(64) NOT NULL,
+    DosyaId INT NOT NULL CONSTRAINT FK_SatisPozisyon_Dosya REFERENCES dbo.SatisDosyasi (Id),
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_SatisPozisyon_Zaman DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_SatisPozisyon PRIMARY KEY (FileDate, DepotCode, PositionCode)
+  );
+
+IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = 'dist2k')
+BEGIN
+  EXEC('CREATE SCHEMA dist2k');
+END
+
+IF OBJECT_ID('dist2k.DIM_POSITION', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.DIM_POSITION (
+    position_code NVARCHAR(20) NOT NULL,
+    description NVARCHAR(100) NOT NULL,
+    CONSTRAINT PK_DIM_POSITION PRIMARY KEY (position_code)
+  );
+END
+
+IF OBJECT_ID('dist2k.DIM_CUSTOMER', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.DIM_CUSTOMER (
+    customer_code NVARCHAR(30) NOT NULL,
+    registered_name NVARCHAR(200) NOT NULL,
+    tax_number NVARCHAR(20) NULL,
+    license_number NVARCHAR(30) NULL,
+    CONSTRAINT PK_DIM_CUSTOMER PRIMARY KEY (customer_code)
+  );
+END
+
+IF OBJECT_ID('dist2k.DIM_PRODUCT', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.DIM_PRODUCT (
+    product_code NVARCHAR(20) NOT NULL,
+    sequence_no INT NOT NULL,
+    description NVARCHAR(100) NOT NULL,
+    CONSTRAINT PK_DIM_PRODUCT PRIMARY KEY (product_code)
+  );
+END
+
+IF OBJECT_ID('dist2k.FACT_INVOICE', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.FACT_INVOICE (
+    invoice_code NVARCHAR(60) NOT NULL,
+    is_edos BIT NOT NULL CONSTRAINT DF_FACT_INVOICE_is_edos DEFAULT (0),
+    legal_number NVARCHAR(64) NOT NULL,
+    status CHAR(1) NOT NULL,
+    sales_type NVARCHAR(20) NOT NULL,
+    issue_date DATETIME2(0) NOT NULL,
+    due_date DATETIME2(0) NULL,
+    credit_days INT NOT NULL CONSTRAINT DF_FACT_INVOICE_credit_days DEFAULT (0),
+    net_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_net_amount DEFAULT (0),
+    outstanding_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_outstanding_amount DEFAULT (0),
+    tax_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_tax_amount DEFAULT (0),
+    total_discount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_total_discount DEFAULT (0),
+    customer_code NVARCHAR(30) NOT NULL,
+    position_code NVARCHAR(20) NOT NULL,
+    source_file_name NVARCHAR(260) NULL,
+    source_file_date DATE NULL,
+    source_depot_code NVARCHAR(32) NULL,
+    CONSTRAINT PK_FACT_INVOICE PRIMARY KEY (invoice_code),
+    CONSTRAINT FK_INV_CUSTOMER FOREIGN KEY (customer_code) REFERENCES dist2k.DIM_CUSTOMER(customer_code),
+    CONSTRAINT FK_INV_POSITION FOREIGN KEY (position_code) REFERENCES dist2k.DIM_POSITION(position_code)
+  );
+END
+
+IF OBJECT_ID('dist2k.FACT_INVOICE', 'U') IS NOT NULL
+   AND COL_LENGTH('dist2k.FACT_INVOICE', 'legal_number') IS NOT NULL
+   AND COL_LENGTH('dist2k.FACT_INVOICE', 'legal_number') < 128
+BEGIN
+  ALTER TABLE dist2k.FACT_INVOICE ALTER COLUMN legal_number NVARCHAR(64) NOT NULL;
+END
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_CUSTOMER' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
+  CREATE INDEX IX_INV_CUSTOMER ON dist2k.FACT_INVOICE (customer_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_POSITION' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
+  CREATE INDEX IX_INV_POSITION ON dist2k.FACT_INVOICE (position_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_ISSUEDATE' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
+  CREATE INDEX IX_INV_ISSUEDATE ON dist2k.FACT_INVOICE (issue_date);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_STATUS' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
+  CREATE INDEX IX_INV_STATUS ON dist2k.FACT_INVOICE (status);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_SOURCE_DATASET' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
+  CREATE INDEX IX_INV_SOURCE_DATASET ON dist2k.FACT_INVOICE (source_file_date, source_depot_code, position_code);
+
+IF OBJECT_ID('dist2k.FACT_INVOICE_LINE', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.FACT_INVOICE_LINE (
+    line_id BIGINT NOT NULL IDENTITY(1,1),
+    invoice_code NVARCHAR(60) NOT NULL,
+    line_no INT NOT NULL,
+    product_code NVARCHAR(20) NOT NULL,
+    quantity FLOAT NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_quantity DEFAULT (0),
+    net_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_net_amount DEFAULT (0),
+    gross_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_gross_amount DEFAULT (0),
+    price DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_price DEFAULT (0),
+    availability BIT NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_availability DEFAULT (1),
+    CONSTRAINT PK_FACT_INVOICE_LINE PRIMARY KEY (line_id),
+    CONSTRAINT UQ_FACT_INVOICE_LINE UNIQUE (invoice_code, line_no),
+    CONSTRAINT FK_LINE_INVOICE FOREIGN KEY (invoice_code) REFERENCES dist2k.FACT_INVOICE(invoice_code),
+    CONSTRAINT FK_LINE_PRODUCT FOREIGN KEY (product_code) REFERENCES dist2k.DIM_PRODUCT(product_code)
+  );
+END
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_LINE_INVOICE' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_LINE'))
+  CREATE INDEX IX_LINE_INVOICE ON dist2k.FACT_INVOICE_LINE (invoice_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_LINE_PRODUCT' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_LINE'))
+  CREATE INDEX IX_LINE_PRODUCT ON dist2k.FACT_INVOICE_LINE (product_code);
+
+IF OBJECT_ID('dist2k.FACT_INVOICE_PAYMENT', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.FACT_INVOICE_PAYMENT (
+    payment_code NVARCHAR(300) NOT NULL,
+    invoice_code NVARCHAR(60) NOT NULL,
+    issue_date DATETIME2(0) NULL,
+    amount DECIMAL(18,4) NOT NULL,
+    paymentform_code NVARCHAR(20) NULL,
+    paymentform_desc NVARCHAR(50) NULL,
+    source_file_name NVARCHAR(260) NULL,
+    source_file_date DATE NULL,
+    source_depot_code NVARCHAR(32) NULL,
+    position_code NVARCHAR(20) NULL,
+    customer_code NVARCHAR(30) NULL,
+    CONSTRAINT PK_FACT_INVOICE_PAYMENT PRIMARY KEY (payment_code),
+    CONSTRAINT FK_PAY_INVOICE FOREIGN KEY (invoice_code) REFERENCES dist2k.FACT_INVOICE(invoice_code)
+  );
+END
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_FACT_INVOICE_PAYMENT_INVOICE' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_PAYMENT'))
+  CREATE INDEX IX_FACT_INVOICE_PAYMENT_INVOICE ON dist2k.FACT_INVOICE_PAYMENT (invoice_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_FACT_INVOICE_PAYMENT_DATASET' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_PAYMENT'))
+  CREATE INDEX IX_FACT_INVOICE_PAYMENT_DATASET ON dist2k.FACT_INVOICE_PAYMENT (source_file_date, source_depot_code, position_code);
+
+IF OBJECT_ID('dist2k.FACT_COLLECTION', 'U') IS NULL
+BEGIN
+  CREATE TABLE dist2k.FACT_COLLECTION (
+    collection_code NVARCHAR(300) NOT NULL,
+    invoice_code NVARCHAR(60) NULL,
+    position_code NVARCHAR(20) NOT NULL,
+    customer_code NVARCHAR(30) NOT NULL,
+    issue_date DATETIME2(0) NULL,
+    amount DECIMAL(18,4) NOT NULL,
+    paymentform_code NVARCHAR(20) NULL,
+    paymentform_desc NVARCHAR(50) NULL,
+    source_file_name NVARCHAR(260) NULL,
+    source_file_date DATE NULL,
+    source_depot_code NVARCHAR(32) NULL,
+    CONSTRAINT PK_FACT_COLLECTION PRIMARY KEY (collection_code),
+    CONSTRAINT FK_COLL_POSITION FOREIGN KEY (position_code) REFERENCES dist2k.DIM_POSITION(position_code),
+    CONSTRAINT FK_COLL_CUSTOMER FOREIGN KEY (customer_code) REFERENCES dist2k.DIM_CUSTOMER(customer_code)
+  );
+END
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_INVOICE' AND object_id = OBJECT_ID('dist2k.FACT_COLLECTION'))
+  CREATE INDEX IX_COLL_INVOICE ON dist2k.FACT_COLLECTION (invoice_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_CUSTOMER' AND object_id = OBJECT_ID('dist2k.FACT_COLLECTION'))
+  CREATE INDEX IX_COLL_CUSTOMER ON dist2k.FACT_COLLECTION (customer_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_DATE' AND object_id = OBJECT_ID('dist2k.FACT_COLLECTION'))
+  CREATE INDEX IX_COLL_DATE ON dist2k.FACT_COLLECTION (issue_date);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_DATASET' AND object_id = OBJECT_ID('dist2k.FACT_COLLECTION'))
+  CREATE INDEX IX_COLL_DATASET ON dist2k.FACT_COLLECTION (source_file_date, source_depot_code, position_code);
+`)
+}
