@@ -29,7 +29,7 @@ function ayarOku() {
       `# Dino Hesap: bu bilgisayardaki ayarlar. Kaydettikten sonra uygulamayı kapatıp yeniden açın.
 # Bu dosya şifre içerir; kimseye göndermeyin.
 
-# Netsis SQL Server. Kontrol için yalnızca okuma yetkili kullanıcı yeterlidir.
+# Netsis SQL Server. Kontrol için okuma, aktarım için TEST şirketinde yazma yetkili kullanıcı gerekir.
 # Şifrede # ya da boşluk varsa tek tırnak içine alın: '...'
 NETSIS_SQL_SERVER=192.168.12.192
 NETSIS_SQL_USER=
@@ -192,7 +192,7 @@ async function ana() {
   const oturum = path.join(kok, 'node_modules/.dinohesap-oturum')
   if (!fs.existsSync(oturum)) fs.writeFileSync(oturum, crypto.randomBytes(48).toString('hex'))
   ac('Netsis kontrol servisi', 'dotnet', ['aktarim/src/bin/Release/net8.0/aktarim.dll', '--urls', `http://127.0.0.1:${AKTARIM}`, '--Logging:LogLevel:Default=Warning'], kok, {
-    AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: sirket,
+    AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: sirket, NETSIS_CANLI_ONAY: '', YEDEK_KLASORU: path.join(kok, 'netsis-yedek'),
     NETSIS_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', NETSIS_SQL_USER: ayar.NETSIS_SQL_USER ?? '', NETSIS_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '',
   })
   ac('Uygulama sunucusu', process.execPath, ['--import', 'tsx', '--import', './yerel/kanca.mjs', 'src/index.ts'], sunucu, {

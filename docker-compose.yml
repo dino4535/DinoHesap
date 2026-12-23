@@ -19,6 +19,11 @@ services:
       context: ./aktarim
     env_file:
       - ./aktarim/.env
+    environment:
+      YEDEK_KLASORU: /yedek
+    volumes:
+      # Geri alınan belgelerin Netsis'ten silinmeden önceki satırları
+      - ./netsis-yedek:/yedek
     restart: unless-stopped
 
   web:

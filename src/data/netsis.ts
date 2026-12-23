@@ -9,10 +9,37 @@ export type SubeAyari = {
   ozelMatrahHesabi: string
   cariHesapOneki: string
 }
-export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string> }
+export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; otomatikAktar?: boolean }
 export type Tanim = { kod: string; ad: string; sube?: number }
 
+export type AktarimOzeti = {
+  tur: 'AKTAR' | 'GERIAL'
+  durum: 'SIRADA' | 'SURUYOR' | 'TAMAM' | 'EKSIK' | 'HATA' | 'YARIDA' | 'GERIALINDI'
+  sirket: string
+  zaman: string
+  kullanici: string
+  mesaj: string | null
+  toplam: number | null
+  islenen: number
+  yazilan: number
+  kayitli: number
+  atlanan: number
+  basarisiz: number
+  belirsiz: number
+}
+export type AktarimBelgesi = {
+  tur: 'fatura' | 'nakit' | 'tahsilat' | 'duzeltme'
+  belgeNo: string
+  cariKod: string
+  cariAd: string | null
+  tutar: number
+  kasa: number
+  durum: 'YAZILIYOR' | 'YAZILDI' | 'KAYITLI' | 'ATLANDI' | 'HATA' | 'BASARISIZ' | 'GERIALINDI'
+  mesaj: string | null
+}
+
 export type PozisyonDurumu = {
+  aktarim?: AktarimOzeti | null
   kod: string
   ad: string
   hesap: 'DRAFT' | 'COMPLETED' | null
@@ -32,7 +59,7 @@ export type PozisyonDurumu = {
     alinmayan: number
   }
 }
-export type GunDurumu = { sirket: string; uyarilar: string[]; pozisyonlar: PozisyonDurumu[] }
+export type GunDurumu = { sirket: string; canli?: boolean; otomatikAktar?: boolean; uyarilar: string[]; pozisyonlar: PozisyonDurumu[] }
 export type KontrolSatiri = {
   tur: 'fatura' | 'tahsilat' | 'duzeltme'
   belgeNo?: string
@@ -57,7 +84,11 @@ const gun = (date: string, depot: string) => `date=${encodeURIComponent(date)}&d
 export const netsisDurum = (date: string, depot: string) => iste<GunDurumu>(`durum?${gun(date, depot)}`)
 export const netsisKontrol = (date: string, depot: string) => iste<GunDurumu>('kontrol', 'POST', { date, depot })
 export const netsisSatirlar = (date: string, depot: string, position: string) =>
-  iste<{ satirlar: KontrolSatiri[] }>(`satirlar?${gun(date, depot)}&position=${encodeURIComponent(position)}`).then((x) => x.satirlar)
-export const netsisAyarOku = () => iste<{ ayar: NetsisAyar; sirketler: string[] }>('ayar')
+  iste<{ satirlar: KontrolSatiri[]; belgeler: AktarimBelgesi[] }>(`satirlar?${gun(date, depot)}&position=${encodeURIComponent(position)}`)
+export const netsisAktar = (x: { date: string; depot: string; company: string; positions: string[]; includeWarnings: boolean; confirm?: string }) =>
+  iste<GunDurumu & { baslamayan: Array<{ kod: string; neden: string }> }>('aktar', 'POST', x)
+export const netsisGeriAl = (x: { date: string; depot: string; position: string; reason: string }) => iste<GunDurumu>('gerial', 'POST', x)
+export const netsisDogrula = (date: string, depot: string) => iste<{ rapor: string[] }>('dogrula', 'POST', { date, depot }).then((x) => x.rapor)
+export const netsisAyarOku = () => iste<{ ayar: NetsisAyar; sirketler: string[]; yazilabilir: string[] }>('ayar')
 export const netsisAyarYaz = (ayar: NetsisAyar) => iste<{ ayar: NetsisAyar }>('ayar', 'PUT', { ayar })
 export const netsisTanimlar = (sirket: string) => iste<{ kasalar: Tanim[]; odemeKodlari: Tanim[] }>(`tanimlar?sirket=${encodeURIComponent(sirket)}`)

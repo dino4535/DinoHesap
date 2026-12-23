@@ -32,3 +32,8 @@ uploads
 
 # Yerel çalıştırma ayarı (şifre içerir)
 yerel-ayar.txt
+
+.claude
+
+# Geri alınan belgelerin yedeği (gerçek muhasebe verisi)
+netsis-yedek

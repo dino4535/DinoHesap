@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PozisyonDurumu } from '../data/netsis'
-import { pozisyonSonucu } from './netsisDurum'
+import { aktarilabilir, aktarimOzeti, geriAlinabilir, pozisyonSonucu } from './netsisDurum'
 
 type K = NonNullable<PozisyonDurumu['kontrol']>
 const p = (kontrol: Partial<K> | null, hesap: PozisyonDurumu['hesap'] = 'COMPLETED'): PozisyonDurumu => ({
@@ -21,5 +21,27 @@ describe('pozisyonSonucu', () => {
   })
   it('kapanan pozisyon', () => {
     expect([tur({}), tur({ durumlar: { Uyari: 2 } }), tur({ durumlar: { Aktarilmis: 3, Haric: 1 } })]).toEqual(['hazir', 'uyari', 'aktarilmis'])
+  })
+})
+
+describe('aktarım durumu', () => {
+  const a = (x: Partial<NonNullable<PozisyonDurumu['aktarim']>>) => ({ ...p({}), aktarim: { tur: 'AKTAR', durum: 'TAMAM', sirket: 'T', zaman: '', kullanici: '', mesaj: null, toplam: 5, islenen: 5, yazilan: 5, kayitli: 0, atlanan: 0, basarisiz: 0, belirsiz: 0, ...x } }) as PozisyonDurumu
+  it('süren iş ilerlemesiyle görünür ve yeniden başlatılamaz', () => {
+    const s = a({ durum: 'SURUYOR', islenen: 2 })
+    expect(pozisyonSonucu(s).metin).toBe('Aktarılıyor 2/5')
+    expect([aktarilabilir(s), geriAlinabilir(s)]).toEqual([false, false])
+  })
+  it('eksik aktarımda önce yazılamayan belge söylenir', () => {
+    expect(pozisyonSonucu(a({ durum: 'EKSIK', yazilan: 3, basarisiz: 1, atlanan: 1 }))).toEqual({ tur: 'sorun', metin: '1 belge yazılamadı', ayrinti: '3 belge yazıldı, 1 uyarılı belge bekliyor' })
+    expect(pozisyonSonucu(a({ durum: 'EKSIK', yazilan: 3, atlanan: 2 }))).toMatchObject({ tur: 'uyari', metin: '2 uyarılı belge bekliyor' })
+  })
+  it('geri alınan pozisyon yeniden kontrol durumuna döner', () => {
+    expect(pozisyonSonucu(a({ tur: 'GERIAL', durum: 'GERIALINDI', yazilan: 0 })).tur).toBe('hazir')
+  })
+  it('hesabı kapanmayan, torbası tutmayan ya da kontrolü eski pozisyon aktarılamaz', () => {
+    expect([p({}), p({}, 'DRAFT'), p({ torbaTutuyor: false }), p({ guncel: false }), p(null), p({ durumlar: { Aktarilmis: 3 } }), p({ durumlar: { Hata: 1, Hazir: 2 } })].map(aktarilabilir)).toEqual([true, false, false, false, false, false, true])
+  })
+  it('onay toplamları', () => {
+    expect(aktarimOzeti([p({ durumlar: { Hazir: 2, Uyari: 1 }, kasaNet: 10.1 }), p({ durumlar: { Hazir: 1, Hata: 1 }, kasaNet: 0.2 })])).toEqual({ pozisyon: 2, hazir: 3, uyari: 1, hata: 1, kayitli: 0, kasaNet: 10.3 })
   })
 })

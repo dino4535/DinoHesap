@@ -3496,4 +3496,18 @@ td.fark-var {
 .netsis-ayar { overflow-y: auto; max-height: 72vh; }
 .netsis-ayar-tablo td { padding-top: 4px; padding-bottom: 4px; }
 .netsis-ayar-tablo input { width: 100%; min-width: 0; padding: 7px 10px; }
-.netsis-ayar .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+
+.netsis-dugmeler { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.netsis-dugmeler .btn { margin-left: 0; }
+.netsis-rozet.suruyor { background: var(--primary-soft); color: var(--primary-2); }
+.netsis-canli { margin: 12px 0; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--bad); color: #fff; font-weight: 600; }
+.netsis-aktar { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.netsis-secim-kutusu { width: 40px; }
+.netsis-secim-kutusu input, .netsis-onay-kutu input { width: 18px; height: 18px; flex: none; accent-color: var(--primary); }
+.netsis-onay { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 12px 0 16px; }
+.netsis-onay dt { color: var(--muted); }
+.netsis-onay dd { font-weight: 600; overflow-wrap: anywhere; }
+.netsis-onay-kutu { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0; cursor: pointer; }
+.netsis-onay-kutu .netsis-alt { display: block; }
+.netsis-onay-sirket, .netsis-gerial { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
+.netsis-rapor { max-height: 62vh; padding: 14px; overflow: auto; border-radius: var(--radius-sm); background: var(--bg-subtle); font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; }

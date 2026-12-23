@@ -13,6 +13,7 @@ const hataMetni = (e: unknown) => (e instanceof Error ? e.message : 'Beklenmeyen
 export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) {
   const [ayar, setAyar] = useState<NetsisAyar | null>(null)
   const [sirketler, setSirketler] = useState<string[]>([])
+  const [yazilabilir, setYazilabilir] = useState<string[]>([])
   const [tanimlar, setTanimlar] = useState<{ kasalar: Tanim[]; odemeKodlari: Tanim[] } | null>(null)
   const [mesaj, setMesaj] = useState('')
   const [mesgul, setMesgul] = useState(false)
@@ -22,6 +23,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
       (x) => {
         setAyar(x.ayar)
         setSirketler(x.sirketler)
+        setYazilabilir(x.yazilabilir)
         if (x.sirketler.length === 0) setMesaj('Netsis kontrol servisine ulaşılamadı. Şirket listesi alınamadı.')
       },
       (e) => setMesaj(hataMetni(e)),
@@ -51,7 +53,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
               <label htmlFor="ayarSirket">Şirket</label>
               <select id="ayarSirket" value={ayar.sirket} onChange={(e) => setAyar({ ...ayar, sirket: e.target.value })}>
                 {Array.from(new Set([ayar.sirket, ...sirketler])).map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>{yazilabilir.includes(s) ? s : `${s} (yalnızca kontrol)`}</option>
                 ))}
               </select>
             </div>
@@ -59,7 +61,14 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
               Kasa ve ödeme kodlarını Netsis'ten getir
             </button>
           </div>
-          <p className="netsis-alt">Yalnızca sunucu ayarında açılmış şirketler listelenir.</p>
+          <p className="netsis-alt">Yalnızca sunucu ayarında açılmış şirketler listelenir. Canlı şirkete yazmak sunucuda ayrıca onaylanmalıdır.</p>
+          <label className="netsis-onay-kutu">
+            <input type="checkbox" checked={ayar.otomatikAktar === true} onChange={(e) => setAyar({ ...ayar, otomatikAktar: e.target.checked })} />
+            <span>
+              Hesap kapanınca kendiliğinden aktar
+              <span className="netsis-alt">Yalnızca hatası ve uyarısı olmayan, torbası tutan pozisyon aktarılır. Diğerleri bu sayfada bekler.</span>
+            </span>
+          </label>
 
           <h3>Depolar</h3>
           <div className="netsis-ayar-tablo">
@@ -109,7 +118,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
           </div>
           {tanimlar ? <p className="netsis-alt">{tanimlar.kasalar.length} kasa ve {tanimlar.odemeKodlari.length} ödeme kodu alındı. Kutulara tıklayınca listelenir.</p> : null}
 
-          <div className="modal-actions">
+          <div className="netsis-dugmeler">
             <button className="btn btn-secondary" type="button" onClick={() => props.onKapat(false)}>
               Vazgeç
             </button>

@@ -128,8 +128,8 @@ describe('kilit', () => {
     await yukle(dosya([fatura(kod('A'))]))
     await hesap('D2KDR01', 'COMPLETED')
     const a = { tarih: new Date(tarih()), depo: 'DIST2K', pozisyon: 'D2KDR01' }
-    expect(await hesabiAc(pool, a, 'yonetici')).toBe(true)
+    expect(await hesabiAc(pool, a, 'yonetici')).toBe('tamam')
     expect(await isaret()).toMatchObject({ Status: 'DRAFT', YenidenKaydet: true })
-    expect(await hesabiAc(pool, a, 'yonetici')).toBe(false)
+    expect(await hesabiAc(pool, a, 'yonetici')).toBe('acik')
   })
 })

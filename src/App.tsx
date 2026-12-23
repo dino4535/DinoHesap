@@ -3544,7 +3544,7 @@ export default function App() {
               <div className="main-title">{pageTitle}</div>
               <div className="main-subtitle">
                 {page === 'netsis'
-                  ? 'Kapanan hesapların Netsis kontrolü'
+                  ? 'Kapanan hesapların kontrolü ve Netsis\'e aktarımı'
                   : page === 'position-representative'
                   ? 'Pozisyona göre temsilci tanımlama'
                   : page === 'bayi-havale-match'
