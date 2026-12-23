@@ -91,3 +91,22 @@ it('temsilcinin carisi saklanır', async () => {
   expect(r.veri.mapping).toMatchObject({ cariKod: 'P002', cariAd: 'AYŞE DEMİR' })
   expect((await iste('/api/position-representatives')).veri.mappings[0]).toMatchObject({ cariKod: 'P002' })
 })
+
+it('bir pozisyona birden çok dekont kaydedilir; gün sonu raporu bankalara ayırır', async () => {
+  const poz2 = { ...hesap, positionCode: 'D2KDR02' }
+  const d = (banka: string, tutar: number, dekontNo: string) => ({ banka, tutar, dekontNo, tarih: '2026-12-21T14:00:00.000Z', aciklama: 'ayşe demir' })
+  const kaydet2 = (dekontlar: unknown[], tutar = 100) => iste('/api/mutabakat', { ...poz2, mode: 'BANKA', torbaTutari: 100, enteredAmount: tutar, adjustments: [], dekontlar })
+  expect(await kaydet2([d('Garanti', 60, 'A1'), d('Garanti', 40, 'A1')])).toMatchObject({ durum: 400, metin: 'A1 numaralı dekont iki kez eklenmiş' })
+  expect(await kaydet2([d('', 100, 'A1')])).toMatchObject({ durum: 400, metin: 'Her dekont için banka seçin' })
+  const r = await kaydet2([d('Garanti', 50.25, 'A1'), d('Garanti', 9.75, 'A2'), d('Ziraat', 40, 'B1')])
+  expect(r.veri.record).toMatchObject({ bankName: 'Garanti + Ziraat', bankDepositAmount: 100, dekontNo: 'A1 (+2)' })
+  expect(r.veri.record.dekontlar).toHaveLength(3)
+  const okunan = (await iste('/api/mutabakat?date=2026-12-21&depot=DIST2K&position=D2KDR02')).veri.record
+  expect(okunan.dekontlar[2]).toEqual(d('Ziraat', 40, 'B1'))
+  expect((await iste('/api/mutabakat/complete', poz2)).durum).toBe(200)
+  const rapor = (await iste('/api/reports/end-of-day?date=2026-12-21&depot=DIST2K')).veri.report
+  expect(rapor.bankTotals).toEqual([{ bankName: 'Garanti', totalAmount: 60, recordCount: 1 }, { bankName: 'Ziraat', totalAmount: 40, recordCount: 1 }])
+  // Tek dekontlu eski kayıt da aynı biçimde okunur
+  await s.db.pool.request().query("UPDATE dbo.Mutabakat SET DekontlarJson = NULL, BankName = 'Akbank', DekontNo = 'E1' WHERE PositionCode = 'D2KDR02'")
+  expect((await iste('/api/mutabakat?date=2026-12-21&depot=DIST2K&position=D2KDR02')).veri.record.dekontlar).toEqual([expect.objectContaining({ banka: 'Akbank', tutar: 100, dekontNo: 'E1' })])
+})

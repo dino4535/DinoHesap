@@ -2,30 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { fetchEndOfDayReport, type EndOfDayAllocationChangeRow, type EndOfDayReport, type ImportFileRow } from '../data/api'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
-import { gunSonuOzeti, type GunSonuOzeti, type OdemeDagilimi } from '../domain/gunSonu'
-import { paymentTypeLabel, type PaymentType } from '../domain/paymentTypes'
+import { gunSonuOzeti, type GunSonuOzeti } from '../domain/gunSonu'
+import { DUZELTME, adet, dagilimMetni, odemeTurleri, para, uzunTarih } from '../domain/raporMetni'
+import { OdemeSekli, SatisOzeti, TahsilatOzeti, UrunTablosu } from './RaporParcalari'
 
-const ODEME: Array<{ k: keyof OdemeDagilimi; ad: string }> = [
-  { k: 'nakit', ad: 'Nakit satış' },
-  { k: 'havale', ad: 'Havale satış' },
-  { k: 'vadeli', ad: 'Vadeli satış' },
-  { k: 'kart', ad: 'Kartlı satış' },
-]
-const DUZELTME: Record<string, string> = { ACIK: 'Temsilci açığı', FAZLA: 'Temsilci fazlası', GELMEYEN_HAVALE_NAKIT: 'Gelmeyen havale, nakit', HATALI_TAHSILAT: 'Hatalı tahsilat', DIGER: 'Diğer' }
 const KUPURLER = ['200', '100', '50', '20', '10', '5', '1'] as const
-
-const adet = (n: number) => new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(n)
-const yuzde = (n: number, toplam: number) => (toplam > 0 ? `%${new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format((n * 100) / toplam)}` : '-')
-const uzunTarih = (d: string) => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
-const para = (n: number) => (n ? formatMoney(n) : '-')
-function dagilimMetni(json?: string) {
-  try {
-    const l = JSON.parse(json ?? '') as Array<{ type: PaymentType; amount: number }>
-    return l.filter((x) => Number(x.amount) > 0).map((x) => `${paymentTypeLabel(x.type) ?? x.type} ${formatMoney(Number(x.amount))}`).join(', ') || '-'
-  } catch {
-    return '-'
-  }
-}
 
 /** Gün sonu raporu: seçilen gün ve deponun satışı, tahsilatı ve kapanan hesapları. */
 export function GunSonuPage(props: { userName: string; tarih: string; depo: string; dosyalar: ImportFileRow[] }) {
@@ -115,13 +96,11 @@ export function GunSonuPage(props: { userName: string; tarih: string; depo: stri
 function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: string; zaman: string }) {
   const { rapor: r, ozet: o } = props
   const t = o.toplam
-  const odemeler = ODEME.filter((x) => x.k !== 'kart' || t.odeme.kart > 0)
+  const odemeler = odemeTurleri(t)
   const temsilci = new Map(o.pozisyonlar.map((p) => [p.kod, p.temsilci]))
   const sayimlar = r.cashByPosition.filter((x) => x.totalCash > 0)
   const sayilan = r.cashOverall.reduce((a, x) => a + (Number(x.amount) || 0), 0)
-  const urunToplam = o.urunler.reduce((a, u) => a + u.tutar, 0)
   const degisiklikler = [...r.invoiceAllocationChanges.map((x) => ({ ...x, tur: 'Fatura' })), ...r.paymentAllocationChanges.map((x) => ({ ...x, tur: 'Tahsilat' }))]
-  const nakitToplam = Math.round((t.odeme.nakit + t.tahsilat.nakit) * 100) / 100
   return (
     <article className="rapor">
       <header>
@@ -139,51 +118,11 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
         <p className="rapor-gecici">Geçici rapor: {o.acik.length > 6 ? `${o.acik.length} pozisyonun` : `${o.acik.join(', ')}`} hesabı kapanmadı. Hesap rakamları yalnızca kapananları içerir, satış rakamları günün tamamıdır.</p>
       ) : null}
 
-      <section className="rapor-satis">
-        <h2>Satış</h2>
-        <div className="rapor-esitlik">
-          <div><span>İskonto öncesi satış</span><b>{formatMoney(t.brut)}</b></div>
-          <i aria-hidden="true">−</i>
-          <div><span>İskonto</span><b>{formatMoney(t.iskonto)}</b></div>
-          <i aria-hidden="true">=</i>
-          <div className="net"><span>Net satış</span><b>{formatMoney(t.net)}</b></div>
-        </div>
-        <dl className="rapor-sayilar">
-          <div><dt>Satış miktarı</dt><dd>{adet(t.miktar)} karton</dd></div>
-          <div><dt>Fatura</dt><dd>{adet(t.fatura)}</dd></div>
-          <div><dt>Müşteri</dt><dd>{adet(t.musteri)}</dd></div>
-          <div><dt>Fatura ortalaması</dt><dd>{t.fatura ? formatMoney(t.net / t.fatura) : '-'}</dd></div>
-          <div><dt>İskontolu fatura</dt><dd>{adet(t.iskontoluFatura)}</dd></div>
-          <div><dt>İptal fatura</dt><dd>{t.iptal ? `${adet(t.iptal)} (${formatMoney(t.iptalTutari)})` : '0'}</dd></div>
-        </dl>
-      </section>
+      <SatisOzeti t={t} />
 
       <div className="rapor-ucluk">
-        <section>
-          <h2>Satışın ödeme şekli</h2>
-          <div className="rapor-serit" aria-hidden="true">
-            {odemeler.filter((x) => t.odeme[x.k] > 0).map((x) => <span key={x.k} className={x.k} style={{ flexGrow: t.odeme[x.k] }} />)}
-          </div>
-          <table>
-            <tbody>
-              {odemeler.map((x) => (
-                <tr key={x.k}><th scope="row"><i className={x.k} />{x.ad}</th><td>{formatMoney(t.odeme[x.k])}</td><td className="pay">{yuzde(t.odeme[x.k], t.net)}</td></tr>
-              ))}
-            </tbody>
-            <tfoot><tr><th scope="row">Net satış</th><td>{formatMoney(t.net)}</td><td></td></tr></tfoot>
-          </table>
-        </section>
-        <section>
-          <h2>Tahsilat</h2>
-          <table>
-            <tbody>
-              <tr><th scope="row">Nakit tahsilat</th><td>{formatMoney(t.tahsilat.nakit)}</td></tr>
-              <tr><th scope="row">Havale ve banka tahsilatı</th><td>{formatMoney(t.tahsilat.banka)}</td></tr>
-            </tbody>
-            <tfoot><tr><th scope="row">Toplam ({adet(t.tahsilat.adet)} kayıt)</th><td>{formatMoney(t.tahsilat.nakit + t.tahsilat.banka)}</td></tr></tfoot>
-          </table>
-          <p>Nakit satışla birlikte günün nakdi {formatMoney(nakitToplam)}.</p>
-        </section>
+        <OdemeSekli t={t} />
+        <TahsilatOzeti t={t} />
         <section>
           <h2>Kapanan hesaplar</h2>
           <table>
@@ -237,20 +176,7 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
         </div>
       </section>
 
-      <section>
-        <h2>Ürünler</h2>
-        <div className="rapor-tablo">
-          <table>
-            <thead><tr><th>Ürün</th><th>Miktar (karton)</th><th>Tutar</th><th>Satıştaki payı</th></tr></thead>
-            <tbody>
-              {o.urunler.map((u) => (
-                <tr key={u.kod}><th scope="row">{u.ad || u.kod}</th><td>{adet(u.miktar)}</td><td>{formatMoney(u.tutar)}</td><td>{yuzde(u.tutar, urunToplam)}</td></tr>
-              ))}
-            </tbody>
-            <tfoot><tr><th scope="row">{o.urunler.length} ürün</th><td>{adet(t.miktar)}</td><td>{formatMoney(urunToplam)}</td><td></td></tr></tfoot>
-          </table>
-        </div>
-      </section>
+      <UrunTablosu urunler={o.urunler} miktar={t.miktar} />
 
       <section>
         <h2>Bankaya yatanlar</h2>

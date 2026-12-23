@@ -61,7 +61,8 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const s = await sunucuAc(Number(process.argv[2] ?? 3101))
+  const { ornekBanka } = await import('./ornekBanka.mjs')
+  const s = await sunucuAc(Number(process.argv[2] ?? 3101), await ornekBanka())
   // Yalnızca bu geçici veritabanında geçerli deneme kullanıcısı
   const r = await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ userName: 'deneme', password: 'deneme-1234', roleCode: 'ADMIN' }) })
   const { VARSAYILAN_AYAR } = await import('./varsayilanAyar.mjs')

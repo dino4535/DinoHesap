@@ -328,6 +328,10 @@ IF COL_LENGTH('dbo.Mutabakat', 'BankReceiptDateTime') IS NULL
 BEGIN
   ALTER TABLE dbo.Mutabakat ADD BankReceiptDateTime DATETIME2(0) NULL;
 END
+-- Birden çok dekont; toplamı ve ilk dekont eski kolonlarda da tutulur.
+IF COL_LENGTH('dbo.Mutabakat', 'DekontlarJson') IS NULL
+  ALTER TABLE dbo.Mutabakat ADD DekontlarJson NVARCHAR(MAX) NULL;
+
 IF COL_LENGTH('dbo.Mutabakat', 'BankExplanation') IS NULL
 BEGIN
   ALTER TABLE dbo.Mutabakat ADD BankExplanation NVARCHAR(512) NULL;

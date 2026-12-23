@@ -13,6 +13,7 @@ import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
 import { ensureSchema } from './schema.js'
 import { SAYFA as MANIM_SAYFA, manimDeposu } from './manimDepo.js'
 import { cariVeritabaniOku } from './netsis.js'
+import { dekontlariHazirla, dekontlariOku } from './dekontlar.js'
 import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
@@ -4552,6 +4553,7 @@ SELECT TOP 1
   DekontNo,
   BankExplanation,
   BankReceiptDateTime,
+  DekontlarJson,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -4629,6 +4631,7 @@ WHERE SourceFileDate = @SourceFileDate
         dekontNo: row.DekontNo ?? undefined,
         bankExplanation: row.BankExplanation ?? undefined,
         bankReceiptDateTime: row.BankReceiptDateTime ? new Date(row.BankReceiptDateTime).toISOString() : undefined,
+        dekontlar: dekontlariOku(row),
         adjustments: Array.isArray(adjustments) ? adjustments : undefined,
         status: row.Status,
         updatedBy: row.UpdatedBy ?? undefined,
@@ -4674,6 +4677,7 @@ SELECT TOP 1
   DekontNo,
   BankExplanation,
   BankReceiptDateTime,
+  DekontlarJson,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -4896,14 +4900,11 @@ app.post('/api/mutabakat', async (req, res) => {
         return { deviceIp, receiptId, rawReceiptId, transactionDateTime, autoNo, receiptDateTime }
       })
       .filter((x) => !!x.receiptId)
-    const bankName = String(req.body?.bankName ?? '').trim() || null
-    const bankDepositAmount =
-      toNumberFlexible(req.body?.bankDepositAmount) ?? toNumberOrUndef(req.body?.bankDepositAmount) ?? null
-    const dekontNo = String(req.body?.dekontNo ?? '').trim() || null
-    const bankExplanation = String(req.body?.bankExplanation ?? '').trim() || null
-    const bankReceiptDateTime = safeDate(
-      typeof req.body?.bankReceiptDateTime === 'string' ? req.body.bankReceiptDateTime : '',
-    )
+    const dekont = dekontlariHazirla(req.body ?? {})
+    if ('hata' in dekont) {
+      res.status(400).send(dekont.hata)
+      return
+    }
 
     const pool = await getPool()
     await ensureSchema(pool)
@@ -5000,11 +5001,12 @@ WHERE DeviceIp = @DeviceIp
       .input('AdjustmentAmount', mssql.Decimal(18, 4), adjustmentAmount)
       .input('DiffAmount', mssql.Decimal(18, 4), diffAmount)
       .input('CashJson', mssql.NVarChar(mssql.MAX), cashJsonStr)
-      .input('BankName', mssql.NVarChar(64), bankName)
-      .input('BankDepositAmount', mssql.Decimal(18, 4), bankDepositAmount)
-      .input('DekontNo', mssql.NVarChar(64), dekontNo)
-      .input('BankExplanation', mssql.NVarChar(512), bankExplanation)
-      .input('BankReceiptDateTime', mssql.DateTime2(0), bankReceiptDateTime)
+      .input('BankName', mssql.NVarChar(64), dekont.banka)
+      .input('BankDepositAmount', mssql.Decimal(18, 4), dekont.toplam)
+      .input('DekontNo', mssql.NVarChar(64), dekont.dekontNo)
+      .input('BankExplanation', mssql.NVarChar(512), dekont.aciklama)
+      .input('BankReceiptDateTime', mssql.DateTime2(0), dekont.tarih)
+      .input('DekontlarJson', mssql.NVarChar(mssql.MAX), dekont.liste.length > 0 ? JSON.stringify(dekont.liste) : null)
       .input('AdjustmentsJson', mssql.NVarChar(mssql.MAX), adjustmentsJson)
       .input('UserName', mssql.NVarChar(64), userName)
       .query(
@@ -5025,6 +5027,7 @@ USING (SELECT
   @DekontNo AS DekontNo,
   @BankExplanation AS BankExplanation,
   @BankReceiptDateTime AS BankReceiptDateTime,
+  @DekontlarJson AS DekontlarJson,
   @AdjustmentsJson AS AdjustmentsJson,
   @UserName AS UserName
 ) AS s
@@ -5042,6 +5045,7 @@ WHEN MATCHED AND t.Status <> 'COMPLETED' THEN
     DekontNo = s.DekontNo,
     BankExplanation = s.BankExplanation,
     BankReceiptDateTime = s.BankReceiptDateTime,
+    DekontlarJson = s.DekontlarJson,
     AdjustmentsJson = s.AdjustmentsJson,
     YenidenKaydet = 0,
     UpdatedBy = s.UserName,
@@ -5050,13 +5054,13 @@ WHEN NOT MATCHED THEN
   INSERT (
     SourceFileDate, DepotCode, PositionCode, Mode,
     TorbaTutari, EnteredAmount, AdjustmentAmount, DiffAmount,
-    CashJson, BankName, BankDepositAmount, DekontNo, BankExplanation, BankReceiptDateTime, AdjustmentsJson,
+    CashJson, BankName, BankDepositAmount, DekontNo, BankExplanation, BankReceiptDateTime, DekontlarJson, AdjustmentsJson,
     CreatedBy, UpdatedBy
   )
   VALUES (
     s.SourceFileDate, s.DepotCode, s.PositionCode, s.Mode,
     s.TorbaTutari, s.EnteredAmount, s.AdjustmentAmount, s.DiffAmount,
-    s.CashJson, s.BankName, s.BankDepositAmount, s.DekontNo, s.BankExplanation, s.BankReceiptDateTime, s.AdjustmentsJson,
+    s.CashJson, s.BankName, s.BankDepositAmount, s.DekontNo, s.BankExplanation, s.BankReceiptDateTime, s.DekontlarJson, s.AdjustmentsJson,
     s.UserName, s.UserName
   );
 `,
@@ -5120,6 +5124,7 @@ SELECT TOP 1
   DekontNo,
   BankExplanation,
   BankReceiptDateTime,
+  DekontlarJson,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -5177,6 +5182,7 @@ WHERE SourceFileDate = @SourceFileDate
         dekontNo: row.DekontNo ?? undefined,
         bankExplanation: row.BankExplanation ?? undefined,
         bankReceiptDateTime: row.BankReceiptDateTime ? new Date(row.BankReceiptDateTime).toISOString() : undefined,
+        dekontlar: dekontlariOku(row),
         adjustments: Array.isArray(outAdj) ? outAdj : undefined,
         status: String(row.Status),
         updatedBy: row.UpdatedBy ?? undefined,
@@ -5308,6 +5314,7 @@ SELECT TOP 1
   DekontNo,
   BankExplanation,
   BankReceiptDateTime,
+  DekontlarJson,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -5368,6 +5375,7 @@ WHERE SourceFileDate = @SourceFileDate
         dekontNo: rrow.DekontNo ?? undefined,
         bankExplanation: rrow.BankExplanation ?? undefined,
         bankReceiptDateTime: rrow.BankReceiptDateTime ? new Date(rrow.BankReceiptDateTime).toISOString() : undefined,
+        dekontlar: dekontlariOku(rrow),
         adjustments: Array.isArray(outAdj) ? outAdj : undefined,
         status: String(rrow.Status),
         updatedBy: rrow.UpdatedBy ?? undefined,
@@ -5649,6 +5657,7 @@ SELECT
   m.PositionCode,
   m.BankName,
   m.BankDepositAmount,
+  m.DekontlarJson,
   m.CashJson,
   m.AdjustmentsJson,
   m.UpdatedBy,
@@ -5732,12 +5741,14 @@ ORDER BY e.ChangedAt DESC
     const denoms = ['200', '100', '50', '20', '10', '5', '1']
 
     for (const row of mutabakatRes.recordset ?? []) {
-      const bankName = String(row.BankName ?? '').trim() || '-'
-      const bankAmount = Number(row.BankDepositAmount ?? 0) || 0
-      if (bankAmount > 0) {
+      // Banka toplamı dekontlardan gelir; bir hesapta aynı bankaya birden çok yatırma tek hesap sayılır.
+      const hesaptaki = new Set<string>()
+      for (const d of dekontlariOku(row)) {
+        const bankName = d.banka || '-'
         const prev = bankTotals.get(bankName) ?? { bankName, totalAmount: 0, recordCount: 0 }
-        prev.totalAmount += bankAmount
-        prev.recordCount += 1
+        prev.totalAmount += d.tutar
+        if (!hesaptaki.has(bankName)) prev.recordCount += 1
+        hesaptaki.add(bankName)
         bankTotals.set(bankName, prev)
       }
 

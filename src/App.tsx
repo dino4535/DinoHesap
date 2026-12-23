@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   completeMutabakat,
-  findManimDekont,
   fetchManimReceipts,
   fetchImportJobStatus,
   fetchImportFiles,
@@ -23,7 +22,6 @@ import {
   savePositionRepresentative,
   saveInvoiceAllocationsSql,
   savePaymentAllocationsSql,
-  type ManimDekontCandidate,
   type ManimReceiptRow,
   type MutabakatAdjustment,
   type MutabakatArchiveRow,
@@ -42,10 +40,14 @@ import {
   type Cari,
 } from './data/api'
 import { CariSecici } from './components/CariSecici'
+import { BankayaYatan } from './components/BankayaYatan'
 import { GunSonuPage } from './components/GunSonuPage'
+import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
+import { dekontEksigi, dekontToplami, type Dekont } from './domain/bankaEslesme'
 import { depotLabel } from './domain/depo'
+import { gunSonuOzeti } from './domain/gunSonu'
 import { defaultPermissionsForRole, roleLabel } from './domain/roller'
 import { faturaDosyaNakdi, faturaNakdi, tahsilatNakdi, torbaHesapla } from './domain/torba'
 import { clearSessionUser, loadSessionUser, saveSessionUser, type SessionUser } from './data/local'
@@ -72,7 +74,7 @@ import {
   invoiceTotalAmount,
 } from './domain/allocations'
 import { formatDateTr, formatDateTimeTr, formatMoney } from './domain/format'
-import type { Collection, Invoice } from './domain/models'
+import type { Collection, Invoice, Payment } from './domain/models'
 import { PAYMENT_TYPES, type PaymentType, paymentTypeLabel } from './domain/paymentTypes'
 import { Modal } from './components/Modal'
 import { CashReceiptPickerModal } from './components/CashReceiptPickerModal'
@@ -90,15 +92,6 @@ function allocationSummary(allocs: Allocation[]) {
     .join(' / ')
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 const cariAlani = (c: Cari | undefined) => ({ cariKod: c?.kod, cariAd: c?.ad })
 /** Kaydedilmiş düzeltmelerle ekrandakiler aynı mı? */
 const duzeltmeImzasi = (l: MutabakatAdjustment[] | undefined) =>
@@ -108,6 +101,16 @@ type SqlCollectionRow = Collection & { paymentKey?: string }
 
 const BANKNOTES = [200, 100, 50, 20, 10, 5, 1] as const
 type Banknote = (typeof BANKNOTES)[number]
+
+/** Enter bir alttaki banknota geçer, Shift+Enter bir üste; son satırda kalır. */
+function banknottaEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== 'Enter') return
+  e.preventDefault()
+  const l = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-banknot]'))
+  const sonraki = l[l.indexOf(e.currentTarget) + (e.shiftKey ? -1 : 1)]
+  sonraki?.focus()
+  sonraki?.select()
+}
 
 function banknoteLabel(value: Banknote) {
   return value === 1 ? 'Nikel' : String(value)
@@ -160,28 +163,6 @@ function normalizeMatchCode(value?: string) {
     .replace(/[^A-Z0-9]/g, '')
 }
 
-function normalizeTrTextForSearch(value?: string) {
-  const s = String(value ?? '').trim()
-  if (!s) return ''
-  return s
-    .toLocaleLowerCase('tr-TR')
-    .replace(/ı/g, 'i')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-}
-
-function trNameMatches(haystack: string, needle: string) {
-  const h = normalizeTrTextForSearch(haystack)
-  const n = normalizeTrTextForSearch(needle)
-  if (!h || !n) return false
-  const tokens = n.split(' ').filter(Boolean)
-  if (tokens.length === 0) return false
-  if (tokens.length === 1) return h.includes(tokens[0])
-  return tokens.every((t) => h.includes(t))
-}
-
 function isIncomingDirection(value?: string) {
   const raw = String(value ?? '').trim().toLocaleLowerCase('tr-TR')
   if (!raw) return true
@@ -190,8 +171,6 @@ function isIncomingDirection(value?: string) {
   if (['out', 'outgoing', 'cikis', 'giden', 'withdraw', 'debit', 'borc'].includes(normalized)) return false
   return true
 }
-
-const BANKS = ['Ziraat', 'İş Bankası', 'Garanti', 'Yapı Kredi', 'Akbank', 'VakıfBank', 'Halkbank', 'QNB', 'DenizBank'] as const
 
 function parseTrDecimalInput(value: string) {
   const normalized = String(value ?? '').trim().replace(',', '.')
@@ -557,19 +536,10 @@ export default function App() {
   const [cashReceiptModalReceipts, setCashReceiptModalReceipts] = useState<CashCountReceipt[]>([])
   const [cashReceiptModalLoading, setCashReceiptModalLoading] = useState(false)
   const [cashReceiptModalSelectedIds, setCashReceiptModalSelectedIds] = useState<string[]>([])
-  const [bankName, setBankName] = useState('')
-  const [bankNameTouched, setBankNameTouched] = useState(false)
-  const [yatanTutar, setYatanTutar] = useState<number>(0)
-  const [fieldErrors, setFieldErrors] = useState<{ bankName?: string; yatanTutar?: string; enteredTotal?: string }>({})
-  const [manimDekontNo, setManimDekontNo] = useState('')
-  const [autoDekontNo, setAutoDekontNo] = useState<string | null>(null)
-  const [bankReceiptDateTime, setBankReceiptDateTime] = useState<string>('')
-  const [bankExplanation, setBankExplanation] = useState<string>('')
-  const [manimDekontCandidates, setManimDekontCandidates] = useState<ManimDekontCandidate[]>([])
-  const [manimReceipts, setManimReceipts] = useState<ManimReceiptRow[]>([])
-  const [manimReceiptSearch, setManimReceiptSearch] = useState('')
-  const [repReceiptMatches, setRepReceiptMatches] = useState<ManimReceiptRow[]>([])
-  const [repReceiptMatchLoading, setRepReceiptMatchLoading] = useState(false)
+  const [raporAcik, setRaporAcik] = useState(false)
+  const [raporBayileri, setRaporBayileri] = useState<{ anahtar: string; veri: BayiFarklari }>({ anahtar: '', veri: { durum: 'yukleniyor' } })
+  const [dekontlar, setDekontlar] = useState<Dekont[]>([])
+  const [fieldErrors, setFieldErrors] = useState<{ dekont?: string; enteredTotal?: string }>({})
   const [mutabakatAdjustments, setMutabakatAdjustments] = useState<MutabakatAdjustment[]>([])
   const [mutabakatStep, setMutabakatStep] = useState<0 | 1 | 2 | 3>(0)
   const [mutabakatCorrectionsTab, setMutabakatCorrectionsTab] = useState<'faturalar' | 'tahsilatlar'>('faturalar')
@@ -784,10 +754,17 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser) return
+    // Yeni pozisyonun verisi gelene kadar öncekinin faturaları ve torbası ekranda kalmasın.
+    setInvoices([])
+    setCollections([])
+    setInvoiceAllocations({})
+    setPaymentAllocations({})
     if (!selectedPosition) return
+    let gecerli = true
     setStatus({ type: 'info', message: 'Pozisyon verisi alınıyor...' })
     fetchPositionData(selectedPosition, { date: selectedDataset.date, depot: selectedDataset.depot })
       .then((r) => {
+        if (!gecerli) return
         if (!r.ok) throw new Error(r.message || 'Pozisyon verisi alınamadı')
         const inv = r.invoices as Invoice[]
         const col = r.collections as SqlCollectionRow[]
@@ -806,12 +783,11 @@ export default function App() {
         setStatus(null)
       })
       .catch((e) => {
-        setInvoices([])
-        setCollections([])
-        setInvoiceAllocations({})
-        setPaymentAllocations({})
-        setStatus({ type: 'error', message: e instanceof Error ? e.message : 'Pozisyon verisi alınamadı' })
+        if (gecerli) setStatus({ type: 'error', message: e instanceof Error ? e.message : 'Pozisyon verisi alınamadı' })
       })
+    return () => {
+      gecerli = false
+    }
   }, [currentUser, selectedPosition, selectedDataset.date, selectedDataset.depot])
 
   useEffect(() => {
@@ -957,19 +933,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [cashReceiptModalOpen, editingInvoice, editingPayment, mutabakatStep, page])
 
+  const pozisyonAnahtari = selectedPosition && selectedDataset.date && selectedDataset.depot ? `${selectedDataset.date}|${selectedDataset.depot}|${selectedPosition}` : ''
+  // Geç gelen cevap, bu sırada geçilmiş başka bir pozisyonun üstüne yazmasın.
+  const acikPozisyonRef = useRef(pozisyonAnahtari)
   useEffect(() => {
-    if (!currentUser || !selectedPosition || !selectedDataset.date || !selectedDataset.depot) {
-      setMutabakatRecord(null)
-      return
-    }
+    acikPozisyonRef.current = pozisyonAnahtari
+  }, [pozisyonAnahtari])
+  const kayitUygula = (r: MutabakatRecord) => {
+    if (acikPozisyonRef.current === `${r.sourceFileDate}|${r.depotCode}|${r.positionCode}`) setMutabakatRecord(r)
+  }
+
+  useEffect(() => {
+    setMutabakatRecord(null)
+    if (!currentUser || !selectedPosition || !selectedDataset.date || !selectedDataset.depot) return
+    let gecerli = true
     fetchMutabakat({ date: selectedDataset.date, depot: selectedDataset.depot, position: selectedPosition })
       .then((r) => {
         if (!r.ok) throw new Error(r.message || 'Mutabakat bilgisi alınamadı')
-        setMutabakatRecord(r.record)
+        if (gecerli) setMutabakatRecord(r.record)
       })
-      .catch(() => {
-        setMutabakatRecord(null)
+      .catch((e) => {
+        if (gecerli) setStatus({ type: 'error', message: `Kayıtlı mutabakat okunamadı, sayfayı yenileyin: ${e instanceof Error ? e.message : ''}` })
       })
+    return () => {
+      gecerli = false
+    }
   }, [currentUser, selectedPosition, selectedDataset.date, selectedDataset.depot])
 
   useEffect(() => {
@@ -1967,6 +1955,27 @@ export default function App() {
       ? `${mutabakatRecord.sourceFileDate}|${mutabakatRecord.depotCode}|${mutabakatRecord.positionCode}|${mutabakatRecord.updatedAt ?? ''}`
       : null
 
+  const dekontlariDegistir = useCallback((f: (o: Dekont[]) => Dekont[]) => {
+    setDekontlar(f)
+    setFieldErrors((o) => ({ ...o, dekont: undefined }))
+  }, [])
+
+  const formuBosalt = () => {
+    mutabakatFormKeyRef.current = null
+    setRaporAcik(false)
+    setMutabakatMode('NAKIT')
+    setBanknoteCounts({ 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0 })
+    setSelectedCashReceipts([])
+    setDekontlar([])
+    setFieldErrors({})
+    setMutabakatAdjustments([])
+  }
+
+  // Pozisyon, gün ya da depo değişince elle girilen hiçbir şey yeni hesaba taşınmaz; kayıtlı mutabakat varsa sonra yüklenir.
+  useEffect(() => {
+    formuBosalt()
+  }, [pozisyonAnahtari])
+
   const openMutabakat = () => {
     setPage('mutabakat')
     setMutabakatStep(0)
@@ -1976,18 +1985,17 @@ export default function App() {
   }
 
   const loadMutabakatForm = () => {
-    mutabakatFormKeyRef.current = mutabakatFormKey
     if (
       mutabakatRecord &&
       mutabakatRecord.sourceFileDate === selectedDataset.date &&
       mutabakatRecord.depotCode === selectedDataset.depot &&
       mutabakatRecord.positionCode === selectedPosition
     ) {
+      mutabakatFormKeyRef.current = mutabakatFormKey
       const hasCash = mutabakatRecord.cashJson != null
       const hasBank =
         (Number(mutabakatRecord.bankDepositAmount) || 0) > 0 ||
-        !!(mutabakatRecord.bankName ?? '').trim() ||
-        !!(mutabakatRecord.dekontNo ?? '').trim()
+        (mutabakatRecord.dekontlar?.length ?? 0) > 0
 
       setMutabakatMode(hasCash && hasBank ? 'KARMA' : hasBank ? 'BANKA' : 'NAKIT')
 
@@ -2034,24 +2042,13 @@ export default function App() {
         setBanknoteCounts({ 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0 })
         setSelectedCashReceipts([])
       }
-      setBankName(mutabakatRecord.bankName ?? '')
-      setYatanTutar(mutabakatRecord.bankDepositAmount ?? 0)
-      setManimDekontNo(mutabakatRecord.dekontNo ?? '')
-      setBankReceiptDateTime(mutabakatRecord.bankReceiptDateTime ?? '')
-      setBankExplanation(mutabakatRecord.bankExplanation ?? '')
+      setDekontlar(mutabakatRecord.dekontlar ?? [])
+      setFieldErrors({})
       setMutabakatAdjustments(mutabakatRecord.adjustments ?? [])
       return
     }
 
-    setMutabakatMode('NAKIT')
-    setBanknoteCounts({ 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0 })
-    setSelectedCashReceipts([])
-    setBankName('')
-    setYatanTutar(0)
-    setManimDekontNo('')
-    setBankReceiptDateTime('')
-    setBankExplanation('')
-    setMutabakatAdjustments([])
+    formuBosalt()
   }
 
   useEffect(() => {
@@ -2075,22 +2072,22 @@ export default function App() {
     .reduce((s, a) => s + (Number(a.amount) || 0), 0)
   const cashEnabled = mutabakatMode === 'NAKIT' || mutabakatMode === 'KARMA'
   const bankEnabled = mutabakatMode === 'BANKA' || mutabakatMode === 'KARMA'
-  const enteredTotal = (cashEnabled ? cashTotal : 0) + (bankEnabled ? Number(yatanTutar) || 0 : 0)
+  const enteredTotal = (cashEnabled ? cashTotal : 0) + (bankEnabled ? dekontToplami(dekontlar) : 0)
   const mutabakatFark = enteredTotal + adjustmentTotal - torbaTutariWithExtras
   const isWithinMutabakatDiffLimit = Math.abs(mutabakatFark) <= mutabakatDiffLimitTl + 1e-9
   const mutabakatFarkClass = Math.abs(mutabakatFark) < 0.01 ? 'is-zero' : mutabakatFark > 0 ? 'is-positive' : 'is-negative'
 
+  const dekontlarTamam = () => {
+    const eksik = bankEnabled ? dekontEksigi(dekontlar) : ''
+    if (!eksik) return true
+    setFieldErrors({ dekont: eksik })
+    setStatus({ type: 'error', message: eksik })
+    window.setTimeout(() => document.getElementById('yatanHata')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
+    return false
+  }
+
   const validatePaymentInputs = () => {
-    if (bankEnabled) {
-      if (!bankName) {
-        setStatus({ type: 'error', message: 'Lütfen banka seçin' })
-        return false
-      }
-      if ((Number(yatanTutar) || 0) <= 0) {
-        setStatus({ type: 'error', message: 'Lütfen yatan tutarı girin' })
-        return false
-      }
-    }
+    if (!dekontlarTamam()) return false
     if (enteredTotal <= 0) {
       setStatus({ type: 'error', message: 'Girilen toplam 0 olamaz' })
       return false
@@ -2175,180 +2172,6 @@ export default function App() {
     [currentUser?.userName],
   )
 
-  useEffect(() => {
-    if (!currentUser) return
-    if (!bankEnabled) return
-    if (mutabakatSaved?.status === 'COMPLETED') return
-
-    const bank = bankName.trim()
-    const date = selectedDataset.date
-    const amount = Number(yatanTutar) || 0
-    const lookupAmount = amount > 0 ? amount : !cashEnabled ? torbaTutari : 0
-    if (!bank || !date || lookupAmount <= 0) return
-
-    const handle = window.setTimeout(() => {
-      setManimDekontCandidates([])
-      findManimDekont({ userName: currentUser.userName, bankName: bank, date, amount: lookupAmount })
-        .then((r) => {
-          if (!r.ok) {
-            setStatus({ type: 'error', message: r.message || 'Manim dekont sorgusu başarısız' })
-            return
-          }
-          const receiptNo = (r.match?.receiptNo ?? '').trim()
-          if (receiptNo) {
-            if (manimDekontNo.trim() && manimDekontNo.trim() !== (autoDekontNo ?? '')) return
-            setManimDekontNo(receiptNo)
-            setAutoDekontNo(receiptNo)
-            setBankReceiptDateTime(String(r.match?.receiptDate ?? '').trim())
-            setBankExplanation(String(r.match?.explanation ?? '').trim())
-            if ((Number(yatanTutar) || 0) <= 0 && !cashEnabled) setYatanTutar(Number(r.match?.amount) || lookupAmount)
-            setManimDekontCandidates([])
-            return
-          }
-          const list = Array.isArray(r.candidates) ? r.candidates : []
-          setManimDekontCandidates(list)
-        })
-        .catch((e) => {
-          const msg = e instanceof Error ? e.message : 'Manim dekont sorgusu başarısız'
-          setStatus({ type: 'error', message: msg })
-        })
-    }, 350)
-
-    return () => window.clearTimeout(handle)
-  }, [currentUser, bankEnabled, mutabakatSaved?.status, bankName, selectedDataset.date, yatanTutar, manimDekontNo, autoDekontNo, cashEnabled, torbaTutari])
-
-  useEffect(() => {
-    if (!bankEnabled) {
-      setBankNameTouched(false)
-      setRepReceiptMatches([])
-      setRepReceiptMatchLoading(false)
-    }
-  }, [bankEnabled])
-
-  useEffect(() => {
-    if (!currentUser) return
-    if (!bankEnabled) {
-      setRepReceiptMatches([])
-      setRepReceiptMatchLoading(false)
-      return
-    }
-    if (mutabakatSaved?.status === 'COMPLETED') return
-    if (page !== 'mutabakat') return
-    if (mutabakatStep !== 0) return
-    const date = selectedDataset.date
-    if (!date || !selectedPosition) {
-      setRepReceiptMatches([])
-      setRepReceiptMatchLoading(false)
-      return
-    }
-    const repName = (selectedRepresentativeName || representativeByPositionCode.get(selectedPosition) || '').trim()
-    if (!repName) {
-      setRepReceiptMatches([])
-      setRepReceiptMatchLoading(false)
-      return
-    }
-
-    let alive = true
-    setRepReceiptMatchLoading(true)
-    const handle = window.setTimeout(() => {
-      fetchManimReceipts({ userName: currentUser.userName, date, allBanks: true, untilNow: true, limit: 5000 })
-        .then((r) => {
-          if (!alive) return
-          if (!r.ok) {
-            setRepReceiptMatches([])
-            setRepReceiptMatchLoading(false)
-            return
-          }
-          const list = (Array.isArray(r.receipts) ? r.receipts : []).filter((x) => isIncomingDirection(x.direction))
-          const matches = list.filter((x) => trNameMatches(`${x.explanation ?? ''} ${x.correspondentLabel ?? ''} ${x.correspondentCode ?? ''}`, repName))
-          matches.sort((a, b) => String(b.receiptDate ?? '').localeCompare(String(a.receiptDate ?? '')))
-          setRepReceiptMatches(matches.slice(0, 50))
-
-          const byBank = new Map<string, number>()
-          for (const m of matches) {
-            const label = (m.bankAccountLabel ?? '').trim()
-            if (!label) continue
-            const normalizedLabel = normalizeTrTextForSearch(label).replace(/\s+/g, '')
-            const best = [...BANKS]
-              .map((b) => ({ b, key: normalizeTrTextForSearch(b).replace(/\s+/g, '') }))
-              .filter((x) => x.key && normalizedLabel.includes(x.key))
-              .sort((x, y) => y.key.length - x.key.length)[0]?.b
-            if (!best) continue
-            byBank.set(best, (byBank.get(best) ?? 0) + 1)
-          }
-          const suggested = [...byBank.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
-          if (suggested && !bankNameTouched && !bankName.trim()) setBankName(suggested)
-          setRepReceiptMatchLoading(false)
-        })
-        .catch(() => {
-          if (!alive) return
-          setRepReceiptMatches([])
-          setRepReceiptMatchLoading(false)
-        })
-    }, 350)
-
-    return () => {
-      alive = false
-      window.clearTimeout(handle)
-    }
-  }, [
-    currentUser,
-    bankEnabled,
-    bankName,
-    bankNameTouched,
-    mutabakatSaved?.status,
-    page,
-    mutabakatStep,
-    selectedDataset.date,
-    selectedPosition,
-    selectedRepresentativeName,
-    representativeByPositionCode,
-  ])
-
-  useEffect(() => {
-    if (!currentUser) return
-    if (!bankEnabled) {
-      setManimReceipts([])
-      return
-    }
-    const bank = bankName.trim()
-    const date = selectedDataset.date
-    if (!bank || !date) {
-      setManimReceipts([])
-      return
-    }
-    if (mutabakatSaved?.status === 'COMPLETED') return
-
-    const handle = window.setTimeout(() => {
-      setManimReceipts([])
-      fetchManimReceipts({ userName: currentUser.userName, bankName: bank, date })
-        .then((r) => {
-          if (!r.ok) {
-            setStatus({ type: 'error', message: r.message || 'Manim hareket listesi alınamadı' })
-            return
-          }
-          setManimReceipts(Array.isArray(r.receipts) ? r.receipts : [])
-        })
-        .catch((e) => {
-          const msg = e instanceof Error ? e.message : 'Manim hareket listesi alınamadı'
-          setStatus({ type: 'error', message: msg })
-        })
-    }, 350)
-
-    return () => window.clearTimeout(handle)
-  }, [currentUser, bankEnabled, bankName, selectedDataset.date, mutabakatSaved?.status])
-
-  const filteredManimReceipts = useMemo(() => {
-    const q = manimReceiptSearch.trim().toLocaleLowerCase('tr-TR')
-    if (!q) return manimReceipts
-    return manimReceipts.filter((r) => {
-      const hay = `${r.receiptNo ?? ''} ${r.receiptDate ?? ''} ${r.amount ?? ''} ${r.direction ?? ''} ${r.bankAccountLabel ?? ''} ${r.explanation ?? ''}`.toLocaleLowerCase(
-        'tr-TR',
-      )
-      return hay.includes(q)
-    })
-  }, [manimReceipts, manimReceiptSearch])
-
   const addMutabakatAdjustment = () => {
     const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const rep = (representativeByPositionCode.get((selectedPosition ?? '').trim()) || selectedRepresentativeName).trim()
@@ -2365,20 +2188,7 @@ export default function App() {
       setStatus({ type: 'error', message: 'Bu pozisyon için mutabakat tamamlanmış. Değişiklik yapılamaz.' })
       return
     }
-    if (bankEnabled) {
-      if (!bankName) {
-        setFieldErrors({ bankName: 'Lütfen banka seçin' })
-        setStatus({ type: 'error', message: 'Lütfen banka seçin' })
-        window.setTimeout(() => document.getElementById('bankNameInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
-        return
-      }
-      if ((Number(yatanTutar) || 0) <= 0) {
-        setFieldErrors({ yatanTutar: 'Lütfen yatan tutarı girin' })
-        setStatus({ type: 'error', message: 'Lütfen yatan tutarı girin' })
-        window.setTimeout(() => document.getElementById('yatanTutarInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
-        return
-      }
-    }
+    if (!dekontlarTamam()) return
     if (enteredTotal <= 0) {
       setFieldErrors({ enteredTotal: 'Girilen toplam 0 olamaz' })
       setStatus({ type: 'error', message: 'Girilen toplam 0 olamaz' })
@@ -2420,11 +2230,7 @@ export default function App() {
               ...(cashCounterSelections && cashCounterSelections.length > 0 ? { counterSelections: cashCounterSelections } : {}),
             }
           : undefined,
-        bankName: bankEnabled ? bankName : undefined,
-        bankDepositAmount: bankEnabled ? (Number(yatanTutar) || 0) : undefined,
-        dekontNo: bankEnabled ? manimDekontNo : undefined,
-        bankExplanation: bankEnabled ? bankExplanation : undefined,
-        bankReceiptDateTime: bankEnabled ? bankReceiptDateTime : undefined,
+        dekontlar: bankEnabled ? dekontlar : [],
         adjustments: cleanAdjustments,
       },
     })
@@ -2432,7 +2238,7 @@ export default function App() {
       setStatus({ type: 'error', message: r.message || 'Mutabakat kaydedilemedi' })
       return
     }
-    setMutabakatRecord(r.record)
+    kayitUygula(r.record)
     const savedRecord = r.record
     setPositions((prev) =>
       prev.map((p) =>
@@ -2488,7 +2294,7 @@ export default function App() {
       setStatus({ type: 'error', message: r.message || 'Mutabakat tamamlanamadı' })
       return
     }
-    setMutabakatRecord(r.record)
+    kayitUygula(r.record)
     setPositions((prev) =>
       prev.map((p) => (p.code === r.record!.positionCode ? { ...p, mutabakatStatus: 'COMPLETED' } : p)),
     )
@@ -2509,414 +2315,79 @@ export default function App() {
     setStatus({ type: 'success', message: 'Hesap yeniden açıldı. Kapatmadan önce yeniden kaydedin.' })
   }
 
-  const printMutabakatPdf = async () => {
-    if (!mutabakatSaved || mutabakatSaved.status !== 'COMPLETED') {
-      setStatus({ type: 'error', message: 'PDF için önce mutabakat tamamlanmalı' })
-      return
-    }
-    if (!currentUser) {
-      setStatus({ type: 'error', message: 'Kullanıcı bilgisi bulunamadı' })
-      return
-    }
-
-    const rec = mutabakatSaved
-    // Pencereyi tıklama anında aç: veriler gelene kadar beklenirse tarayıcı açılır pencereyi engelleyebilir.
-    const printWindow = window.open('', '_blank')
-    if (!printWindow) {
-      setStatus({ type: 'error', message: 'Açılır pencere engellendi. Tarayıcıda bu site için açılır pencereye izin verin.' })
-      return
-    }
-    printWindow.document.write('<p style="font-family:Segoe UI,sans-serif;padding:24px;color:#334155">PDF hazırlanıyor…</p>')
-
-    setStatus({ type: 'info', message: 'PDF verileri hazırlanıyor...' })
-    let manimWarning = ''
-
-    const completedAt = formatDateTimeTr(rec.completedAt || rec.updatedAt)
-    const completedBy = (rec.completedBy || rec.updatedBy || currentUser?.userName || '').trim() || '-'
-    const repName = (representativeByPositionCode.get((rec.positionCode ?? '').trim()) || selectedRepresentativeName).trim() || '-'
-
-    const cashCounts = (rec.cashJson ?? {}) as { banknoteCounts?: Record<string, unknown> }
-    const bn = cashCounts.banknoteCounts ?? {}
-    const cashRows = BANKNOTES.map((d) => {
-      const entered = Number(bn[String(d)] ?? 0) || 0
-      const isNikel = d === 1
-      const lineTotal = isNikel ? entered : d * entered
-      return { denom: d, label: banknoteLabel(d), entered, lineTotal, isNikel }
-    }).filter((r) => r.entered > 0)
-    const cashTotal = cashRows.reduce((s, r) => s + r.lineTotal, 0)
-
-    const adjustments = rec.adjustments ?? []
-    const adjustTotal = adjustments.filter((a) => a.type !== 'GELMEYEN_HAVALE_NAKIT').reduce((s, a) => s + (Number(a.amount) || 0), 0)
-
-    const metaDate = rec.sourceFileDate ? formatDateTr(rec.sourceFileDate) : '-'
-    const metaDepot = depotLabel(rec.depotCode) || rec.depotCode || '-'
-    const metaPosition = rec.positionCode || '-'
-
-    const hasCash = rec.cashJson != null
-    const hasBank = (Number(rec.bankDepositAmount) || 0) > 0 || !!(rec.bankName ?? '').trim() || !!(rec.dekontNo ?? '').trim()
-    const modeLabel = hasCash && hasBank ? 'Karma' : hasBank ? 'Bankaya Yatan' : 'Nakit'
-    const money = (n: number | null | undefined) => formatMoney(Number(n) || 0)
-
-    const cariCodesForPrint = Array.from(
-      new Set(
-        havaleVadeliByBayiRows
-          .map((r) => String(r.bayiKodu ?? '').trim())
-          .filter((x) => !!x),
-      ),
-    ).slice(0, 800)
-
-    const ismsAsOfDateForPrint = (() => {
-      const mutabakatYmd = String(rec.sourceFileDate ?? '').trim()
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(mutabakatYmd)
-      if (!m) return ''
-      const yyyy = Number(m[1])
-      const mm = Number(m[2])
-      const dd = Number(m[3])
-      if (!Number.isFinite(yyyy) || !Number.isFinite(mm) || !Number.isFinite(dd)) return ''
-      const d = new Date(Date.UTC(yyyy, mm - 1, dd))
-      if (Number.isNaN(d.getTime())) return ''
-      const day = d.getUTCDay()
-      const delta = day === 1 ? -2 : -1
-      return ymdAddDays(mutabakatYmd, delta)
-    })()
-
-    let liveForPrint: Awaited<ReturnType<typeof loadBayiLive>>
+  const raporBayileriGetir = async (rec: MutabakatRecord): Promise<BayiFarklari> => {
+    if (!currentUser) return { durum: 'hata', mesaj: '' }
+    const codes = Array.from(new Set(havaleVadeliByBayiRows.map((r) => String(r.bayiKodu ?? '').trim()).filter(Boolean))).slice(0, 800)
+    if (codes.length === 0) return { durum: 'tamam', satirlar: [], not: 'Bu pozisyonda havale ya da vadeli satışı olan bayi yok.', uyari: '' }
     try {
-      liveForPrint =
-        cariCodesForPrint.length === 0
-          ? { asOf: new Date().toISOString(), asOfDate: '', netsis: {}, postedInvoiceKeys: new Set<string>(), postedCollectionKeys: new Set<string>(), manimByCode: {}, manimAfterByCode: {}, manimError: '', groups: [] }
-          : await loadBayiLive(currentUser.userName, cariCodesForPrint, String(rec.depotCode ?? ''), bayiAsOfFor(rec.sourceFileDate))
-    } catch (e) {
-      printWindow.close()
-      setStatus({ type: 'error', message: e instanceof Error ? e.message : 'PDF için Netsis bakiyesi alınamadı' })
-      return
-    }
-    if (liveForPrint.manimError) manimWarning = 'Manim banka hareketleri alınamadı.'
-
-    const ismsResp =
-      cariCodesForPrint.length === 0
-        ? { ok: true, balances: [] as Array<{ code: string; balance: number }> }
-        : await fetchIsmsBalances({ userName: currentUser.userName, asOfDate: ismsAsOfDateForPrint, codes: cariCodesForPrint })
-    if (!ismsResp.ok) {
-      printWindow.close()
-      setStatus({ type: 'error', message: ismsResp.message || 'PDF için ISMS bakiye alınamadı' })
-      return
-    }
-    const ismsTotalByMatchCode = new Map<string, number>()
-    for (const row of ismsResp.balances ?? []) {
-      const key = normalizeMatchCode(row.code)
-      if (!key) continue
-      ismsTotalByMatchCode.set(key, Number(row.balance) || 0)
-    }
-
-    const bayiHavaleCompareRows = computeBayiRows({
-      netsis: liveForPrint.netsis,
-      postedInvoiceKeys: liveForPrint.postedInvoiceKeys,
-      postedCollectionKeys: liveForPrint.postedCollectionKeys,
-      manimByCode: liveForPrint.manimByCode,
-      manimAfterByCode: liveForPrint.manimAfterByCode,
-      isms: ismsTotalByMatchCode,
-      groups: liveForPrint.groups,
-    })
-      .filter((r) => (Number(r.fark) || 0) > 0.01)
-
-    const bayiHavaleCompareRowsHtml =
-      bayiHavaleCompareRows.length === 0
-        ? `<tr><td colspan="5" class="empty">Kayıt yok</td></tr>`
-        : bayiHavaleCompareRows
-            .map(
-              (r) =>
-                `<tr><td>${escapeHtml(r.bayiKodu)}</td><td>${escapeHtml(r.bayi)}</td><td class="num">${escapeHtml(money(r.netsisBakiyesi))}</td><td class="num">${escapeHtml(money(r.ismsBakiyesi))}</td><td class="num">${escapeHtml(money(r.fark))}</td></tr>`,
-            )
-            .join('')
-
-    const adjustmentRowsHtml =
-      adjustments.length === 0
-        ? `<tr><td colspan="4" class="empty">Kayıt yok</td></tr>`
-        : adjustments
-            .map(
-              (a) =>
-                `<tr><td>${escapeHtml(a.type)}</td><td>${escapeHtml(`${a.cariKod ?? ''} ${a.cariAd ?? ''}`.trim() || '-')}</td><td>${escapeHtml((a.description ?? '').trim())}</td><td class="num">${escapeHtml(
-                  money(Number(a.amount) || 0),
-                )}</td></tr>`,
-            )
-            .join('')
-
-    const changedInvoiceRows = positionInvoices
-      .filter((inv) => Array.isArray(invoiceAllocations[inv.code]) && (invoiceAllocations[inv.code]?.length ?? 0) > 0)
-      .map((inv) => {
-        const before = deriveInvoiceAllocations(inv)
-        const after = getInvoiceAllocations(inv, invoiceAllocations)
-        return {
-          bayi: (inv.customer.registeredName ?? '').trim() || '-',
-          bayiKodu: bayiCodeOf(inv.customer),
-          fatura: inv.code,
-          onceki: allocationSummary(before),
-          yeni: allocationSummary(after),
-        }
-      })
-
-    const changedInvoicesRowsHtml =
-      changedInvoiceRows.length === 0
-        ? `<tr><td colspan="5" class="empty">Kayıt yok</td></tr>`
-        : changedInvoiceRows
-            .map(
-              (r) =>
-                `<tr><td>${escapeHtml(r.bayiKodu)}</td><td>${escapeHtml(r.bayi)}</td><td>${escapeHtml(r.fatura)}</td><td>${escapeHtml(r.onceki)}</td><td>${escapeHtml(r.yeni)}</td></tr>`,
-            )
-            .join('')
-
-    const changedPaymentRows = positionCollections
-      .filter((c) => {
-        const key = c.paymentKey ?? computePaymentKey(c.invoiceCode ?? '', c)
-        return Array.isArray(paymentAllocations[key]) && (paymentAllocations[key]?.length ?? 0) > 0
-      })
-      .map((c) => {
-        const key = c.paymentKey ?? computePaymentKey(c.invoiceCode ?? '', c)
-        const before = derivePaymentAllocations(c)
-        const after = getPaymentAllocations(key, c, paymentAllocations)
-        return {
-          bayi: (c.customer.registeredName ?? '').trim() || '-',
-          bayiKodu: bayiCodeOf(c.customer),
-          fatura: c.invoiceCode ?? '-',
-          onceki: allocationSummary(before),
-          yeni: allocationSummary(after),
-        }
-      })
-
-    const changedPaymentsRowsHtml =
-      changedPaymentRows.length === 0
-        ? `<tr><td colspan="5" class="empty">Kayıt yok</td></tr>`
-        : changedPaymentRows
-            .map(
-              (r) =>
-                `<tr><td>${escapeHtml(r.bayiKodu)}</td><td>${escapeHtml(r.bayi)}</td><td>${escapeHtml(r.fatura)}</td><td>${escapeHtml(r.onceki)}</td><td>${escapeHtml(r.yeni)}</td></tr>`,
-            )
-            .join('')
-
-    const cashRowsHtml =
-      !hasCash
-        ? ''
-        : cashRows.length === 0
-          ? `<tr><td colspan="3" class="empty">Kayıt yok</td></tr>`
-          : cashRows.map((r) => `<tr><td>${escapeHtml(r.label)}</td><td class="num">${r.entered}</td><td class="num">${escapeHtml(money(r.lineTotal))}</td></tr>`).join('')
-
-    const bankInfoHtml =
-      !hasBank
-        ? ''
-        : `
-<div class="section">
-  <div class="section-title">Bankaya Yatan Bilgileri</div>
-  <div class="kv2">
-    <div class="kv">
-      <div class="k">Banka</div><div class="v">${escapeHtml((rec.bankName ?? '').trim() || '-')}</div>
-      <div class="k">Yatan Tutar</div><div class="v">${escapeHtml(money(rec.bankDepositAmount ?? 0))}</div>
-      <div class="k">Manim Dekont No</div><div class="v">${escapeHtml((rec.dekontNo ?? '').trim() || '-')}</div>
-    </div>
-    <div class="kv">
-      <div class="k">İşlem Tarihi</div><div class="v">${escapeHtml(formatDateTimeTr((rec.bankReceiptDateTime ?? '').trim() || '-'))}</div>
-      <div class="k">Ödeme Açıklaması</div><div class="v">${escapeHtml((rec.bankExplanation ?? '').trim() || '-')}</div>
-    </div>
-  </div>
-</div>
-`
-
-    const cashInfoHtml =
-      !hasCash
-        ? ''
-        : `
-<div class="section">
-  <div class="section-title">Nakit Banknot Dökümü</div>
-  <table>
-    <thead><tr><th>Banknot</th><th class="num">Adet / Tutar</th><th class="num">Tutar</th></tr></thead>
-    <tbody>${cashRowsHtml}</tbody>
-    <tfoot><tr><td colspan="2" class="num">Toplam</td><td class="num">${escapeHtml(money(cashTotal))}</td></tr></tfoot>
-  </table>
-</div>
-`
-
-    const html = `<!doctype html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Mutabakat Çıktısı</title>
-  <style>
-    @page { size: A4; margin: 6mm; }
-    html, body { padding: 0; margin: 0; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #1a202c; font-size: 10px; line-height: 1.15; }
-    .page { width: 210mm; margin: 0 auto; padding: 0; box-sizing: border-box; }
-    .sheet { padding: 6mm; box-sizing: border-box; transform-origin: top left; }
-    .header { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; margin-bottom: 6px; }
-    .title { font-size: 12px; font-weight: 700; }
-    .sub { color: #4a5568; font-size: 9px; margin-top: 2px; }
-    .meta { display: grid; grid-template-columns: max-content max-content; gap: 2px 6px; justify-content: start; font-size: 9px; }
-    .meta .k { color: #718096; }
-    .meta .v { font-weight: 700; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; background: #c6f6d5; color: #22543d; font-size: 10px; font-weight: 700; }
-    .print-actions { max-width: 210mm; margin: 10px auto 0; padding: 0 12mm; box-sizing: border-box; display: flex; gap: 10px; align-items: center; }
-    .print-btn { border: 1px solid #2d3748; background: #2d3748; color: #fff; padding: 8px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
-    .print-note { color: #718096; font-size: 12px; }
-    .section { margin-top: 7px; }
-    .section-title { font-size: 10px; font-weight: 700; margin-bottom: 4px; }
-    .warn-note { margin: 4px 0 6px; padding: 6px 8px; border: 1px solid #f0c36d; background: #fff8e6; color: #7a4b00; font-size: 9px; border-radius: 4px; }
-    .kv { display: grid; grid-template-columns: 100px 1fr; gap: 3px 8px; font-size: 9px; }
-    .kv2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .kv .k { color: #718096; }
-    .kv .v { font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; font-size: 9px; }
-    th, td { border: 1px solid #e2e8f0; padding: 3px 5px; vertical-align: top; }
-    th { background: #f7fafc; text-align: left; }
-    td.num, th.num { text-align: right; white-space: nowrap; }
-    td.nowrap, th.nowrap { white-space: nowrap; }
-    tfoot td { font-weight: 700; background: #f7fafc; }
-    .empty { text-align: center; color: #718096; }
-    .signatures { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .sig { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; min-height: 52px; }
-    .sig-title { font-size: 9px; font-weight: 700; margin-bottom: 4px; }
-    .sig-line { margin-top: 24px; border-top: 1px solid #2d3748; padding-top: 4px; font-size: 9px; color: #4a5568; }
-    @media (max-width: 520px) {
-      .page { padding: 12px; }
-      .header { flex-direction: column; }
-      .meta { grid-template-columns: 1fr; }
-      .kv { grid-template-columns: 1fr; }
-      .signatures { grid-template-columns: 1fr; }
-    }
-    @media print {
-      .print-actions { display: none; }
-      .page { padding: 0; }
-      .sig { break-inside: avoid; }
-      table { break-inside: avoid; }
-    }
-  </style>
-</head>
-<body>
-  <div class="print-actions">
-    <button class="print-btn" type="button" onclick="manualPrint()">Yazdır / PDF</button>
-    <div class="print-note">Otomatik pencere gelmezse bu butona basın.</div>
-  </div>
-  <div class="page">
-    <div class="sheet">
-    <div class="header">
-      <div>
-        <div class="title">Mutabakat Çıktısı</div>
-        <div class="sub">Tarih/Saat: ${escapeHtml(completedAt)} | Hesap Kapatma: ${escapeHtml(completedBy)}</div>
-        <div class="sub">Temsilci: ${escapeHtml(repName)}</div>
-      </div>
-      <div class="badge">TAMAMLANDI</div>
-    </div>
-
-    <div class="meta">
-      <div class="k">Tarih</div><div class="v">${escapeHtml(metaDate)}</div>
-      <div class="k">Depo</div><div class="v">${escapeHtml(metaDepot)}</div>
-      <div class="k">Pozisyon</div><div class="v">${escapeHtml(metaPosition)}</div>
-      <div class="k">Mutabakat Tipi</div><div class="v">${escapeHtml(modeLabel)}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Özet</div>
-      <div class="kv">
-        <div class="k">Torba Tutarı</div><div class="v">${escapeHtml(money(rec.torbaTutari))}</div>
-        <div class="k">Girilen Tutar</div><div class="v">${escapeHtml(money(rec.enteredAmount))}</div>
-        <div class="k">Düzeltme Toplamı</div><div class="v">${escapeHtml(money(adjustTotal))}</div>
-        <div class="k">Fark</div><div class="v">${escapeHtml(money(rec.diffAmount))}</div>
-      </div>
-    </div>
-
-    ${bankInfoHtml}
-    ${cashInfoHtml}
-
-    <div class="section">
-      <div class="section-title">Temsilci Açık / Hatalı Tahsilat / Diğer</div>
-      <table>
-        <thead><tr><th>Tip</th><th>Cari</th><th>Açıklama</th><th class="num">Tutar</th></tr></thead>
-        <tbody>${adjustmentRowsHtml}</tbody>
-      </table>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Ödeme Tipi Değişen Faturalar</div>
-      <table>
-        <thead><tr><th>Bayi Kodu</th><th>Bayi</th><th>Fatura</th><th>Önceki Dağılım</th><th>Yeni Dağılım</th></tr></thead>
-        <tbody>${changedInvoicesRowsHtml}</tbody>
-      </table>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Ödeme Tipi Değişen Tahsilatlar</div>
-      <table>
-        <thead><tr><th>Bayi Kodu</th><th>Bayi</th><th>Fatura</th><th>Önceki Dağılım</th><th>Yeni Dağılım</th></tr></thead>
-        <tbody>${changedPaymentsRowsHtml}</tbody>
-      </table>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Bayi Havale Karşılaştırma (Sadece Fark &gt; 0)</div>
-      ${
-        manimWarning
-          ? `<div class="warn-note">${escapeHtml(manimWarning)} Netsis bakiyesinden henüz aktarılmamış havaleler düşülmedi; bu tablodaki farklar olduğundan yüksek görünebilir.</div>`
-          : `<div class="print-note">${
-              liveForPrint.asOfDate
-                ? `Netsis bakiyesi ${escapeHtml(formatDateTr(liveForPrint.asOfDate))} gün sonu itibarıyladır`
-                : `Netsis bakiyesi anlıktır (${escapeHtml(formatDateTimeTr(liveForPrint.asOf))})`
-            }: Netsis'e henüz işlenmemiş faturalar, tahsilatlar, aktarılmamış havaleler ve aynı vergi numaralı carilerin grup mahsubu dahil.</div>`
+      // ISMS bakiyesi bir önceki iş gününe bakar (pazartesi için cumartesi).
+      const gun = new Date(`${rec.sourceFileDate}T00:00:00Z`).getUTCDay()
+      const [live, isms] = await Promise.all([
+        loadBayiLive(currentUser.userName, codes, String(rec.depotCode ?? ''), bayiAsOfFor(rec.sourceFileDate)),
+        fetchIsmsBalances({ userName: currentUser.userName, asOfDate: ymdAddDays(rec.sourceFileDate, gun === 1 ? -2 : -1), codes }),
+      ])
+      if (!isms.ok) return { durum: 'hata', mesaj: isms.message || 'ISMS bakiyesi alınamadı' }
+      const ismsKodlari = new Map((isms.balances ?? []).flatMap((b) => (normalizeMatchCode(b.code) ? [[normalizeMatchCode(b.code), Number(b.balance) || 0] as const] : [])))
+      const satirlar = computeBayiRows({ ...live, isms: ismsKodlari })
+        .filter((r) => (Number(r.fark) || 0) > 0.01)
+        .map((r) => ({ kod: r.bayiKodu, ad: r.bayi, netsis: r.netsisBakiyesi, isms: r.ismsBakiyesi, fark: r.fark }))
+      return {
+        durum: 'tamam',
+        satirlar,
+        not: `Netsis bakiyesi ${live.asOfDate ? `${formatDateTr(live.asOfDate)} gün sonu itibarıyladır` : `anlıktır (${formatDateTimeTr(live.asOf)})`}. Netsis'e henüz işlenmemiş faturalar, tahsilatlar, aktarılmamış havaleler ve aynı vergi numaralı carilerin grup mahsubu dahildir.`,
+        uyari: live.manimError ? 'Banka hareketleri alınamadı. Aktarılmamış havaleler düşülmediği için farklar olduğundan yüksek görünebilir.' : '',
       }
-      <table>
-        <thead><tr><th>Bayi Kodu</th><th>Bayi</th><th class="num">Netsis Bakiyesi</th><th class="num">ISMS Bakiyesi</th><th class="num">Fark</th></tr></thead>
-        <tbody>${bayiHavaleCompareRowsHtml}</tbody>
-      </table>
-    </div>
-
-    <div class="signatures">
-      <div class="sig">
-        <div class="sig-title">Temsilci İmza</div>
-        <div class="sig-line">${escapeHtml(repName)}</div>
-      </div>
-      <div class="sig">
-        <div class="sig-title">Hesap Kapatma İmza</div>
-        <div class="sig-line">${escapeHtml(completedBy)}</div>
-      </div>
-    </div>
-    </div>
-  </div>
-
-  <script>
-    function fitToOnePage() {
-      var sheet = document.querySelector('.sheet');
-      if (!sheet) return 1;
-      sheet.style.transform = 'scale(1)';
-      var rect = sheet.getBoundingClientRect();
-      var w = rect.width;
-      var h = rect.height;
-      var targetW = 794;
-      var targetH = 1122;
-      var scale = Math.min(1, targetW / w, targetH / h);
-      scale = Math.max(0.45, scale);
-      sheet.style.transform = 'scale(' + scale + ')';
-      return scale;
+    } catch (e) {
+      return { durum: 'hata', mesaj: e instanceof Error ? e.message : '' }
     }
-    function manualPrint() {
-      fitToOnePage();
-      try { window.focus(); } catch (e) {}
-      try { window.print(); } catch (e) {}
-    }
-    window.addEventListener('load', function () {
-      setTimeout(function () { manualPrint(); }, 500);
-    });
-  </script>
-</body>
-</html>`
-
-    const blob = new Blob([html], { type: 'text/html' })
-    const url = URL.createObjectURL(blob)
-    printWindow.location.href = url
-    setStatus(
-      manimWarning
-        ? { type: 'info', message: `PDF hazırlandı. ${manimWarning} Bayi havale karşılaştırması bu veriler olmadan hesaplandı.` }
-        : null,
-    )
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
+
+  const raporuAc = (rec: MutabakatRecord) => {
+    setRaporBayileri({ anahtar: '', veri: { durum: 'yukleniyor' } })
+    setRaporAcik(true)
+    const anahtar = `${rec.sourceFileDate}|${rec.depotCode}|${rec.positionCode}`
+    void raporBayileriGetir(rec).then((veri) => setRaporBayileri({ anahtar, veri }))
+  }
+  const raporuKapat = useCallback(() => setRaporAcik(false), [])
+
+  /** Raporun satış bölümü, gün sonu raporuyla aynı hesaptan geçer. */
+  const pozisyonOzeti = useMemo(() => {
+    if (!raporAcik) return null
+    const urunler = new Map<string, { kod: string; ad: string; sira: number; miktar: number; tutar: number }>()
+    let miktar = 0
+    for (const i of invoices) {
+      if ((i.status ?? '').trim().toUpperCase() === 'X') continue
+      for (const d of i.details ?? []) {
+        const q = Number(d.quantity) || 0
+        if (!q) continue
+        const kod = (d.product.code ?? '').trim()
+        const u = urunler.get(kod) ?? { kod, ad: (d.product.description ?? '').trim(), sira: Number(d.product.sequence) || 0, miktar: 0, tutar: 0 }
+        u.miktar += q
+        u.tutar += Number(d.netAmount) || 0
+        miktar += q
+        urunler.set(kod, u)
+      }
+    }
+    const odeme = (p: Payment) => ({ kod: p.paymentFormCode ?? '', ad: p.paymentFormDescription ?? '', tutar: Number(p.amount) || 0 })
+    const degisen = (l?: Allocation[]) => (l && l.length > 0 ? l : undefined)
+    return gunSonuOzeti({
+      pozisyonlar: [{ kod: 'P', ad: '', temsilci: '', miktar, hesap: null }],
+      urunler: Array.from(urunler.values()),
+      faturalar: invoices.map((i) => ({ kod: i.code, pozisyon: 'P', musteri: bayiCodeOf(i.customer), iptal: (i.status ?? '').trim().toUpperCase() === 'X', tur: i.salesType, net: Number(i.netAmount) || 0, iskonto: Number(i.totalDiscount) || 0, odemeler: (i.payments ?? []).map(odeme), dagilim: degisen(invoiceAllocations[i.code]) })),
+      tahsilatlar: collections.map((c) => {
+        const anahtar = c.paymentKey ?? computePaymentKey(c.invoiceCode ?? '', c)
+        return { anahtar, pozisyon: 'P', musteri: bayiCodeOf(c.customer), ...odeme(c), dagilim: degisen(paymentAllocations[anahtar]) }
+      }),
+    })
+  }, [raporAcik, invoices, collections, invoiceAllocations, paymentAllocations])
+  const raporDegisiklikleri: TipDegisikligi[] = !raporAcik ? [] : [
+    ...positionInvoices.filter((i) => (invoiceAllocations[i.code]?.length ?? 0) > 0).map((i) => ({ tur: 'Fatura' as const, belge: i.code, bayiKodu: bayiCodeOf(i.customer), bayi: (i.customer.registeredName ?? '').trim() || '-', onceki: allocationSummary(deriveInvoiceAllocations(i)), yeni: allocationSummary(getInvoiceAllocations(i, invoiceAllocations)) })),
+    ...positionCollections.flatMap((c) => {
+      const anahtar = c.paymentKey ?? computePaymentKey(c.invoiceCode ?? '', c)
+      if (!paymentAllocations[anahtar]?.length) return []
+      return [{ tur: 'Tahsilat' as const, belge: c.invoiceCode ?? '-', bayiKodu: bayiCodeOf(c.customer), bayi: (c.customer.registeredName ?? '').trim() || '-', onceki: allocationSummary(derivePaymentAllocations(c)), yeni: allocationSummary(getPaymentAllocations(anahtar, c, paymentAllocations)) }]
+    }),
+  ]
 
   const updateInvoiceAllocations = (invoiceCode: string, next: Allocation[]) => {
     if (!currentUser) return
@@ -2968,6 +2439,18 @@ export default function App() {
   const pageMeta = [selectedDataset.date ? formatDateTr(selectedDataset.date) : '', selectedDataset.depot ? depotLabel(selectedDataset.depot) : ''].filter(Boolean).join(' • ')
 
   return (
+    <>
+    {raporAcik && mutabakatSaved && pozisyonOzeti ? (
+      <MutabakatRaporu
+        kayit={mutabakatSaved}
+        temsilci={selectedRepresentativeName}
+        ozet={pozisyonOzeti}
+        degisiklikler={raporDegisiklikleri}
+        bayiler={raporBayileri.anahtar === '' || raporBayileri.anahtar === pozisyonAnahtari ? raporBayileri.veri : { durum: 'yukleniyor' }}
+        onYenidenDene={() => raporuAc(mutabakatSaved)}
+        onKapat={raporuKapat}
+      />
+    ) : null}
     <div className="app-shell">
       <div className="layout">
         <aside className="sidebar">
@@ -3996,6 +3479,9 @@ export default function App() {
                                   <td>
                                     <input
                                       type="number"
+                                      data-banknot={d}
+                                      aria-label={`${banknoteLabel(d)} ${isNikel ? 'tutarı' : 'adedi'}`}
+                                      onKeyDown={banknottaEnter}
                                       min={0}
                                       step={isNikel ? '0.01' : '1'}
                                       value={entered || ''}
@@ -4015,222 +3501,18 @@ export default function App() {
                       </>
                     ) : null}
 
-                    {bankEnabled ? (
-                      <>
-                        <div className="mutabakat-section-title">Bankaya Yatan</div>
-                        <div className="mutabakat-form">
-                          <div className="mutabakat-field">
-                            <label>Banka</label>
-                            <select
-                              id="bankNameInput"
-                              className={fieldErrors.bankName ? 'input-error' : ''}
-                              value={bankName}
-                              onChange={(e) => {
-                                setBankName(e.target.value)
-                                setBankNameTouched(true)
-                                if (fieldErrors.bankName) setFieldErrors((prev) => ({ ...prev, bankName: undefined }))
-                              }}
-                              disabled={mutabakatSaved?.status === 'COMPLETED'}
-                            >
-                              <option value="">Seçiniz</option>
-                              {BANKS.map((b) => (
-                                <option key={b} value={b}>
-                                  {b}
-                                </option>
-                              ))}
-                            </select>
-                            {fieldErrors.bankName ? <div className="field-error">{fieldErrors.bankName}</div> : null}
-                          </div>
-                          <div className="mutabakat-field">
-                            <label>Yatan Tutar</label>
-                            <input
-                              id="yatanTutarInput"
-                              className={fieldErrors.yatanTutar ? 'input-error' : ''}
-                              type="number"
-                              step="0.01"
-                              value={yatanTutar || ''}
-                              disabled={mutabakatSaved?.status === 'COMPLETED'}
-                              onChange={(e) => {
-                                setYatanTutar(parseTrDecimalInput(e.target.value))
-                                if (fieldErrors.yatanTutar) setFieldErrors((prev) => ({ ...prev, yatanTutar: undefined }))
-                              }}
-                            />
-                            {fieldErrors.yatanTutar ? <div className="field-error">{fieldErrors.yatanTutar}</div> : null}
-                          </div>
-                          <div className="mutabakat-field">
-                            <label>Manim Dekont No</label>
-                            <input
-                              value={manimDekontNo}
-                              disabled={mutabakatSaved?.status === 'COMPLETED'}
-                              onChange={(e) => {
-                                setManimDekontNo(e.target.value)
-                                setAutoDekontNo(null)
-                              }}
-                            />
-                          </div>
-                          <div className="mutabakat-field">
-                            <label>Ödeme Açıklaması</label>
-                            <input value={bankExplanation} readOnly />
-                          </div>
-                          <div className="mutabakat-field">
-                            <label>İşlem Tarihi</label>
-                            <input value={bankReceiptDateTime ? formatDateTimeTr(bankReceiptDateTime) : ''} readOnly />
-                          </div>
-                          {manimDekontCandidates.length > 0 ? (
-                            <div className="mutabakat-field">
-                              <label>Yakın Tutarlar</label>
-                              <select
-                                value=""
-                                disabled={mutabakatSaved?.status === 'COMPLETED'}
-                                onChange={(e) => {
-                                  const receiptNo = e.target.value
-                                  if (!receiptNo) return
-                                  const selected = manimDekontCandidates.find((x) => x.receiptNo === receiptNo) ?? null
-                                  if (selected) {
-                                    setYatanTutar(Number(selected.amount) || 0)
-                                    setBankReceiptDateTime(String(selected.receiptDate ?? '').trim())
-                                    setBankExplanation(String(selected.explanation ?? '').trim())
-                                  }
-                                  setManimDekontNo(receiptNo)
-                                  setAutoDekontNo(receiptNo)
-                                  setManimDekontCandidates([])
-                                }}
-                              >
-                                <option value="">Seçiniz</option>
-                                {manimDekontCandidates.map((c) => (
-                                  <option key={`${c.receiptNo}|${c.receiptDate}`} value={c.receiptNo}>
-                                    {[
-                                      c.receiptNo,
-                                      formatMoney(c.amount),
-                                      `fark ${formatMoney(c.amountDiff)}`,
-                                      c.dayDiff === 0 ? 'aynı gün' : '+/-1 gün',
-                                      (c.bankAccountLabel ?? '').trim(),
-                                      (c.explanation ?? '').trim(),
-                                    ]
-                                      .filter((x) => String(x ?? '').trim())
-                                      .join(' • ')}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : null}
-                        </div>
-                        <div className="mutabakat-section-title">Temsilciye Göre Bulunan Kayıtlar</div>
-                        <div className="mutabakat-hint">{selectedRepresentativeName ? `Temsilci: ${selectedRepresentativeName}` : 'Temsilci bilgisi bulunamadı'}</div>
-                        {repReceiptMatchLoading ? <div className="mutabakat-hint">Banka kayıtları taranıyor...</div> : null}
-                        {!repReceiptMatchLoading && repReceiptMatches.length === 0 ? <div className="mutabakat-hint">Eşleşen kayıt yok.</div> : null}
-                        {repReceiptMatches.length > 0 ? (
-                          <table className="mini-table" style={{ marginTop: 8 }}>
-                            <thead>
-                              <tr>
-                                <th>Tarih</th>
-                                <th>Dekont</th>
-                                <th>Tutar</th>
-                                <th>Hesap</th>
-                                <th>Açıklama</th>
-                                <th></th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {repReceiptMatches.slice(0, 10).map((r) => (
-                                <tr key={`rep|${r.receiptNo}|${r.receiptDate}|${r.amount}`}>
-                                  <td>{formatDateTimeTr(r.receiptDate)}</td>
-                                  <td>{r.receiptNo}</td>
-                                  <td>{formatMoney(Number(r.amount) || 0)}</td>
-                                  <td>{(r.bankAccountLabel ?? '').trim() || '-'}</td>
-                                  <td>{(r.explanation ?? '').trim() || '-'}</td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    <button
-                                      className="btn btn-secondary"
-                                      type="button"
-                                      disabled={mutabakatSaved?.status === 'COMPLETED'}
-                                      onClick={() => {
-                                        const label = (r.bankAccountLabel ?? '').trim()
-                                        const normalizedLabel = normalizeTrTextForSearch(label).replace(/\s+/g, '')
-                                        const best = [...BANKS]
-                                          .map((b) => ({ b, key: normalizeTrTextForSearch(b).replace(/\s+/g, '') }))
-                                          .filter((x) => x.key && normalizedLabel.includes(x.key))
-                                          .sort((x, y) => y.key.length - x.key.length)[0]?.b
-                                        if (best) setBankName(best)
-                                        setYatanTutar(Number(r.amount) || 0)
-                                        setManimDekontNo(String(r.receiptNo ?? '').trim())
-                                        setAutoDekontNo(String(r.receiptNo ?? '').trim())
-                                        setBankReceiptDateTime(String(r.receiptDate ?? '').trim())
-                                        setBankExplanation(String(r.explanation ?? '').trim())
-                                        setManimDekontCandidates([])
-                                      }}
-                                    >
-                                      Seç
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        ) : null}
-                      </>
+                    {bankEnabled && currentUser && selectedDataset.date ? (
+                      <BankayaYatan
+                        key={pozisyonAnahtari}
+                        userName={currentUser.userName}
+                        tarih={selectedDataset.date}
+                        temsilci={selectedRepresentativeName}
+                        dekontlar={dekontlar}
+                        onDekontlar={dekontlariDegistir}
+                        kilitli={mutabakatSaved?.status === 'COMPLETED'}
+                        hata={fieldErrors.dekont ?? ''}
+                      />
                     ) : null}
-
-                    {bankEnabled ? (
-                      <>
-                        <div className="mutabakat-section-title">Manim Hareketleri</div>
-                        <div className="mutabakat-form">
-                          <div className="mutabakat-field" style={{ gridColumn: '1 / -1' }}>
-                            <label>Arama</label>
-                            <input value={manimReceiptSearch} onChange={(e) => setManimReceiptSearch(e.target.value)} placeholder="Dekont no / açıklama / tutar" />
-                          </div>
-                        </div>
-                        <table className="mini-table">
-                          <thead>
-                            <tr>
-                              <th>Tarih</th>
-                              <th>Dekont</th>
-                              <th>Tutar</th>
-                              <th>Hesap</th>
-                              <th>Açıklama</th>
-                              <th></th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredManimReceipts.length === 0 ? (
-                              <tr>
-                                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                                  Kayıt yok
-                                </td>
-                              </tr>
-                            ) : (
-                              filteredManimReceipts.slice(0, 50).map((r) => (
-                                <tr key={`${r.receiptNo}|${r.receiptDate}|${r.amount}`}>
-                                  <td>{formatDateTimeTr(r.receiptDate)}</td>
-                                  <td>{r.receiptNo}</td>
-                                  <td>{formatMoney(Number(r.amount) || 0)}</td>
-                                  <td>{(r.bankAccountLabel ?? '').trim() || '-'}</td>
-                                  <td>{(r.explanation ?? '').trim() || '-'}</td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    <button
-                                      className="btn btn-secondary"
-                                      type="button"
-                                      disabled={mutabakatSaved?.status === 'COMPLETED'}
-                                      onClick={() => {
-                                        setYatanTutar(Number(r.amount) || 0)
-                                        setManimDekontNo(String(r.receiptNo ?? '').trim())
-                                        setAutoDekontNo(String(r.receiptNo ?? '').trim())
-                                        setBankReceiptDateTime(String(r.receiptDate ?? '').trim())
-                                        setBankExplanation(String(r.explanation ?? '').trim())
-                                        setManimDekontCandidates([])
-                                      }}
-                                    >
-                                      Seç
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </>
-                    ) : null}
-
                   </div>
                 ) : mutabakatStep === 2 ? (
                   <div className="mutabakat">
@@ -4317,7 +3599,7 @@ export default function App() {
                       </div>
                       <div className="mutabakat-meta-row">
                         <div className="mutabakat-label">Bankaya Yatan</div>
-                        <div className="mutabakat-value">{bankEnabled ? formatMoney(Number(yatanTutar) || 0) : '-'}</div>
+                        <div className="mutabakat-value">{bankEnabled ? formatMoney(dekontToplami(dekontlar)) : '-'}</div>
                       </div>
                       <div className="mutabakat-meta-row">
                         <div className="mutabakat-label">Girilen Toplam</div>
@@ -4351,8 +3633,8 @@ export default function App() {
                       >
                         Mutabakatı Tamamla
                       </button>
-                      <button className="btn btn-secondary" type="button" onClick={printMutabakatPdf} disabled={!mutabakatSaved || mutabakatSaved.status !== 'COMPLETED'}>
-                        PDF Çıktı Al (A4)
+                      <button className="btn btn-secondary" type="button" onClick={() => mutabakatSaved && raporuAc(mutabakatSaved)} disabled={!mutabakatSaved || mutabakatSaved.status !== 'COMPLETED'}>
+                        Mutabakat raporu
                       </button>
                       {mutabakatSaved?.status === 'COMPLETED' && currentUser?.roleCode === 'ADMIN' ? (
                         <button className="btn btn-secondary" type="button" onClick={reopenMutabakatData}>
@@ -5253,13 +4535,13 @@ export default function App() {
                 <div className="help-title">Mutabakat Akışı</div>
                 <ol className="help-list">
                   <li>
-                    <strong>1) Nakit:</strong> “Sayım Fişi Ekle” ile fiş seçin (birden fazla seçilebilir). Banknotlar otomatik toplanır.
+                    <strong>1) Nakit:</strong> “Sayım Fişi Ekle” ile fiş seçin (birden fazla seçilebilir). Banknotlar otomatik toplanır. Elle girerken Enter bir alttaki banknota geçer, Shift+Enter bir üste döner.
                   </li>
                   <li>
-                    <strong>2) Banka:</strong> Banka adı ve yatan tutarı girin. Eksik/yanlış alanlar kırmızı uyarı verir.
+                    <strong>2) Banka:</strong> "Bankaya Yatan" seçilince temsilcinin adı bütün bankalarda aranır. Bulunamazsa banka seçip hareketlerden işaretleyin.
                   </li>
                   <li>
-                    <strong>3) Eşleştirme:</strong> Gelen dekontları kontrol edin, gerekiyorsa arama ile dekont bulun.
+                    <strong>3) Dekontlar:</strong> Bu hesaba ait dekontları işaretleyin; birden çok seçilebilir. Bankada görünmeyeni elle ekleyin.
                   </li>
                   <li>
                     <strong>4) Düzeltmeler:</strong> Gerekli düzeltmeleri ekleyin ve “Tamamla” ile mutabakatı bitirin.
@@ -5328,5 +4610,6 @@ export default function App() {
         </main>
       </div>
     </div>
+    </>
   )
 }

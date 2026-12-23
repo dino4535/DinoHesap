@@ -3324,7 +3324,7 @@ td.fark-var {
 .netsis-tablo tbody tr:hover td { background: var(--bg-subtle); }
 .netsis-tablo tbody tr.secili td { background: var(--primary-soft); }
 .netsis-tablo tbody tr.secili .netsis-rozet.hazir { background: var(--surface); }
-.netsis .td-num, .modal .netsis-tablo .td-num, .netsis-onay-tablo .td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.netsis .td-num, .yatan .td-num, .modal .netsis-tablo .td-num, .netsis-onay-tablo .td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .netsis-no { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .netsis-bos-satir { padding: 26px 20px !important; color: var(--muted); }
 .netsis-durum { min-width: 170px; }
@@ -3507,6 +3507,39 @@ td.fark-var {
 .rapor-tablo.dar { max-width: 460px; }
 .rapor > footer { display: none; }
 
+.rapor-ikili { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.rapor-penceresi { position: fixed; inset: 0; z-index: 2100; overflow-y: auto; background: #e5e7eb; }
+.rapor-arac { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.rapor-arac strong { margin-right: auto; font-size: 15px; color: var(--ink); }
+.rapor-arac .btn { margin-left: 0; }
+.rapor.dikey { max-width: 900px; margin: 24px auto 60px; }
+.rapor.dikey td.metin:first-child { min-width: 170px; }
+body.rapor-acik { overflow: hidden; }
+
+/* Bankaya yatan */
+.yatan { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+.yatan h3 { font-size: 15px; font-weight: 600; color: var(--ink); }
+.yatan h4 { margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.yatan-durum { color: var(--text-2); }
+.yatan-secim { display: flex; align-items: end; gap: 12px; }
+.yatan-secim .netsis-alan { width: 220px; }
+.yatan-secim input { flex: 1; max-width: 360px; }
+.yatan-hareketler { max-height: 330px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.yatan-hareketler tbody tr { cursor: default; }
+.yatan-aciklama { max-width: 340px; overflow-wrap: anywhere; }
+.yatan-secilen { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.yatan-secilen ul { display: flex; flex-direction: column; gap: 14px; list-style: none; }
+.yatan-secilen li { display: grid; grid-template-columns: 170px 150px 190px minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.yatan-secilen li .netsis-alt { align-self: center; padding-top: 18px; overflow-wrap: anywhere; }
+.yatan-secilen li .netsis-baglanti { padding-bottom: 9px; color: var(--bad); }
+.yatan-toplam { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.yatan-toplam .btn { margin-left: 0; }
+.yatan-toplam strong { margin-left: 6px; font-size: 16px; color: var(--ink); }
+@media (max-width: 1050px) {
+  .yatan-secilen li { grid-template-columns: 1fr 1fr 1fr; }
+  .yatan-secilen li .netsis-alt { grid-column: 1 / 3; padding-top: 0; }
+}
+
 @media (max-width: 1150px) {
   .rapor { padding: 24px; }
   .rapor-ucluk { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -3524,6 +3557,14 @@ td.fark-var {
   }
   html, body { background: #fff; }
   .sidebar, .main-header, .gunsonu-secim, .toast-stack { display: none !important; }
+  body.rapor-acik { overflow: visible; }
+  body.rapor-acik .app-shell, .rapor-arac { display: none !important; }
+  .rapor-penceresi { position: static; overflow: visible; background: none; }
+  .rapor.dikey { max-width: none; margin: 0; }
+  .rapor-ikili { gap: 9mm; break-inside: avoid; }
+  .rapor section > p, .rapor-gecici { font-size: 8.5pt; }
+  .rapor .netsis-baglanti { display: none; }
+  .rapor.dikey > footer { grid-template-columns: repeat(2, 1fr); }
   .app-shell, .layout, .main { display: block; min-height: 0; margin: 0; padding: 0; background: none; overflow: visible; }
   .rapor { max-width: none; padding: 0; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rapor section { margin-top: 7mm; }

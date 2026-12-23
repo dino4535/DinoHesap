@@ -1,3 +1,4 @@
+import type { Dekont } from '../domain/bankaEslesme'
 import type { SatisVerisi } from '../domain/gunSonu'
 
 export interface ImportResultFile {
@@ -348,6 +349,7 @@ export interface MutabakatRecord {
   dekontNo?: string
   bankExplanation?: string
   bankReceiptDateTime?: string
+  dekontlar?: Dekont[]
   adjustments?: MutabakatAdjustment[]
   status: 'DRAFT' | 'COMPLETED'
   updatedAt?: string
@@ -382,11 +384,7 @@ export async function saveMutabakat(args: {
     mode: MutabakatMode
     torbaTutari: number
     enteredAmount: number
-    bankName?: string
-    bankDepositAmount?: number
-    dekontNo?: string
-    bankExplanation?: string
-    bankReceiptDateTime?: string
+    dekontlar?: Dekont[]
     cashJson?: unknown
     adjustments?: MutabakatAdjustment[]
   }
