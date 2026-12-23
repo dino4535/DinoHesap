@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PozisyonDurumu } from '../data/netsis'
-import { aktarilabilir, aktarimOzeti, geriAlinabilir, pozisyonSonucu } from './netsisDurum'
+import { aktarilabilir, aktarimOzeti, geriAlinabilir, pozisyonSonucu, suruyorMu } from './netsisDurum'
 
 type K = NonNullable<PozisyonDurumu['kontrol']>
 const p = (kontrol: Partial<K> | null, hesap: PozisyonDurumu['hesap'] = 'COMPLETED'): PozisyonDurumu => ({
@@ -34,6 +34,22 @@ describe('aktarım durumu', () => {
   it('eksik aktarımda önce yazılamayan belge söylenir', () => {
     expect(pozisyonSonucu(a({ durum: 'EKSIK', yazilan: 3, basarisiz: 1, atlanan: 1 }))).toEqual({ tur: 'sorun', metin: '1 belge yazılamadı', ayrinti: '3 belge yazıldı, 1 uyarılı belge bekliyor' })
     expect(pozisyonSonucu(a({ durum: 'EKSIK', yazilan: 3, atlanan: 2 }))).toMatchObject({ tur: 'uyari', metin: '2 uyarılı belge bekliyor' })
+  })
+  it('yarıda kalan geri almada yeniden aktarma önerilmez', () => {
+    expect(pozisyonSonucu(a({ tur: 'GERIAL', durum: 'YARIDA' }))).toMatchObject({ metin: 'Geri alma yarıda kaldı', ayrinti: expect.not.stringContaining('aktarın') })
+  })
+  it('yazılmış olabilecek belge "yazılamadı" diye gösterilmez ve yeniden denenebilir', () => {
+    const s = { ...a({ durum: 'EKSIK', yazilan: 1, belirsiz: 1 }), kontrol: { ...p({}).kontrol!, durumlar: { Aktarilmis: 2 } } }
+    expect(pozisyonSonucu(s)).toMatchObject({ metin: '1 belge yazılmış olabilir', ayrinti: expect.stringContaining('elle girmeyin') })
+    expect(aktarilabilir(s)).toBe(true)
+    expect(aktarilabilir({ ...s, aktarim: { ...s.aktarim!, durum: 'YARIDA', belirsiz: 0 } })).toBe(true)
+  })
+  it('belgelerini başka program yazmış pozisyon yeniden açılınca "Aktarıldı" kalmaz', () => {
+    expect(pozisyonSonucu({ ...a({ yazilan: 0, kayitli: 5 }), hesap: 'DRAFT' }).tur).toBe('bekliyor')
+    expect(pozisyonSonucu(a({ yazilan: 0, kayitli: 5 })).tur).toBe('aktarilmis')
+  })
+  it('öteki şirkette süren iş de beklenir', () => {
+    expect(suruyorMu({ ...p({}), digerSirketler: [{ sirket: 'X', canli: true, sayi: 1, suruyor: true }] } as PozisyonDurumu)).toBe(true)
   })
   it('geri alınan pozisyon yeniden kontrol durumuna döner', () => {
     expect(pozisyonSonucu(a({ tur: 'GERIAL', durum: 'GERIALINDI', yazilan: 0 })).tur).toBe('hazir')

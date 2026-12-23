@@ -44,6 +44,7 @@ namespace DinoAktarim
         public readonly List<KasaHareketi> CikisTablosu = new List<KasaHareketi>();
         public HashSet<string> KasaCikislari(IEnumerable<string> n) { var s = new HashSet<string>(n); return new HashSet<string>(CikisTablosu.Where(k => s.Contains(k.FisNo)).Select(k => k.FisNo + "|" + k.CariKod)); }
         public void KasaCikisYaz(NetsisTahsilat t, bool kaydet) { if (kaydet) CikisTablosu.Add(new KasaHareketi { FisNo = t.FisNo, CariKod = t.CariKod, Tarih = t.Tarih, Tutar = t.Tutar }); }
+        public bool Bizim(string tur, string no, string cari) => false;
         public void Dispose() { }
     }
 }

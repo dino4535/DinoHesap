@@ -2018,7 +2018,7 @@ app.delete('/api/admin/data', async (req, res) => {
         `
 BEGIN TRAN;
 ${KILIT_SQL}
-IF EXISTS (${aktarilmisSql('x.FileDate = @SourceFileDate AND x.DepotCode = @DepotCode')}) BEGIN ROLLBACK; THROW 50409, '${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
+IF EXISTS (${aktarilmisSql('x.FileDate = @SourceFileDate AND x.DepotCode = @DepotCode')}) BEGIN ROLLBACK; THROW 50409, N'${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
 
 DECLARE @Inv TABLE (Code NVARCHAR(64) PRIMARY KEY);
 INSERT INTO @Inv (Code)
@@ -2152,7 +2152,7 @@ WHERE c.source_file_name = @FileName
   AND c.source_file_date IS NOT NULL
   AND c.source_depot_code IS NOT NULL;
 
-IF EXISTS (${aktarilmisSql('EXISTS (SELECT 1 FROM @Dataset d WHERE d.SourceFileDate = x.FileDate AND d.SourceDepotCode = x.DepotCode)')}) BEGIN ROLLBACK; THROW 50409, '${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
+IF EXISTS (${aktarilmisSql('EXISTS (SELECT 1 FROM @Dataset d WHERE d.SourceFileDate = x.FileDate AND d.SourceDepotCode = x.DepotCode)')}) BEGIN ROLLBACK; THROW 50409, N'${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
 
 DECLARE @Pay TABLE (PaymentKey NVARCHAR(300) PRIMARY KEY);
 INSERT INTO @Pay (PaymentKey)

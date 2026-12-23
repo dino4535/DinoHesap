@@ -82,6 +82,8 @@ const basliklar = () => ({ 'Content-Type': 'application/json', 'X-Aktarim-Anahta
 export type AktarimOlayi = {
   olay: 'basladi' | 'basliyor' | 'sonuc' | 'bitti' | 'durduruldu' | 'hata'
   tur: string; belgeNo?: string; cariKod?: string; cariAd?: string; durum?: string; mesaj?: string; tutar: number; kasa: number; toplam: number
+  /** Netsis'te kayıtlı bulunan belgeyi bu uygulama yazmış. */
+  bizim?: boolean
 }
 
 /** Uzun işi başlatır, servisin satır satır bildirdiği adımları sırayla işler. 5 dakika ses çıkmazsa vazgeçer. */

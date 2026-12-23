@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { netsisAktar, netsisDogrula, netsisDurum, netsisGeriAl, netsisKontrol, netsisSatirlar, type AktarimBelgesi, type GunDurumu, type KontrolSatiri, type PozisyonDurumu } from '../data/netsis'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
-import { HESAP_ADI, aktarilabilir, aktarimOzeti, geriAlinabilir, pozisyonSonucu, satirBelgesi, suruyorMu, type SonucTuru } from '../domain/netsisDurum'
+import { HESAP_ADI, aktarilabilir, aktarimOzeti, geriAlinabilir, kesinlesmeli, pozisyonSonucu, satirBelgesi, suruyorMu, type SonucTuru } from '../domain/netsisDurum'
 import { Modal } from './Modal'
 import { NetsisAyarModal } from './NetsisAyarModal'
 
@@ -242,6 +242,9 @@ export function NetsisPage(props: {
                       <td>
                         <Rozet tur={s.tur} metin={s.metin} />
                         {s.ayrinti ? <div className="netsis-alt">{s.ayrinti}</div> : null}
+                        {(p.digerSirketler ?? []).map((x) => (
+                          <div key={x.sirket} className="netsis-alt">{x.suruyor ? `${x.sirket}: işlem sürüyor` : `${x.sirket} şirketinde ${x.sayi} belgesi var`}</div>
+                        ))}
                         {p.aktarim && !suruyorMu(p) ? <div className="netsis-alt">{`${p.aktarim.kullanici}, ${formatDateTimeTr(p.aktarim.zaman)}`}</div> : null}
                       </td>
                       <td className="netsis-islem">
@@ -278,7 +281,7 @@ export function NetsisPage(props: {
         <p className="netsis-bos">Yükleniyor…</p>
       )}
 
-      {incelenen ? <Satirlar key={incelenen.kod} tarih={tarih} depo={depo} pozisyon={incelenen} onKapat={() => setIncelenen(null)} yonetici={props.yonetici} onGeriAlindi={(g) => {
+      {incelenen && gun ? <Satirlar key={incelenen.kod} tarih={tarih} depo={depo} sirket={gun.sirket} canli={gun.canli === true} pozisyon={incelenen} onKapat={() => setIncelenen(null)} yonetici={props.yonetici} onGeriAlindi={(g) => {
         setVeri({ anahtar, gun: g })
         setTakip(6)
         setIncelenen(null)
@@ -310,6 +313,7 @@ function AktarOnayi(props: { gun: GunDurumu; secilenler: PozisyonDurumu[]; onKap
   const [mesgul, setMesgul] = useState(false)
   const [hata, setHata] = useState('')
   const yazilacak = o.hazir + (uyarililar ? o.uyari : 0)
+  const kesinlesecek = secilenler.filter(kesinlesmeli)
   return (
     <Modal title={`${gun.sirket} şirketine aktar`} open onClose={() => !mesgul && props.onKapat()}>
       {gun.canli ? <div className="netsis-canli">Bu canlı şirket. Belgeler gerçek muhasebeye yazılır.</div> : null}
@@ -330,6 +334,7 @@ function AktarOnayi(props: { gun: GunDurumu; secilenler: PozisyonDurumu[]; onKap
           </span>
         </label>
       ) : null}
+      {kesinlesecek.length > 0 ? <p className="netsis-alt">Önceki aktarımı kesinleşmemiş pozisyon: {kesinlesecek.map((p) => p.kod).join(', ')}. Yazılmış belgeler Netsis'te aranır, ikinci kez yazılmaz.</p> : null}
       {o.hata > 0 ? <div className="netsis-bildirim uyari">{o.hata} belge sorunlu olduğu için yazılmayacak, diğerleri yazılır.</div> : null}
       {gun.canli ? (
         <div className="netsis-onay-sirket">
@@ -345,7 +350,7 @@ function AktarOnayi(props: { gun: GunDurumu; secilenler: PozisyonDurumu[]; onKap
         <button
           className="btn btn-primary"
           type="button"
-          disabled={mesgul || yazilacak === 0 || (gun.canli && sirket.trim() !== gun.sirket)}
+          disabled={mesgul || (yazilacak === 0 && kesinlesecek.length === 0) || (gun.canli && sirket.trim() !== gun.sirket)}
           onClick={async () => {
             setMesgul(true)
             setHata('')
@@ -357,29 +362,37 @@ function AktarOnayi(props: { gun: GunDurumu; secilenler: PozisyonDurumu[]; onKap
             }
           }}
         >
-          {mesgul ? 'Başlatılıyor…' : `${yazilacak} belgeyi aktar`}
+          {mesgul ? 'Başlatılıyor…' : yazilacak === 0 ? 'Belgeleri kesinleştir' : `${yazilacak} belgeyi aktar`}
         </button>
       </div>
     </Modal>
   )
 }
 
-function GeriAl(props: { tarih: string; depo: string; pozisyon: PozisyonDurumu; onBitti: (g: GunDurumu) => void }) {
+function GeriAl(props: { tarih: string; depo: string; pozisyon: string; sirket: string; canli: boolean; sayi: number; onBitti: (g: GunDurumu) => void }) {
   const [acik, setAcik] = useState(false)
   const [neden, setNeden] = useState('')
   const [mesgul, setMesgul] = useState(false)
   const [hata, setHata] = useState('')
-  const sayi = (props.pozisyon.aktarim?.yazilan ?? 0) + (props.pozisyon.aktarim?.belirsiz ?? 0)
+  const [onay, setOnay] = useState('')
+  const kimlik = `geriAl-${props.sirket}`
   if (!acik)
     return (
       <button className="btn btn-secondary" type="button" onClick={() => setAcik(true)}>
-        Aktarımı geri al
+        {props.sirket} aktarımını geri al ({props.sayi} belge)
       </button>
     )
   return (
     <div className="netsis-gerial">
-      <label htmlFor="geriAlNeden">{sayi} belge Netsis'ten silinecek. Neden geri alıyorsunuz?</label>
-      <input id="geriAlNeden" value={neden} onChange={(e) => setNeden(e.target.value)} autoFocus />
+      {props.canli ? <div className="netsis-canli">Canlı şirket: {props.sirket}. Belgeler gerçek muhasebeden silinir.</div> : null}
+      <label htmlFor={kimlik}>{props.sayi} belge {props.sirket} şirketinden silinecek. Neden geri alıyorsunuz?</label>
+      <input id={kimlik} value={neden} onChange={(e) => setNeden(e.target.value)} autoFocus />
+      {props.canli ? (
+        <>
+          <label htmlFor={`${kimlik}-onay`}>Onaylamak için şirket adını yazın: {props.sirket}</label>
+          <input id={`${kimlik}-onay`} value={onay} onChange={(e) => setOnay(e.target.value)} autoComplete="off" />
+        </>
+      ) : null}
       {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : null}
       <div className="netsis-dugmeler">
         <button className="btn btn-secondary" type="button" onClick={() => setAcik(false)} disabled={mesgul}>
@@ -388,12 +401,12 @@ function GeriAl(props: { tarih: string; depo: string; pozisyon: PozisyonDurumu; 
         <button
           className="btn btn-danger"
           type="button"
-          disabled={mesgul || neden.trim().length < 5}
+          disabled={mesgul || neden.trim().length < 5 || (props.canli && onay.trim() !== props.sirket)}
           onClick={async () => {
             setMesgul(true)
             setHata('')
             try {
-              props.onBitti(await netsisGeriAl({ date: props.tarih, depot: props.depo, position: props.pozisyon.kod, reason: neden.trim() }))
+              props.onBitti(await netsisGeriAl({ date: props.tarih, depot: props.depo, position: props.pozisyon, company: props.sirket, reason: neden.trim(), confirm: onay.trim() }))
             } catch (e) {
               setHata(hataMetni(e))
               setMesgul(false)
@@ -407,7 +420,7 @@ function GeriAl(props: { tarih: string; depo: string; pozisyon: PozisyonDurumu; 
   )
 }
 
-function Satirlar(props: { tarih: string; depo: string; pozisyon: PozisyonDurumu; yonetici: boolean; onKapat: () => void; onGeriAlindi: (g: GunDurumu) => void }) {
+function Satirlar(props: { tarih: string; depo: string; sirket: string; canli: boolean; pozisyon: PozisyonDurumu; yonetici: boolean; onKapat: () => void; onGeriAlindi: (g: GunDurumu) => void }) {
   const { tarih, depo, pozisyon } = props
   const [satirlar, setSatirlar] = useState<KontrolSatiri[] | null>(null)
   const [belgeler, setBelgeler] = useState<AktarimBelgesi[]>([])
@@ -495,7 +508,19 @@ function Satirlar(props: { tarih: string; depo: string; pozisyon: PozisyonDurumu
           </tbody>
         </table>
       </div>
-      {props.yonetici && geriAlinabilir(pozisyon) ? <GeriAl tarih={tarih} depo={depo} pozisyon={pozisyon} onBitti={props.onGeriAlindi} /> : null}
+      {(pozisyon.digerSirketler ?? []).map((x) => (
+        <p key={x.sirket} className="netsis-alt">
+          Bu pozisyonun {x.sirket} şirketinde de {x.sayi} belgesi var{x.canli ? ' (canlı)' : ''}. Hesap açılmadan önce orada da geri alınmalı.
+        </p>
+      ))}
+      {props.yonetici && !suruyorMu(pozisyon) ? (
+        <div className="netsis-gerialmalar">
+          {geriAlinabilir(pozisyon) ? <GeriAl tarih={tarih} depo={depo} pozisyon={pozisyon.kod} sirket={props.sirket} canli={props.canli} sayi={(pozisyon.aktarim?.yazilan ?? 0) + (pozisyon.aktarim?.belirsiz ?? 0)} onBitti={props.onGeriAlindi} /> : null}
+          {(pozisyon.digerSirketler ?? []).filter((x) => x.sayi > 0).map((x) => (
+            <GeriAl key={x.sirket} tarih={tarih} depo={depo} pozisyon={pozisyon.kod} sirket={x.sirket} canli={x.canli} sayi={x.sayi} onBitti={props.onGeriAlindi} />
+          ))}
+        </div>
+      ) : null}
     </Modal>
   )
 }

@@ -63,7 +63,7 @@ namespace DinoAktarim
             app.MapPost("/gerial", async (HttpContext c) =>
             {
                 var i = await Oku<GeriAlIstegi>(c.Request); if (i?.Sube == null) { await Yanit(400, new { hata = "Eksik istek" }).ExecuteAsync(c); return; }
-                await Akis(c, sirketler, i.Sirket, i.Sube, (o, a, bildir) => GeriAl.Calistir(i.Belgeler, o, i.Sirket, Ortam("YEDEK_KLASORU", "yedek"), bildir));
+                await Akis(c, sirketler, i.Sirket, i.Sube, (o, a, bildir) => GeriAl.Calistir(i.Belgeler, o, i.Sirket, Ortam("YEDEK_KLASORU", "yedek"), bildir, c.RequestAborted));
             });
             app.MapPost("/dogrula", async (HttpRequest r) =>
             {
@@ -94,7 +94,8 @@ namespace DinoAktarim
         {
             string ret = !izinli.Contains(sirket) ? $"{sirket} şirketi bu sunucuda açık değil." : !AktarimIsi.YazmaAcik(sirket, Ortam("NETSIS_CANLI_ONAY")) ? YazmaKapali(sirket) : null;
             if (ret != null) { await Yanit(422, new { hata = ret }).ExecuteAsync(c); return; }
-            await Sira.WaitAsync();
+            // Sırada beklerken vazgeçilmişse hiç başlanmaz.
+            try { await Sira.WaitAsync(c.RequestAborted); } catch (OperationCanceledException) { return; }
             try
             {
                 c.Response.ContentType = "application/x-ndjson; charset=utf-8";

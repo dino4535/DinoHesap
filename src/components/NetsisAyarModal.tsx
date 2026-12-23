@@ -17,6 +17,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
   const [tanimlar, setTanimlar] = useState<{ kasalar: Tanim[]; odemeKodlari: Tanim[] } | null>(null)
   const [mesaj, setMesaj] = useState('')
   const [mesgul, setMesgul] = useState(false)
+  const [onay, setOnay] = useState('')
 
   useEffect(() => {
     netsisAyarOku().then(
@@ -41,6 +42,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
       setMesgul(false)
     }
   }
+  const canli = !!ayar && !/^TEST/i.test(ayar.sirket)
   const alan = (depo: string, ad: keyof SubeAyari, deger: string) => setAyar((a) => a && { ...a, depolar: { ...a.depolar, [depo]: { ...a.depolar[depo], [ad]: deger } } })
 
   return (
@@ -51,7 +53,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
           <div className="netsis-secim">
             <div>
               <label htmlFor="ayarSirket">Şirket</label>
-              <select id="ayarSirket" value={ayar.sirket} onChange={(e) => setAyar({ ...ayar, sirket: e.target.value })}>
+              <select id="ayarSirket" value={ayar.sirket} onChange={(e) => setAyar({ ...ayar, sirket: e.target.value, otomatikAktar: false })}>
                 {Array.from(new Set([ayar.sirket, ...sirketler])).map((s) => (
                   <option key={s} value={s}>{yazilabilir.includes(s) ? s : `${s} (yalnızca kontrol)`}</option>
                 ))}
@@ -69,6 +71,14 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
               <span className="netsis-alt">Yalnızca hatası ve uyarısı olmayan, torbası tutan pozisyon aktarılır. Diğerleri bu sayfada bekler.</span>
             </span>
           </label>
+
+          {ayar.otomatikAktar && canli ? (
+            <div className="netsis-onay-sirket">
+              <div className="netsis-canli">Canlı şirkette hesap kapanınca belgeler sorulmadan gerçek muhasebeye yazılır.</div>
+              <label htmlFor="otomatikOnay">Onaylamak için şirket adını yazın: {ayar.sirket}</label>
+              <input id="otomatikOnay" value={onay} onChange={(e) => setOnay(e.target.value)} autoComplete="off" />
+            </div>
+          ) : null}
 
           <h3>Depolar</h3>
           <div className="netsis-ayar-tablo">
@@ -128,7 +138,7 @@ export function NetsisAyarModal(props: { onKapat: (degisti: boolean) => void }) 
               disabled={mesgul}
               onClick={() =>
                 calistir(async () => {
-                  await netsisAyarYaz(ayar)
+                  await netsisAyarYaz(ayar, onay.trim())
                   props.onKapat(true)
                 })
               }

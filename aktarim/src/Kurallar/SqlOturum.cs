@@ -16,7 +16,8 @@ namespace DinoAktarim
     public sealed partial class SqlOturum : INetsisOturum
     {
         const string Kullanici = "DINOSOFT";
-        const string UygulamaKimligi = "DINOAKTARIM";
+        /// <summary>Bu uygulamanın belgelerini masaüstü programınınkinden (DINOAKTARIM) ayırır; geri alma yalnızca bu işareti taşıyanı siler.</summary>
+        const string UygulamaKimligi = "DINOHESAP";
         static readonly DateTime BosTarih = new DateTime(1900, 1, 1);
 
         /// <summary>Netsis sürümüne göre bulunmayabilen, yokluğu kaydı bozmayan kolonlar.</summary>
@@ -454,7 +455,8 @@ namespace DinoAktarim
 
         void TahsilatIsle(NetsisTahsilat t)
         {
-            if (Sayi("SELECT COUNT(*) FROM TBLKASA WHERE KSMAS_KOD=@0 AND FISNO=@1 AND KOD=@2 AND IO='G' AND TARIH>=@3 AND TARIH<@4", t.KasaKodu, t.FisNo, t.CariKod, t.Tarih.Date, t.Tarih.Date.AddDays(1)) > 0) throw new ZatenKayitliHatasi("Kasada kayıtlı");
+            // Kasaya bakılmaz: kasa ayarı sonradan değişse de aynı fiş ikinci kez yazılmamalı.
+            if (Sayi("SELECT COUNT(*) FROM TBLKASA WHERE FISNO=@0 AND KOD=@1 AND IO='G' AND TARIH>=@2 AND TARIH<@3", t.FisNo, t.CariKod, t.Tarih.Date, t.Tarih.Date.AddDays(1)) > 0) throw new ZatenKayitliHatasi("Kasada kayıtlı");
             var gun = t.Tarih.Date; var isaret = Isaret(gun, _s.Sube);
             // Anahtar kasa, cari ve fiş satırlarını bağlar. Eski programda aynı saniyedeki tahsilatlar aynı anahtarı alabiliyordu.
             var anahtar = YeniKasaAnahtari("06CG", isaret, t.CariKod);
@@ -494,11 +496,16 @@ namespace DinoAktarim
 
         // ---- silme
 
+        List<string> KasaAnahtarlari(string fisNo, string cari) => Satirlar("SELECT DISTINCT K.ENTEGREFKEY FROM TBLKASA K WHERE K.TIP='C' AND K.FISNO=@0 AND K.KOD=@1 AND K.KAYITYAPANKUL=@2 AND (K.ENTEGREFKEY LIKE '06CG%' OR K.ENTEGREFKEY LIKE '06CC%')" +
+            " AND EXISTS (SELECT 1 FROM TBLMUHFIS F JOIN TBLMUHMAS M ON M.SUBE_KODU=F.SUBE_KODU AND M.AY_KODU=F.AY_KODU AND M.MAS_FISNO=F.FISNO" + YilEsit("M", "F") + " WHERE F.ENTEGREFKEY=K.ENTEGREFKEY AND M.MASACIK2=@3)", fisNo, cari, Kullanici, UygulamaKimligi).Select(r => ((string)r[0]).Trim()).Distinct().ToList();
+
+        /// <summary>Netsis'teki belgeyi bu uygulama mı yazdı? Tur: fatura; diğerleri kasa hareketidir.</summary>
+        public bool Bizim(string tur, string no, string cari) => tur == "fatura" ? BizimFatura(no, cari) : KasaAnahtarlari(no, cari).Count > 0;
+
         /// <summary>Bu programın yazdığı kasa hareketinin anahtarı; yoksa null. Başka programın kaydını döndürmez.</summary>
         public string KasaAnahtari(string fisNo, string cari)
         {
-            var l = Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE TIP='C' AND FISNO=@0 AND KOD=@1 AND KAYITYAPANKUL=@2 AND (ENTEGREFKEY LIKE '06CG%' OR ENTEGREFKEY LIKE '06CC%')" + (Sema("TBLKASA").ContainsKey("GECERLI") ? " AND GECERLI='H'" : ""), fisNo, cari, Kullanici).Select(r => ((string)r[0]).Trim()).Distinct().ToList();
-            if (l.Count > 1) throw new AktarimHatasi($"{fisNo} fişi kasada birden fazla. Netsis ekranından silin."); return l.FirstOrDefault();
+            var l = KasaAnahtarlari(fisNo, cari); if (l.Count > 1) throw new AktarimHatasi($"{fisNo} fişi kasada birden fazla. Netsis ekranından silin."); return l.FirstOrDefault();
         }
         /// <summary>Fatura bu programın işaretini taşıyor mu? Eski program da aynı kullanıcı adıyla yazdığı için ayrıca bakılır.</summary>
         public bool BizimFatura(string no, string cari) => Sema("TBLFATUIRS").ContainsKey("EXTERNALAPPID")

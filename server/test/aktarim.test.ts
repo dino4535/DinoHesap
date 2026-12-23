@@ -80,7 +80,7 @@ it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, ger
   expect((await bitsin(21, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 4, kayitli: 0 })
   expect(await netsis('SELECT COUNT(*) FROM TBLFATUIRS')).toBe(2)
 
-  const geri = { date: '2026-12-21', depot: 'DIST2K', position: 'D2KDR01', reason: 'Yanlış cari' }
+  const geri = { date: '2026-12-21', depot: 'DIST2K', position: 'D2KDR01', reason: 'Yanlış cari', company: s.netsis.ad }
   expect((await iste('/api/netsis/gerial', geri)).durum).toBe(403)
   expect((await iste('/api/netsis/gerial', { ...geri, reason: 'x' }, 'yonetici')).durum).toBe(400)
   expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(200)
@@ -98,12 +98,52 @@ it('cevabı kaybolan belge ikinci kez yazılmaz ve bizim yazdığımız olarak t
   // B1'in cevabı kaybolmuş, B2 ise başka programla yazılmış olsun
   const b = (await s.db.pool.request().query("SELECT BelgeNo FROM dbo.NetsisAktarimBelge WHERE FileDate='2026-12-22' ORDER BY BelgeNo")).recordset
   await s.db.pool.request().query(`UPDATE dbo.NetsisAktarimBelge SET Durum='YAZILIYOR' WHERE BelgeNo='${b[0].BelgeNo}'; UPDATE dbo.NetsisAktarimBelge SET Durum='HATA' WHERE BelgeNo='${b[1].BelgeNo}'`)
+  await s.netsis.pool.request().query(`UPDATE TBLFATUIRS SET EXTERNALAPPID='BASKA' WHERE FATIRS_NO='${b[1].BelgeNo}'`)
   await aktar(22, ['D2KDR01'])
   expect((await bitsin(22, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 1, kayitli: 1 })
   const once = await netsis("SELECT COUNT(*) FROM TBLFATUIRS")
-  await iste('/api/netsis/gerial', { date: '2026-12-22', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri' }, 'yonetici')
+  await iste('/api/netsis/gerial', { date: '2026-12-22', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri', company: s.netsis.ad }, 'yonetici')
   await bitsin(22, 'D2KDR01')
   expect(await netsis("SELECT COUNT(*) FROM TBLFATUIRS")).toBe(once - 1)
+})
+
+it('geri alma yalnızca seçilen şirkette çalışır; öteki şirketin belgeleri ayrıca görünür', async () => {
+  await yukle(26, dosya([fatura('M1')]))
+  await kapat(26, 'D2KDR01', 100)
+  await aktar(26, ['D2KDR01'])
+  await bitsin(26, 'D2KDR01')
+  // Aynı pozisyon daha önce canlı şirkete de yazılmış olsun
+  await s.db.pool.request().query(`INSERT dbo.NetsisAktarim (Tur, Sirket, FileDate, DepotCode, PositionCode, Durum, SubeJson, Kullanici) SELECT 'AKTAR', 'DINO2026', FileDate, DepotCode, PositionCode, 'TAMAM', SubeJson, 'x' FROM dbo.NetsisAktarim WHERE FileDate='2026-12-26';
+INSERT dbo.NetsisAktarimBelge (Sirket, FileDate, DepotCode, PositionCode, Tur, BelgeNo, CariKod, Tutar, Kasa, Durum, AktarimId) SELECT 'DINO2026', FileDate, DepotCode, PositionCode, Tur, BelgeNo, CariKod, Tutar, Kasa, Durum, (SELECT MAX(Id) FROM dbo.NetsisAktarim) FROM dbo.NetsisAktarimBelge WHERE FileDate='2026-12-26'`)
+  const geri = { date: '2026-12-26', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri' }
+  expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(400)
+  expect(await iste('/api/netsis/gerial', { ...geri, company: 'DINO2026' }, 'yonetici')).toMatchObject({ durum: 400, metin: expect.stringContaining('DINO2026 yazın') })
+  expect((await poz(26, 'D2KDR01')).digerSirketler).toEqual([{ sirket: 'DINO2026', canli: true, sayi: 1, suruyor: false }])
+  expect((await iste('/api/netsis/gerial', { ...geri, company: s.netsis.ad }, 'yonetici')).durum).toBe(200)
+  expect((await bitsin(26, 'D2KDR01')).aktarim).toMatchObject({ durum: 'GERIALINDI' })
+  const kalan = (await s.db.pool.request().query("SELECT (SELECT COUNT(*) FROM dbo.NetsisAktarim WHERE Sirket='DINO2026' AND Tur='GERIAL') AS geri, (SELECT COUNT(*) FROM dbo.NetsisAktarimBelge WHERE Sirket='DINO2026' AND Durum='YAZILDI') AS belge")).recordset[0]
+  expect(kalan).toEqual({ geri: 0, belge: 1 })
+})
+
+it('kuyrukta sahibi kalmayan iş kendiliğinden yarıda kaldı olur; yarıda kalan pozisyon kilitlidir', async () => {
+  await yukle(27, dosya([fatura('N1')]))
+  await kapat(27, 'D2KDR01', 100)
+  await s.db.pool.request().query("INSERT dbo.NetsisAktarim (Tur, Sirket, FileDate, DepotCode, PositionCode, Durum, SubeJson, Kullanici, Baslangic) VALUES ('AKTAR', '" + s.netsis.ad + "', '2026-12-27', 'DIST2K', 'D2KDR01', 'SURUYOR', '{}', 'x', DATEADD(MINUTE, -5, SYSUTCDATETIME()))")
+  expect((await poz(27, 'D2KDR01')).aktarim.durum).toBe('YARIDA')
+  const ac = { sourceFileDate: '2026-12-27', depotCode: 'DIST2K', positionCode: 'D2KDR01', gerekce: 'deneme açma' }
+  expect((await iste('/api/mutabakat/reopen', ac, 'yonetici')).durum).toBe(409)
+  await aktar(27, ['D2KDR01'])
+  expect((await bitsin(27, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 1 })
+})
+
+it('sunucunun haberi olmadan yazılmış belge yeniden denemede bizim sayılır', async () => {
+  await yukle(28, dosya([fatura('O1')], [tahsilat('T8')]))
+  await kapat(28, 'D2KDR01', 150)
+  await aktar(28, ['D2KDR01'])
+  await bitsin(28, 'D2KDR01')
+  await s.db.pool.request().query("UPDATE dbo.NetsisAktarimBelge SET Durum='HATA' WHERE FileDate='2026-12-28'")
+  await aktar(28, ['D2KDR01'])
+  expect((await bitsin(28, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 2, kayitli: 0 })
 })
 
 it('uyarılı ve hatalı belge diğerlerini durdurmaz; uyarılı yalnızca istenirse yazılır', async () => {

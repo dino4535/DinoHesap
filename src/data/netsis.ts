@@ -38,8 +38,12 @@ export type AktarimBelgesi = {
   mesaj: string | null
 }
 
+/** Seçili olmayan bir şirkete daha önce yazılmış belgeler. */
+export type DigerSirket = { sirket: string; canli: boolean; sayi: number; suruyor: boolean }
+
 export type PozisyonDurumu = {
   aktarim?: AktarimOzeti | null
+  digerSirketler?: DigerSirket[]
   kod: string
   ad: string
   hesap: 'DRAFT' | 'COMPLETED' | null
@@ -87,8 +91,8 @@ export const netsisSatirlar = (date: string, depot: string, position: string) =>
   iste<{ satirlar: KontrolSatiri[]; belgeler: AktarimBelgesi[] }>(`satirlar?${gun(date, depot)}&position=${encodeURIComponent(position)}`)
 export const netsisAktar = (x: { date: string; depot: string; company: string; positions: string[]; includeWarnings: boolean; confirm?: string }) =>
   iste<GunDurumu & { baslamayan: Array<{ kod: string; neden: string }> }>('aktar', 'POST', x)
-export const netsisGeriAl = (x: { date: string; depot: string; position: string; reason: string }) => iste<GunDurumu>('gerial', 'POST', x)
+export const netsisGeriAl = (x: { date: string; depot: string; position: string; company: string; reason: string; confirm?: string }) => iste<GunDurumu>('gerial', 'POST', x)
 export const netsisDogrula = (date: string, depot: string) => iste<{ rapor: string[] }>('dogrula', 'POST', { date, depot }).then((x) => x.rapor)
 export const netsisAyarOku = () => iste<{ ayar: NetsisAyar; sirketler: string[]; yazilabilir: string[] }>('ayar')
-export const netsisAyarYaz = (ayar: NetsisAyar) => iste<{ ayar: NetsisAyar }>('ayar', 'PUT', { ayar })
+export const netsisAyarYaz = (ayar: NetsisAyar, confirm?: string) => iste<{ ayar: NetsisAyar }>('ayar', 'PUT', { ayar, confirm })
 export const netsisTanimlar = (sirket: string) => iste<{ kasalar: Tanim[]; odemeKodlari: Tanim[] }>(`tanimlar?sirket=${encodeURIComponent(sirket)}`)

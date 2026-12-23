@@ -10,7 +10,7 @@ public class AktarimTestleri : IDisposable
 {
     const string Srv = @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;Pooling=false;Connect Timeout=30;";
     static readonly DateTime Gun = new DateTime(2026, 12, 21);
-    static SubeAyari Sube => new SubeAyari { Sube = 4, Kasa = "GAZ01", KasaSubesi = 0 };
+    string _kasa = "GAZ01"; SubeAyari Sube => new SubeAyari { Sube = 4, Kasa = _kasa, KasaSubesi = 0 };
     static readonly string[] Tablolar = { "TBLFATUIRS", "TBLFATUEK", "TBLSTHAR", "TBLKALEMDETAY", "TBLEFATURA", "TBLCAHAR", "TBLKASA", "TBLMUHMAS", "TBLMUHFIS", "TBLMUHFISEK" };
     readonly string _db = "DinoTest_" + Guid.NewGuid().ToString("N"), _yedek = Path.Combine(Path.GetTempPath(), "dinotest_" + Guid.NewGuid().ToString("N"));
 
@@ -92,6 +92,12 @@ public class AktarimTestleri : IDisposable
         Assert.Equal(new Dictionary<string, int> { ["Aktarildi"] = 6 }, Durumlar(Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler)));
     }
     [Fact]
+    public void Kasa_ayari_degisince_tahsilatlar_ikinci_kez_yazilmaz()
+    {
+        Aktar(1250, new[] { F(1) }, new[] { T("T1") }, false, Ekler); var once = Sayilar(); Sql("INSERT TBLKASAMAS(SUBE_KODU,KSMAS_KOD,MUH_KOD) VALUES(0,'GAZ02','100-04')"); _kasa = "GAZ02";
+        Assert.Equal(new Dictionary<string, int> { ["Aktarilmis"] = 5 }, Durumlar(Aktar(1250, new[] { F(1) }, new[] { T("T1") }, false, Ekler))); Assert.Equal(once, Sayilar());
+    }
+    [Fact]
     public void Baska_programin_faturasi_silinmez()
     {
         var l = Aktar(1000, new[] { F(1) }); Sql("UPDATE TBLFATUIRS SET EXTERNALAPPID=NULL"); var once = Sayilar(); Assert.Equal(new Dictionary<string, int> { ["Basarisiz"] = 1 }, Durumlar(GeriAlma(l))); Assert.Equal(once, Sayilar());
@@ -108,6 +114,19 @@ public class AktarimTestleri : IDisposable
         var iptal = new System.Threading.CancellationTokenSource(); var l = new List<AktarimOlayi>(); var i = new KontrolIstegi { Sirket = "TEST2026", Tarih = Gun, Sube = Sube, Dosya = new SatisDosyasi { INVOICES = new List<DosyaFatura> { F(1), F(2) }, COLLECTIONS = new List<DosyaTahsilat>() }, Pozisyonlar = new List<PozisyonIstegi> { new PozisyonIstegi { Kod = "P", Torba = 2000 } } };
         using (var o = new SqlOturum(new Ayarlar(), Sube, Srv + "Database=" + _db)) AktarimIsi.Calistir(i, false, o, new Ayarlar(), x => { l.Add(x); if (x.Olay == "sonuc") iptal.Cancel(); }, iptal.Token);
         Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS")); Assert.Equal("durduruldu", l.Last().Olay);
+    }
+    [Fact]
+    public void Baglanti_kopunca_geri_alma_durur()
+    {
+        var l = Aktar(2000, new[] { F(1), F(2) }); var iptal = new System.Threading.CancellationTokenSource(); var g = new List<AktarimOlayi>();
+        using (var o = new SqlOturum(new Ayarlar(), Sube, Srv + "Database=" + _db)) GeriAl.Calistir(l.Where(x => x.Durum == "Aktarildi").Select(x => new BelgeAnahtari { Tur = x.Tur, BelgeNo = x.BelgeNo, CariKod = x.CariKod }).ToList(), o, "TEST2026", _yedek, x => { g.Add(x); if (x.Olay == "sonuc") iptal.Cancel(); }, iptal.Token);
+        Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS")); Assert.Equal("durduruldu", g.Last().Olay);
+    }
+    [Fact]
+    public void Kayitli_belgenin_sahibi_netsisteki_isaretten_bulunur()
+    {
+        Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler); Sql("UPDATE TBLFATUIRS SET EXTERNALAPPID='DINOAKTARIM' WHERE TIPI=2; UPDATE TBLMUHMAS SET MASACIK2='DINOAKTARIM' WHERE MAS_FISNO IN (SELECT F.FISNO FROM TBLMUHFIS F JOIN TBLKASA K ON K.ENTEGREFKEY=F.ENTEGREFKEY WHERE K.FISNO='T1') AND FISTIP='T'");
+        var l = Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler).Where(x => x.Olay == "sonuc").ToList(); Assert.All(l, x => Assert.Equal("Aktarilmis", x.Durum)); Assert.Equal(4, l.Count(x => x.Bizim)); Assert.False(l.Single(x => x.BelgeNo == "T1").Bizim);
     }
     [Fact]
     public void Kasa_cikisi_netsis_kaydiyla_karsilastirilir_iz_birakmaz()

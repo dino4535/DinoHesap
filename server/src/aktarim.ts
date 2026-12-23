@@ -34,6 +34,12 @@ export async function yaridaKalanlariIsaretle(db: Db) {
   await db.request().query("UPDATE dbo.NetsisAktarim SET Durum = 'YARIDA', Bitis = SYSUTCDATETIME(), Mesaj = N'Sunucu yeniden başladı' WHERE Durum IN ('SIRADA', 'SURUYOR')")
 }
 
+/** Bu sunucunun kuyruğunda olmadığı hâlde sürüyor görünen işler (ör. sonucu yazılırken veritabanı kesilmiş). Yeni açılan işe bir dakika tanınır. */
+export async function sahipsizleriIsaretle(db: Db, suren: number[]) {
+  await db.request().query(`UPDATE dbo.NetsisAktarim SET Durum = 'YARIDA', Bitis = SYSUTCDATETIME(), Mesaj = N'İşin sonucu kaydedilemedi'
+WHERE Durum IN ('SIRADA', 'SURUYOR') AND Baslangic < DATEADD(SECOND, -60, SYSUTCDATETIME()) AND Id NOT IN (${[0, ...suren].map(Number).join(', ')})`)
+}
+
 /** Pozisyonun aktarımını sıraya koyar. Başlatılamıyorsa nedenini döner. */
 export async function aktarimBaslat(pool: mssql.ConnectionPool, g: Gun, pozisyon: string, ayar: NetsisAyar, uyarililar: boolean, kullanici: string): Promise<{ id: number } | { neden: string }> {
   const sube = ayar.depolar[g.depo]
@@ -56,20 +62,20 @@ END`)
   })
 }
 
-/** Yazılmış belgelerin geri alınmasını sıraya koyar; belgeler hangi şirketteyse o şirket için ayrı iş açılır. */
-export async function geriAlBaslat(pool: mssql.ConnectionPool, g: Gun, pozisyon: string, gerekce: string, kullanici: string): Promise<{ idler: number[] } | { neden: string }> {
+/** Pozisyonun yalnızca verilen şirkete yazılmış belgelerinin geri alınmasını sıraya koyar. */
+export async function geriAlBaslat(pool: mssql.ConnectionPool, g: Gun, pozisyon: string, sirket: string, gerekce: string, kullanici: string): Promise<{ id: number } | { neden: string }> {
   return islemde(pool, async (t) => {
-    const r = await istek(t, g, pozisyon).input('Gerekce', mssql.NVarChar(400), gerekce.slice(0, 400)).input('Kullanici', mssql.NVarChar(64), kullanici).query(`
+    const r = await istek(t, g, pozisyon).input('Sirket', mssql.NVarChar(64), sirket).input('Gerekce', mssql.NVarChar(400), gerekce.slice(0, 400)).input('Kullanici', mssql.NVarChar(64), kullanici).query(`
 ${KILIT_SQL}
 IF EXISTS (SELECT 1 FROM dbo.NetsisAktarim x WHERE x.Durum IN ('SIRADA', 'SURUYOR') AND ${BU}) SELECT N'Aktarımı sürüyor, bitmesini bekleyin' AS neden;
 ELSE INSERT INTO dbo.NetsisAktarim (Tur, Sirket, FileDate, DepotCode, PositionCode, Durum, SubeJson, Gerekce, Kullanici)
   OUTPUT INSERTED.Id AS id
   SELECT 'GERIAL', b.Sirket, @Tarih, @Depo, @Pozisyon, 'SIRADA', MAX(i.SubeJson), @Gerekce, @Kullanici
-  FROM (SELECT DISTINCT x.Sirket, x.AktarimId FROM dbo.NetsisAktarimBelge x WHERE x.Durum IN ('YAZILIYOR', 'YAZILDI') AND ${BU}) b
+  FROM (SELECT DISTINCT x.Sirket, x.AktarimId FROM dbo.NetsisAktarimBelge x WHERE x.Sirket = @Sirket AND x.Durum IN ('YAZILIYOR', 'YAZILDI') AND ${BU}) b
   JOIN dbo.NetsisAktarim i ON i.Id = b.AktarimId GROUP BY b.Sirket;`)
     const l = (r.recordset ?? []) as Array<{ id?: number; neden?: string }>
     if (l[0]?.neden) return { neden: l[0].neden }
-    return l.length > 0 ? { idler: l.map((x) => x.id!) } : { neden: 'Bu pozisyonda geri alınacak belge yok' }
+    return l[0]?.id ? { id: l[0].id } : { neden: `Bu pozisyonun ${sirket} şirketinde geri alınacak belgesi yok` }
   })
 }
 
@@ -90,11 +96,9 @@ async function belgeYaz(db: Db, is: Is, o: AktarimOlayi, durum: BelgeDurumu) {
     .input('Durum', mssql.VarChar(12), durum)
     .input('Mesaj', mssql.NVarChar(1000), kisalt(o.mesaj))
     .input('Id', mssql.Int, is.Id)
-    // Netsis'te kayıtlı bulunan belge, daha önce bizim gönderdiğimizse bizim yazdığımızdır.
     .query(`
 UPDATE dbo.NetsisAktarimBelge
-SET Durum = CASE WHEN @Durum = 'KAYITLI' AND Durum IN ('YAZILIYOR', 'YAZILDI') THEN 'YAZILDI' ELSE @Durum END,
-  Mesaj = @Mesaj, AktarimId = @Id, Zaman = SYSUTCDATETIME(),
+SET Durum = @Durum, Mesaj = @Mesaj, AktarimId = @Id, Zaman = SYSUTCDATETIME(),
   CariAd = CASE WHEN @Durum = 'GERIALINDI' THEN CariAd ELSE @CariAd END, Tutar = CASE WHEN @Durum = 'GERIALINDI' THEN Tutar ELSE @Tutar END, Kasa = CASE WHEN @Durum = 'GERIALINDI' THEN Kasa ELSE @Kasa END
 WHERE Sirket = @Sirket AND FileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon AND Tur = @Tur AND BelgeNo = @BelgeNo AND CariKod = @CariKod;
 IF @@ROWCOUNT = 0 INSERT INTO dbo.NetsisAktarimBelge (Sirket, FileDate, DepotCode, PositionCode, Tur, BelgeNo, CariKod, CariAd, Tutar, Kasa, Durum, Mesaj, AktarimId)
@@ -133,7 +137,7 @@ export async function isiCalistir(pool: mssql.ConnectionPool, id: number) {
         else if (o.olay === 'basliyor') {
           gonderilen++
           await belgeYaz(pool, is, o, 'YAZILIYOR')
-        } else if (o.olay === 'sonuc') await belgeYaz(pool, is, o, belirsiz(o) ? 'YAZILIYOR' : (SONUC[o.durum ?? ''] ?? 'BASARISIZ'))
+        } else if (o.olay === 'sonuc') await belgeYaz(pool, is, o, belirsiz(o) ? 'YAZILIYOR' : o.durum === 'Aktarilmis' && o.bizim ? 'YAZILDI' : (SONUC[o.durum ?? ''] ?? 'BASARISIZ'))
         else {
           son = o.olay
           hata = o.mesaj ?? ''
@@ -188,6 +192,21 @@ OUTER APPLY (
     tur: s.Tur, durum: s.Durum, sirket: s.Sirket, zaman: new Date(s.Bitis ?? s.Baslangic).toISOString(), kullanici: s.Kullanici, mesaj: s.Mesaj, toplam: s.Toplam, islenen: s.islenen,
     yazilan: s.yazilan, kayitli: s.kayitli, atlanan: s.atlanan, basarisiz: s.basarisiz, belirsiz: s.belirsiz,
   }]))
+}
+
+export type DigerSirket = { sirket: string; canli: boolean; sayi: number; suruyor: boolean }
+
+/** Seçili olmayan şirketlere yazılmış belgeler: şirket ayarı değişince gözden kaybolmasın, oradan da geri alınabilsin. */
+export async function digerSirketler(db: Db, g: Gun, sirket: string) {
+  const r = await db.request().input('Tarih', mssql.Date, g.tarih).input('Depo', mssql.NVarChar(32), g.depo).input('Sirket', mssql.NVarChar(64), sirket).query(`
+SELECT b.PositionCode, b.Sirket, SUM(b.belge) AS sayi, SUM(b.isler) AS isler FROM (
+  SELECT PositionCode, Sirket, 1 AS belge, 0 AS isler FROM dbo.NetsisAktarimBelge WHERE FileDate = @Tarih AND DepotCode = @Depo AND Sirket <> @Sirket AND Durum IN ('YAZILIYOR', 'YAZILDI')
+  UNION ALL
+  SELECT PositionCode, Sirket, 0, 1 FROM dbo.NetsisAktarim WHERE FileDate = @Tarih AND DepotCode = @Depo AND Sirket <> @Sirket AND Durum IN ('SIRADA', 'SURUYOR')
+) b GROUP BY b.PositionCode, b.Sirket ORDER BY b.Sirket`)
+  const out = new Map<string, DigerSirket[]>()
+  for (const s of r.recordset ?? []) out.set(String(s.PositionCode), [...(out.get(String(s.PositionCode)) ?? []), { sirket: s.Sirket, canli: canliMi(s.Sirket), sayi: s.sayi, suruyor: s.isler > 0 }])
+  return out
 }
 
 export async function aktarimBelgeleri(db: Db, g: Gun, pozisyon: string, sirket: string) {

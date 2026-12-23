@@ -78,10 +78,12 @@ namespace DinoAktarim
             if (aday.Count == 0) return;
             var cari = _n.Cariler(aday.Select(s => s.CariKod).Distinct());
             var kasa = _n.KasaTahsilatlari(_sube.Kasa, aday.Min(s => s.Tarih.Date), aday.Max(s => s.Tarih.Date));
+            // Aynı fiş hangi kasada olursa olsun kayıtlı sayılır; kasa ayarı değişince ikinci kez yazılmasın.
+            var fisler = _n.KasaFisleri(aday.Select(s => s.BelgeNo));
             var faturaFisi = _n.KasaFisleri(aday.Select(s => s.FaturaNo).Where(x => x != null));
             foreach (var s in aday)
             {
-                if (kasa.Any(k => k.FisNo == s.BelgeNo && k.CariKod == s.CariKod)) { s.Belirle(Durum.Aktarilmis, "Kasada kayıtlı"); continue; }
+                if (fisler.Any(k => k.FisNo == s.BelgeNo && k.CariKod == s.CariKod && k.Tarih.Date == s.Tarih.Date)) { s.Belirle(Durum.Aktarilmis, "Kasada kayıtlı"); continue; }
                 var onceki = faturaFisi.Where(k => k.FisNo == s.FaturaNo && k.CariKod == s.CariKod).ToList();
                 if (s.Fatura?.Iliski == OdemeIliskisi.Ayni)
                 {
@@ -157,7 +159,7 @@ namespace DinoAktarim
 
         public void Isle(IReadOnlyList<TahsilatSatiri> satirlar, bool kaydet, CancellationToken iptal)
         {
-            bool Var(TahsilatSatiri s) => _n.KasaTahsilatlari(_sube.Kasa, s.Tarih.Date, s.Tarih.Date).Any(k => k.FisNo == s.BelgeNo && k.CariKod == s.CariKod);
+            bool Var(TahsilatSatiri s) => _n.KasaFisleri(new[] { s.BelgeNo }).Any(k => k.FisNo == s.BelgeNo && k.CariKod == s.CariKod && k.Tarih.Date == s.Tarih.Date);
             Dolas(satirlar, iptal, s =>
             {
                 if (!_n.MukerreriKendiDenetler && Var(s)) { s.Belirle(Durum.Aktarilmis, "Kasada kayıtlı"); return; }

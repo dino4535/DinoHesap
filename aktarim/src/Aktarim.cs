@@ -15,6 +15,8 @@ namespace DinoAktarim
     public class AktarimOlayi
     {
         public string Olay, Tur, BelgeNo, CariKod, CariAd, Durum, Mesaj; public decimal Tutar, Kasa; public int Toplam;
+        /// <summary>Netsis'te kayıtlı bulunan belgeyi bu uygulama yazmış: cevabı daha önce kaybolmuş olabilir.</summary>
+        public bool Bizim;
     }
     public class BelgeAnahtari { public string Tur, BelgeNo, CariKod; }
 
@@ -26,6 +28,17 @@ namespace DinoAktarim
 
         public static void Calistir(KontrolIstegi i, bool uyarililar, INetsisOturum n, Ayarlar a, Action<AktarimOlayi> bildir, CancellationToken iptal)
         {
+            // Sonucu gönderirken Netsis'teki kaydın sahibini ve hata sonrası kaydın yine de oluşup oluşmadığını kesinleştirir.
+            void Sonuc(AktarimOlayi o)
+            {
+                try
+                {
+                    if (o.Durum == Durum.Aktarilmis.ToString()) o.Bizim = n.Bizim(o.Tur, o.BelgeNo, o.CariKod);
+                    else if (o.Durum == Durum.Basarisiz.ToString() && !(o.Mesaj ?? "").StartsWith("DİKKAT") && n.Bizim(o.Tur, o.BelgeNo, o.CariKod)) o.Mesaj = "DİKKAT: hata alındı ama kayıt Netsis'te oluşmuş. " + o.Mesaj;
+                }
+                catch (Exception ex) { Gunluk.Hata("Sahiplik " + o.BelgeNo, ex); if (o.Durum == Durum.Basarisiz.ToString()) o.Mesaj = "Kaydın oluşup oluşmadığı doğrulanamadı. " + o.Mesaj; }
+                bildir(o);
+            }
             void Hata(string m) => bildir(new AktarimOlayi { Olay = "hata", Mesaj = m });
             if (i.Pozisyonlar.Count != 1) { Hata("Her aktarım tek pozisyon içindir."); return; }
             var kod = i.Pozisyonlar[0].Kod; var gun = KontrolServisi.Coz(i, n, a); var poz = gun.Sonuc.Pozisyonlar[0];
@@ -46,8 +59,8 @@ namespace DinoAktarim
                     if (!Yazilacak(s.Durum)) continue; if (iptal.IsCancellationRequested) return false;
                     var o = new AktarimOlayi { Tur = s is FaturaSatiri f && f.YalnizNakit ? "nakit" : tur, BelgeNo = s.BelgeNo, CariKod = s.CariKod, CariAd = s.CariAd, Tutar = s.Tutar, Kasa = s is FaturaSatiri y ? Duzeltme.KasayaGiren(y.Kaynak) : s.Tutar };
                     AktarimOlayi Olay(string olay, string durum, string mesaj) => new AktarimOlayi { Olay = olay, Tur = o.Tur, BelgeNo = o.BelgeNo, CariKod = o.CariKod, CariAd = o.CariAd, Tutar = o.Tutar, Kasa = o.Kasa, Durum = durum, Mesaj = mesaj };
-                    if (s.Durum == Durum.Hazir || s.Durum == Durum.Uyari && uyarililar) { bildir(Olay("basliyor", null, null)); yaz(s); bildir(Olay("sonuc", s.Durum.ToString(), s.Mesaj)); }
-                    else bildir(Olay("sonuc", s.Durum == Durum.Uyari ? "Atlandi" : s.Durum.ToString(), s.Mesaj));
+                    if (s.Durum == Durum.Hazir || s.Durum == Durum.Uyari && uyarililar) { bildir(Olay("basliyor", null, null)); yaz(s); Sonuc(Olay("sonuc", s.Durum.ToString(), s.Mesaj)); }
+                    else Sonuc(Olay("sonuc", s.Durum == Durum.Uyari ? "Atlandi" : s.Durum.ToString(), s.Mesaj));
                 }
                 return true;
             }
@@ -60,15 +73,15 @@ namespace DinoAktarim
                 {
                     if (iptal.IsCancellationRequested) { surer = false; break; }
                     AktarimOlayi Olay(string olay, string durum, string mesaj) => new AktarimOlayi { Olay = olay, Tur = "duzeltme", BelgeNo = y.BelgeNo, CariKod = y.CariKod, CariAd = y.CariAd, Tutar = y.Tutar, Kasa = y.Kasa, Durum = durum, Mesaj = mesaj };
-                    if (y.Durum != Durum.Hazir.ToString()) { bildir(Olay("sonuc", y.Durum, y.Mesaj)); continue; }
+                    if (y.Durum != Durum.Hazir.ToString()) { Sonuc(Olay("sonuc", y.Durum, y.Mesaj)); continue; }
                     bildir(Olay("basliyor", null, null));
                     try
                     {
                         n.KasaCikisYaz(new NetsisTahsilat { FisNo = y.BelgeNo, KasaKodu = i.Sube.Kasa, Proje = i.Sube.Proje, CariKod = y.CariKod, CariAd = y.CariAd ?? "", Plasiyer = kod, Tarih = i.Tarih.Date, Tutar = y.Tutar, Aciklama = "TEMSILCI HESAP ACIGI" }, true);
                         bildir(Olay("sonuc", Durum.Aktarildi.ToString(), "Kaydedildi"));
                     }
-                    catch (ZatenKayitliHatasi ex) { bildir(Olay("sonuc", Durum.Aktarilmis.ToString(), ex.Message)); }
-                    catch (Exception ex) { Gunluk.Hata(y.BelgeNo, ex); bildir(Olay("sonuc", Durum.Basarisiz.ToString(), ex.Message)); }
+                    catch (ZatenKayitliHatasi ex) { Sonuc(Olay("sonuc", Durum.Aktarilmis.ToString(), ex.Message)); }
+                    catch (Exception ex) { Gunluk.Hata(y.BelgeNo, ex); Sonuc(Olay("sonuc", Durum.Basarisiz.ToString(), ex.Message)); }
                 }
             bildir(new AktarimOlayi { Olay = surer ? "bitti" : "durduruldu" });
         }
@@ -96,11 +109,13 @@ namespace DinoAktarim
     {
         static readonly string[] Sira = { "duzeltme", "nakit", "tahsilat", "fatura" };
 
-        public static void Calistir(IReadOnlyList<BelgeAnahtari> belgeler, SqlOturum n, string sirket, string yedekKlasoru, Action<AktarimOlayi> bildir)
+        public static void Calistir(IReadOnlyList<BelgeAnahtari> belgeler, SqlOturum n, string sirket, string yedekKlasoru, Action<AktarimOlayi> bildir, CancellationToken iptal = default)
         {
             bildir(new AktarimOlayi { Olay = "basladi", Toplam = belgeler.Count });
             foreach (var b in belgeler.OrderBy(x => Array.IndexOf(Sira, x.Tur)))
             {
+                // Bağlantı koptuysa kimsenin haberi olmadan silmeye devam edilmez.
+                if (iptal.IsCancellationRequested) { bildir(new AktarimOlayi { Olay = "durduruldu" }); return; }
                 void Sonuc(string durum, string mesaj) => bildir(new AktarimOlayi { Olay = "sonuc", Tur = b.Tur, BelgeNo = b.BelgeNo, CariKod = b.CariKod, Durum = durum, Mesaj = mesaj });
                 try
                 {

@@ -3,25 +3,30 @@ import type { AktarimBelgesi, KontrolSatiri, PozisyonDurumu } from '../data/nets
 export type SonucTuru = 'yok' | 'eski' | 'sorun' | 'uyari' | 'bekliyor' | 'aktarilmis' | 'hazir' | 'suruyor'
 export type Sonuc = { tur: SonucTuru; metin: string; ayrinti?: string }
 
-export const suruyorMu = (p: PozisyonDurumu) => p.aktarim?.durum === 'SIRADA' || p.aktarim?.durum === 'SURUYOR'
-/** Netsis'te bizim yazdığımız (ya da yazmış olabileceğimiz) belgesi var. */
+export const suruyorMu = (p: PozisyonDurumu) => p.aktarim?.durum === 'SIRADA' || p.aktarim?.durum === 'SURUYOR' || (p.digerSirketler ?? []).some((x) => x.suruyor)
+/** Seçili şirkette bizim yazdığımız (ya da yazmış olabileceğimiz) belgesi var. */
 export const geriAlinabilir = (p: PozisyonDurumu) => !suruyorMu(p) && (p.aktarim?.yazilan ?? 0) + (p.aktarim?.belirsiz ?? 0) > 0
+/** Yazılıp yazılmadığı kesin olmayan belgesi var ya da işi yarıda kalmış: yeniden aktarınca kesinleşir. */
+export const kesinlesmeli = (p: PozisyonDurumu) => p.aktarim?.tur === 'AKTAR' && (p.aktarim.durum === 'YARIDA' || p.aktarim.belirsiz > 0)
 
 /** Pozisyonun tek bakışta görülen durumu: önce aktarımın sonucu, sonra kontrol. */
 export function pozisyonSonucu(p: PozisyonDurumu): Sonuc {
   const a = p.aktarim
-  if (a && a.durum !== 'GERIALINDI') {
+  // Belgelerini başka program yazmış pozisyon kilitli değildir; hesabı açılmış ya da verisi değişmişse eski sonuç geçersizdir.
+  const gecersiz = !!a && a.yazilan + a.belirsiz === 0 && ['TAMAM', 'EKSIK'].includes(a.durum) && (p.hesap !== 'COMPLETED' || !p.kontrol?.guncel)
+  if (a && a.durum !== 'GERIALINDI' && !gecersiz) {
     const geri = a.tur === 'GERIAL'
     if (a.durum === 'SIRADA') return { tur: 'suruyor', metin: 'Sırada' }
     if (a.durum === 'SURUYOR') return { tur: 'suruyor', metin: `${geri ? 'Geri alınıyor' : 'Aktarılıyor'}${a.toplam ? ` ${a.islenen}/${a.toplam}` : ''}` }
     if (a.durum === 'TAMAM') return { tur: 'aktarilmis', metin: 'Aktarıldı' }
+    if (a.durum === 'YARIDA' && geri) return { tur: 'sorun', metin: 'Geri alma yarıda kaldı', ayrinti: `${a.mesaj ?? ''} Kalan belgeler için İncele'den yeniden geri alın.`.trim() }
     if (a.durum === 'YARIDA') return { tur: 'sorun', metin: 'Yarıda kaldı', ayrinti: `${a.mesaj ?? ''} Yeniden aktarın; yazılmış belgeler çoğalmaz.`.trim() }
     if (a.durum === 'HATA') return { tur: 'sorun', metin: geri ? 'Geri alınamadı' : 'Aktarılamadı', ayrinti: a.mesaj ?? undefined }
     if (geri) return { tur: 'sorun', metin: `${a.yazilan + a.belirsiz} belge geri alınamadı`, ayrinti: a.mesaj ?? undefined }
-    const sorunlu = a.basarisiz + a.belirsiz
     const yazilan = `${a.yazilan + a.kayitli} belge yazıldı`
-    return sorunlu > 0
-      ? { tur: 'sorun', metin: `${sorunlu} belge yazılamadı`, ayrinti: a.atlanan > 0 ? `${yazilan}, ${a.atlanan} uyarılı belge bekliyor` : yazilan }
+    if (a.belirsiz > 0) return { tur: 'sorun', metin: `${a.belirsiz} belge yazılmış olabilir`, ayrinti: `${yazilan}. Netsis'e elle girmeyin; yeniden aktarınca kesinleşir.` }
+    return a.basarisiz > 0
+      ? { tur: 'sorun', metin: `${a.basarisiz} belge yazılamadı`, ayrinti: a.atlanan > 0 ? `${yazilan}, ${a.atlanan} uyarılı belge bekliyor` : yazilan }
       : { tur: 'uyari', metin: `${a.atlanan} uyarılı belge bekliyor`, ayrinti: yazilan }
   }
   const k = p.kontrol
@@ -42,7 +47,7 @@ export function pozisyonSonucu(p: PozisyonDurumu): Sonuc {
 export function aktarilabilir(p: PozisyonDurumu) {
   const k = p.kontrol
   if (p.hesap !== 'COMPLETED' || p.yenidenKaydet || !k?.guncel || !k.torbaTutuyor || suruyorMu(p)) return false
-  return (k.durumlar.Hazir ?? 0) + (k.durumlar.Uyari ?? 0) > 0
+  return (k.durumlar.Hazir ?? 0) + (k.durumlar.Uyari ?? 0) > 0 || kesinlesmeli(p)
 }
 
 /** Onay penceresindeki toplamlar. */

@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
-import { aktarimBaslat, aktarimBelgeleri, aktarimOzetleri, canliMi, geriAlBaslat, isiCalistir, yaridaKalanlariIsaretle } from './aktarim.js'
+import { aktarimBaslat, aktarimBelgeleri, aktarimOzetleri, canliMi, digerSirketler, geriAlBaslat, isiCalistir, sahipsizleriIsaretle, yaridaKalanlariIsaretle } from './aktarim.js'
 import { ayarDenetle, ayarOku, ayarYaz, gunDurumu, gunVerisi, istekHazirla, kontrolEt, pozisyonSatirlari, servisCagir, ServisHatasi, temizMi } from './netsis.js'
 
 type Bagimlilik = {
@@ -60,18 +60,34 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
   }
   const metin = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
 
+  const suren = new Set<number>()
   const durum = async (pool: mssql.ConnectionPool, g: Gun) => {
+    await sahipsizleriIsaretle(pool, Array.from(suren))
     const d = await gunDurumu(pool, g)
     const aktarimlar = await aktarimOzetleri(pool, g, d.sirket)
-    return { ...d, canli: canliMi(d.sirket), pozisyonlar: d.pozisyonlar.map((p) => ({ ...p, aktarim: aktarimlar.get(p.kod) ?? null })) }
+    const digerleri = await digerSirketler(pool, g, d.sirket)
+    return { ...d, canli: canliMi(d.sirket), pozisyonlar: d.pozisyonlar.map((p) => ({ ...p, aktarim: aktarimlar.get(p.kod) ?? null, digerSirketler: digerleri.get(p.kod) ?? [] })) }
   }
   const isleriKuyrugaKoy = (g: Gun, idler: number[], kullanici: string) => {
-    for (const id of idler) arkada('Aktarım', async () => isiCalistir(await havuz(), id))
+    for (const id of idler) {
+      suren.add(id)
+      arkada('Aktarım', async () => {
+        try {
+          await isiCalistir(await havuz(), id)
+        } finally {
+          suren.delete(id)
+        }
+      })
+    }
     // Yazılanlar listede "Netsis'te kayıtlı" görünsün diye gün yeniden kontrol edilir.
     if (idler.length > 0) arkada('Aktarım sonrası kontrol', async () => kontrolEt(await havuz(), g, kullanici))
   }
   const yazilabilirMi = async (sirket: string) => {
-    if (!(await servisCagir<Sirketler>('/sirketler')).yazilabilir.includes(sirket)) throw new GirdiHatasi(`${sirket} canlı şirket: yazma sunucuda onaylanmamış (NETSIS_CANLI_ONAY)`)
+    if (!(await servisCagir<Sirketler>('/sirketler')).yazilabilir.includes(sirket)) throw new GirdiHatasi(`${sirket} şirketine yazma bu sunucuda açık değil (NETSIS_SIRKETLER, canlı için ayrıca NETSIS_CANLI_ONAY)`)
+  }
+
+  const canliOnayi = (sirket: string, onay: unknown, is: string) => {
+    if (canliMi(sirket) && metin(onay) !== sirket) throw new GirdiHatasi(`Canlı şirkette ${is} için ${sirket} yazın`)
   }
 
   app.get('/api/netsis/durum', uc(false, async (req, pool) => durum(pool, gun(req.query))))
@@ -95,7 +111,7 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     const ayar = await ayarOku(pool)
     // Ekran eski ayarla açık kalmış olabilir: kullanıcının gördüğü şirket ile yazılacak şirket aynı olmalı.
     if (metin(req.body?.company) !== ayar.sirket) throw new GirdiHatasi(`Hedef şirket ${ayar.sirket} olarak değişmiş. Sayfayı yenileyip yeniden deneyin.`)
-    if (canliMi(ayar.sirket) && metin(req.body?.confirm) !== ayar.sirket) throw new GirdiHatasi(`Canlı şirkete aktarmak için ${ayar.sirket} yazın`)
+    canliOnayi(ayar.sirket, req.body?.confirm, 'aktarım')
     await yazilabilirMi(ayar.sirket)
     const idler: number[] = []
     const baslamayan: Array<{ kod: string; neden: string }> = []
@@ -111,9 +127,13 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     const g = gun(req.body ?? {})
     const gerekce = metin(req.body?.reason)
     if (gerekce.length < 5) throw new GirdiHatasi('Neden geri aldığınızı yazın (en az 5 karakter)')
-    const r = await geriAlBaslat(pool, g, metin(req.body?.position), gerekce, kullanici)
+    const sirket = metin(req.body?.company)
+    if (!sirket) throw new GirdiHatasi('Geri alınacak şirketi belirtin')
+    canliOnayi(sirket, req.body?.confirm, 'geri alma')
+    await yazilabilirMi(sirket)
+    const r = await geriAlBaslat(pool, g, metin(req.body?.position), sirket, gerekce, kullanici)
     if ('neden' in r) throw new GirdiHatasi(r.neden)
-    isleriKuyrugaKoy(g, r.idler, kullanici)
+    isleriKuyrugaKoy(g, [r.id], kullanici)
     return durum(pool, g)
   }))
   app.post('/api/netsis/dogrula', uc(true, async (req, pool) => {
@@ -135,7 +155,12 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     }
     const { sirketler } = await servisCagir<Sirketler>('/sirketler')
     if (!sirketler.includes(ayar.sirket)) throw new GirdiHatasi(`${ayar.sirket} şirketi sunucuda açık değil. Açık olanlar: ${sirketler.join(', ')}`)
-    if (ayar.otomatikAktar) await yazilabilirMi(ayar.sirket)
+    if (ayar.otomatikAktar) {
+      await yazilabilirMi(ayar.sirket)
+      // Test şirketinde açılmış otomatik aktarım, canlı şirkete geçince sessizce sürmesin.
+      const onceki = await ayarOku(pool)
+      if (onceki.sirket !== ayar.sirket || !onceki.otomatikAktar) canliOnayi(ayar.sirket, req.body?.confirm, 'otomatik aktarım')
+    }
     await ayarYaz(pool, ayar, kullanici)
     return { ayar }
   }))

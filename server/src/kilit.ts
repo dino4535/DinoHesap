@@ -58,15 +58,21 @@ IF @@ROWCOUNT = 0 INSERT INTO ${hedef} (${hedefKolon}, AllocationsJson, UpdatedB
 }
 
 /** Aktarım başlatma, hesap açma ve veri silme birbirini bekler; aralarına aktarım giremez. */
-export const KILIT_SQL = "EXEC sp_getapplock @Resource = 'DinoHesapAktarim', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;"
+export const KILIT_SQL = `SET XACT_ABORT ON;
+DECLARE @kilit INT;
+EXEC @kilit = sp_getapplock @Resource = 'DinoHesapAktarim', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;
+IF @kilit < 0 THROW 50410, N'Başka bir aktarım işlemi sürüyor. Biraz sonra yeniden deneyin.', 1;`
 
-/** Süren işi ya da Netsis'e yazılmış belgesi olan pozisyonlar. Kosul, tarih ve depoyu (gerekirse pozisyonu) bağlar. */
+/** Süren ya da yarıda kalmış işi veya Netsis'e yazılmış belgesi olan pozisyonlar. Kosul, tarih ve depoyu (gerekirse pozisyonu) bağlar. */
 export const aktarilmisSql = (kosul: string) => `
 SELECT 1 FROM dbo.NetsisAktarim x WHERE x.Durum IN ('SIRADA', 'SURUYOR') AND ${kosul}
 UNION ALL
-SELECT 1 FROM dbo.NetsisAktarimBelge x WHERE x.Durum IN ('YAZILIYOR', 'YAZILDI') AND ${kosul}`
+SELECT 1 FROM dbo.NetsisAktarimBelge x WHERE x.Durum IN ('YAZILIYOR', 'YAZILDI') AND ${kosul}
+UNION ALL
+SELECT 1 FROM dbo.NetsisAktarim x WHERE x.Tur = 'AKTAR' AND x.Durum = 'YARIDA' AND ${kosul}
+  AND NOT EXISTS (SELECT 1 FROM dbo.NetsisAktarim s WHERE s.Sirket = x.Sirket AND s.FileDate = x.FileDate AND s.DepotCode = x.DepotCode AND s.PositionCode = x.PositionCode AND s.Id > x.Id)`
 
-export const AKTARILMIS_MESAJI = "Netsis'e aktarılmış ya da aktarımı süren pozisyon var. Önce aktarımı geri alın."
+export const AKTARILMIS_MESAJI = "Netsis'e aktarılmış ya da aktarımı bitmemiş pozisyon var. Yarıda kaldıysa yeniden aktarın; yazılmış belge varsa önce geri alın."
 
 /** Kapanmış hesabı taslağa çevirir. */
 export async function hesabiAc(pool: mssql.ConnectionPool, a: HesapAnahtari, kullanici: string): Promise<'tamam' | 'acik' | 'aktarilmis'> {
