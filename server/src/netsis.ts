@@ -17,7 +17,7 @@ export type SubeAyari = {
   ozelMatrahHesabi: string
   cariHesapOneki: string
 }
-export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string> }
+export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; /** Hesap kapanınca temiz pozisyonu kendiliğinden aktar. */ otomatikAktar?: boolean }
 
 const sube = (no: number, kasa: string): SubeAyari => {
   const s = String(no).padStart(2, '0')
@@ -53,7 +53,7 @@ export function ayarDenetle(x: unknown): NetsisAyar {
     if (!depolar[kod].satisHesabi || !depolar[kod].kdvHesabi || !depolar[kod].ozelMatrahHesabi) throw new Error(`${kod}: satış, KDV ve özel matrah hesapları zorunlu`)
   }
   const kodlar = (a.odemeKodlari ?? {}) as Record<string, unknown>
-  return { sirket, depolar, odemeKodlari: Object.fromEntries(ODEME_TIPLERI.map((t) => [t, yazi(kodlar[t], 8)]).filter(([, k]) => k)) }
+  return { sirket, depolar, otomatikAktar: a.otomatikAktar === true, odemeKodlari: Object.fromEntries(ODEME_TIPLERI.map((t) => [t, yazi(kodlar[t], 8)]).filter(([, k]) => k)) }
 }
 
 export async function ayarOku(db: Db): Promise<NetsisAyar> {
@@ -72,14 +72,56 @@ IF @@ROWCOUNT = 0 INSERT INTO dbo.NetsisAyar (Id, AyarJson, UpdatedBy) VALUES (1
 
 export class ServisHatasi extends Error {}
 
-export async function servisCagir<T>(yol: string, govde?: string): Promise<T> {
+function servisAdresi() {
   const adres = process.env.AKTARIM_URL?.trim()
   if (!adres) throw new ServisHatasi('Netsis kontrol servisi tanımlı değil (AKTARIM_URL)')
+  return adres
+}
+const basliklar = () => ({ 'Content-Type': 'application/json', 'X-Aktarim-Anahtar': process.env.AKTARIM_ANAHTAR?.trim() ?? '' })
+
+export type AktarimOlayi = {
+  olay: 'basladi' | 'basliyor' | 'sonuc' | 'bitti' | 'durduruldu' | 'hata'
+  tur: string; belgeNo?: string; cariKod?: string; cariAd?: string; durum?: string; mesaj?: string; tutar: number; kasa: number; toplam: number
+}
+
+/** Uzun işi başlatır, servisin satır satır bildirdiği adımları sırayla işler. 5 dakika ses çıkmazsa vazgeçer. */
+export async function servisAkisi(yol: string, govde: string, isle: (o: AktarimOlayi) => Promise<void>) {
+  const iptal = new AbortController()
+  let zaman: NodeJS.Timeout | undefined
+  const kur = () => {
+    clearTimeout(zaman)
+    zaman = setTimeout(() => iptal.abort(), 5 * 60_000)
+  }
+  try {
+    kur()
+    const r = await fetch(servisAdresi() + yol, { method: 'POST', headers: basliklar(), body: govde, signal: iptal.signal }).catch(() => {
+      throw new ServisHatasi('Netsis aktarım servisine ulaşılamadı')
+    })
+    if (!r.ok || !r.body) {
+      const veri = (await r.json().catch(() => null)) as { hata?: string } | null
+      throw new ServisHatasi(veri?.hata ?? `Netsis aktarım servisi hatası (${r.status})`)
+    }
+    let kalan = ''
+    const coz = new TextDecoder()
+    for await (const parca of r.body) {
+      kur()
+      const satirlar = (kalan + coz.decode(parca as Uint8Array, { stream: true })).split('\n')
+      kalan = satirlar.pop()!
+      for (const s of satirlar) if (s.trim()) await isle(JSON.parse(s) as AktarimOlayi)
+    }
+  } finally {
+    clearTimeout(zaman)
+    iptal.abort()
+  }
+}
+
+export async function servisCagir<T>(yol: string, govde?: string): Promise<T> {
+  const adres = servisAdresi()
   let r: Response
   try {
     r = await fetch(adres + yol, {
       method: govde ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', 'X-Aktarim-Anahtar': process.env.AKTARIM_ANAHTAR?.trim() ?? '' },
+      headers: basliklar(),
       body: govde,
       signal: AbortSignal.timeout(5 * 60_000),
     })
@@ -202,6 +244,13 @@ IF @@ROWCOUNT = 0 INSERT INTO dbo.NetsisKontrol (FileDate, DepotCode, PositionCo
   }
 }
 
+/** Son kontrolü güncel, hatasız, uyarısız ve torbası tutan pozisyon: kendiliğinden aktarılabilir. */
+export async function temizMi(db: Db, g: Gun, pozisyon: string) {
+  const p = (await gunDurumu(db, g)).pozisyonlar.find((x) => x.kod === pozisyon)
+  const k = p?.kontrol
+  return p?.hesap === 'COMPLETED' && !!k?.guncel && k.torbaTutuyor && k.sorunlar.length === 0 && !k.durumlar.Hata && !k.durumlar.Uyari
+}
+
 /** Sayfadaki pozisyon listesi. */
 export async function gunDurumu(db: Db, g: Gun) {
   const ayar = await ayarOku(db)
@@ -221,7 +270,7 @@ export async function gunDurumu(db: Db, g: Gun) {
       kontrol: { guncel, zaman: new Date(k.Zaman).toISOString(), kullanici: String(k.Kullanici), kasayaYazilacak: s.kasayaYazilacak, kasaNet: s.kasaNet, torbaTutuyor: s.torbaTutuyor, sorunlar: s.sorunlar, durumlar: s.durumlar, alinmayan: s.alinmayan },
     }
   })
-  return { sirket: ayar.sirket, uyarilar: Array.from(uyarilar), pozisyonlar }
+  return { sirket: ayar.sirket, otomatikAktar: ayar.otomatikAktar === true, uyarilar: Array.from(uyarilar), pozisyonlar }
 }
 
 export async function pozisyonSatirlari(db: Db, g: Gun, pozisyon: string): Promise<KontrolSatiri[] | null> {

@@ -15,7 +15,7 @@ import { netsisUclari } from './netsisUclar.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
-import { dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
+import { AKTARILMIS_MESAJI, KILIT_SQL, aktarilmisSql, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
 import { buildPositionSkeleton, importFile, normalizeDepotCode } from './yukleme.js'
 import type { ImportPositionProgress, ImportResultFile, RawSalesFile } from './satisKayit.js'
 
@@ -2017,6 +2017,8 @@ app.delete('/api/admin/data', async (req, res) => {
       .query(
         `
 BEGIN TRAN;
+${KILIT_SQL}
+IF EXISTS (${aktarilmisSql('x.FileDate = @SourceFileDate AND x.DepotCode = @DepotCode')}) BEGIN ROLLBACK; THROW 50409, '${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
 
 DECLARE @Inv TABLE (Code NVARCHAR(64) PRIMARY KEY);
 INSERT INTO @Inv (Code)
@@ -2100,7 +2102,9 @@ SELECT
     res.json({ ok: true, deleted: r.recordset?.[0] ?? {} })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
-    res.status(500).send(msg)
+    // Sürücü, SQL'den gelen mesajın başına kendi adını ekleyebilir.
+    if (msg.includes(AKTARILMIS_MESAJI)) res.status(409).send(AKTARILMIS_MESAJI)
+    else res.status(500).send(msg)
   }
 })
 
@@ -2126,6 +2130,7 @@ app.delete('/api/admin/import-file', async (req, res) => {
       .query(
         `
 BEGIN TRAN;
+${KILIT_SQL}
 
 DECLARE @Inv TABLE (Code NVARCHAR(64) PRIMARY KEY);
 INSERT INTO @Inv (Code)
@@ -2146,6 +2151,8 @@ FROM dist2k.FACT_COLLECTION c
 WHERE c.source_file_name = @FileName
   AND c.source_file_date IS NOT NULL
   AND c.source_depot_code IS NOT NULL;
+
+IF EXISTS (${aktarilmisSql('EXISTS (SELECT 1 FROM @Dataset d WHERE d.SourceFileDate = x.FileDate AND d.SourceDepotCode = x.DepotCode)')}) BEGIN ROLLBACK; THROW 50409, '${AKTARILMIS_MESAJI.replaceAll("'", "''")}', 1; END;
 
 DECLARE @Pay TABLE (PaymentKey NVARCHAR(300) PRIMARY KEY);
 INSERT INTO @Pay (PaymentKey)
@@ -2222,7 +2229,9 @@ SELECT
     res.json({ ok: true, deleted: r.recordset?.[0] ?? {} })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
-    res.status(500).send(msg)
+    // Sürücü, SQL'den gelen mesajın başına kendi adını ekleyebilir.
+    if (msg.includes(AKTARILMIS_MESAJI)) res.status(409).send(AKTARILMIS_MESAJI)
+    else res.status(500).send(msg)
   }
 })
 
@@ -5312,8 +5321,8 @@ WHERE SourceFileDate = @SourceFileDate
       userName,
     })
 
-    // Kapanan pozisyon arka planda Netsis'e karşı kontrol edilir; sonucu Netsis Aktarımı sayfasında görünür.
-    netsis.arkadaKontrol({ tarih: parsedDate.date, depo: depotCode, kullanici: userName })
+    // Kapanan pozisyon arka planda Netsis'e karşı kontrol edilir; otomatik aktarım açıksa ve sonuç temizse aktarılır.
+    netsis.arkadaKontrol({ tarih: parsedDate.date, depo: depotCode, pozisyon: positionCode, kullanici: userName })
 
     res.json({
       ok: true,
@@ -5367,8 +5376,9 @@ app.post('/api/mutabakat/reopen', async (req, res) => {
       res.status(400).send('Hesabı neden açtığınızı yazın (en az 5 karakter)')
       return
     }
-    if (!(await hesabiAc(pool, { tarih: parsedDate.date, depo: depotCode, pozisyon: positionCode }, userName))) {
-      res.status(409).send('Hesap kapalı değil')
+    const acma = await hesabiAc(pool, { tarih: parsedDate.date, depo: depotCode, pozisyon: positionCode }, userName)
+    if (acma !== 'tamam') {
+      res.status(409).send(acma === 'acik' ? 'Hesap kapalı değil' : AKTARILMIS_MESAJI)
       return
     }
     await archiveMutabakatSnapshot({

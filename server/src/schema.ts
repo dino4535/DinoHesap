@@ -375,6 +375,49 @@ IF OBJECT_ID('dbo.NetsisKontrol', 'U') IS NULL
     CONSTRAINT PK_NetsisKontrol PRIMARY KEY (FileDate, DepotCode, PositionCode)
   );
 
+-- Netsis'e aktarım ve geri alma işleri
+IF OBJECT_ID('dbo.NetsisAktarim', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.NetsisAktarim (
+    Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_NetsisAktarim PRIMARY KEY,
+    Tur VARCHAR(10) NOT NULL, -- AKTAR, GERIAL
+    Sirket NVARCHAR(64) NOT NULL,
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Durum VARCHAR(12) NOT NULL, -- SIRADA, SURUYOR, TAMAM, EKSIK, HATA, YARIDA, GERIALINDI
+    Uyarililar BIT NOT NULL CONSTRAINT DF_NetsisAktarim_Uyarililar DEFAULT (0),
+    Toplam INT NULL,
+    Mesaj NVARCHAR(1000) NULL,
+    Gerekce NVARCHAR(400) NULL,
+    SubeJson NVARCHAR(MAX) NOT NULL,
+    Kullanici NVARCHAR(64) NOT NULL,
+    Baslangic DATETIME2(0) NOT NULL CONSTRAINT DF_NetsisAktarim_Baslangic DEFAULT (SYSUTCDATETIME()),
+    Bitis DATETIME2(0) NULL
+  );
+  CREATE INDEX IX_NetsisAktarim_Pozisyon ON dbo.NetsisAktarim (FileDate, DepotCode, PositionCode, Id DESC);
+END
+
+-- Belgenin son durumu. YAZILIYOR: Netsis'e gönderildi, cevabı gelmedi; yazılmış sayılıp yeniden denemede kesinleşir.
+IF OBJECT_ID('dbo.NetsisAktarimBelge', 'U') IS NULL
+  CREATE TABLE dbo.NetsisAktarimBelge (
+    Sirket NVARCHAR(64) NOT NULL,
+    FileDate DATE NOT NULL,
+    DepotCode NVARCHAR(32) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    Tur VARCHAR(12) NOT NULL, -- fatura, nakit, tahsilat, duzeltme
+    BelgeNo NVARCHAR(30) NOT NULL,
+    CariKod NVARCHAR(30) NOT NULL,
+    CariAd NVARCHAR(200) NULL,
+    Tutar DECIMAL(18,2) NOT NULL,
+    Kasa DECIMAL(18,2) NOT NULL,
+    Durum VARCHAR(12) NOT NULL, -- YAZILIYOR, YAZILDI, KAYITLI, ATLANDI, HATA, BASARISIZ, GERIALINDI
+    Mesaj NVARCHAR(1000) NULL,
+    AktarimId INT NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_NetsisAktarimBelge_Zaman DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT PK_NetsisAktarimBelge PRIMARY KEY (FileDate, DepotCode, PositionCode, Sirket, Tur, BelgeNo, CariKod)
+  );
+
 IF COL_LENGTH('dbo.PositionRepresentativeMap', 'CariKod') IS NULL
   ALTER TABLE dbo.PositionRepresentativeMap ADD CariKod NVARCHAR(15) NULL, CariAd NVARCHAR(100) NULL;
 

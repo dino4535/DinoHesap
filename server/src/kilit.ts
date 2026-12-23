@@ -57,11 +57,35 @@ IF @@ROWCOUNT = 0 INSERT INTO ${hedef} (${hedefKolon}, AllocationsJson, UpdatedB
   }
 }
 
-/** Kapanmış hesabı taslağa çevirir. Kapalı hesap yoksa false. */
-export async function hesabiAc(db: Db, a: HesapAnahtari, kullanici: string) {
-  const r = await istek(db, a).input('Kullanici', mssql.NVarChar(64), kullanici).query(`
-UPDATE dbo.Mutabakat
-SET Status = 'DRAFT', YenidenKaydet = 1, CompletedBy = NULL, CompletedAt = NULL, UpdatedBy = @Kullanici, UpdatedAt = SYSUTCDATETIME()
-WHERE SourceFileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon AND Status = 'COMPLETED'`)
-  return (r.rowsAffected?.[0] ?? 0) > 0
+/** Aktarım başlatma, hesap açma ve veri silme birbirini bekler; aralarına aktarım giremez. */
+export const KILIT_SQL = "EXEC sp_getapplock @Resource = 'DinoHesapAktarim', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;"
+
+/** Süren işi ya da Netsis'e yazılmış belgesi olan pozisyonlar. Kosul, tarih ve depoyu (gerekirse pozisyonu) bağlar. */
+export const aktarilmisSql = (kosul: string) => `
+SELECT 1 FROM dbo.NetsisAktarim x WHERE x.Durum IN ('SIRADA', 'SURUYOR') AND ${kosul}
+UNION ALL
+SELECT 1 FROM dbo.NetsisAktarimBelge x WHERE x.Durum IN ('YAZILIYOR', 'YAZILDI') AND ${kosul}`
+
+export const AKTARILMIS_MESAJI = "Netsis'e aktarılmış ya da aktarımı süren pozisyon var. Önce aktarımı geri alın."
+
+/** Kapanmış hesabı taslağa çevirir. */
+export async function hesabiAc(pool: mssql.ConnectionPool, a: HesapAnahtari, kullanici: string): Promise<'tamam' | 'acik' | 'aktarilmis'> {
+  const t = pool.transaction()
+  await t.begin()
+  try {
+    const r = await istek(t, a).input('Kullanici', mssql.NVarChar(64), kullanici).query(`
+${KILIT_SQL}
+IF EXISTS (${aktarilmisSql('x.FileDate = @Tarih AND x.DepotCode = @Depo AND x.PositionCode = @Pozisyon')}) SELECT 'aktarilmis' AS sonuc;
+ELSE BEGIN
+  UPDATE dbo.Mutabakat
+  SET Status = 'DRAFT', YenidenKaydet = 1, CompletedBy = NULL, CompletedAt = NULL, UpdatedBy = @Kullanici, UpdatedAt = SYSUTCDATETIME()
+  WHERE SourceFileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon AND Status = 'COMPLETED';
+  SELECT CASE WHEN @@ROWCOUNT > 0 THEN 'tamam' ELSE 'acik' END AS sonuc;
+END`)
+    await t.commit()
+    return r.recordset[0].sonuc
+  } catch (e) {
+    await t.rollback().catch(() => undefined)
+    throw e
+  }
 }

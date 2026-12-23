@@ -1,0 +1,157 @@
+import fs from 'node:fs'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { VARSAYILAN_AYAR } from '../src/netsis.js'
+import { dosya, fatura, tahsilat } from './ornek.js'
+import { SIL } from './yerelDb.mjs'
+import { sunucuAc } from './yerelSunucu.mjs'
+
+let s: Awaited<ReturnType<typeof sunucuAc>>
+const token: Record<string, string> = {}
+const json = { 'Content-Type': 'application/json' }
+const iste = async (yol: string, govde?: unknown, kim = 'muhasebe', method = govde ? 'POST' : 'GET') => {
+  const r = await fetch(s.adres + yol, { method, headers: { ...json, Authorization: `Bearer ${token[kim]}` }, body: govde ? JSON.stringify(govde) : undefined })
+  const metin = await r.text()
+  return { durum: r.status, metin, veri: metin.startsWith('{') ? JSON.parse(metin) : undefined }
+}
+const ad = (gun: number) => `202612${gun}_DIST2K_SALES.json`
+const yukle = async (gun: number, b: Buffer) => {
+  const f = new FormData()
+  f.append('files', new Blob([new Uint8Array(b)]), ad(gun))
+  f.append('depotMap', JSON.stringify({ [ad(gun)]: 'DIST2K' }))
+  const r = (await (await fetch(`${s.adres}/api/import`, { method: 'POST', headers: { Authorization: `Bearer ${token.yonetici}` }, body: f })).json()) as { statusUrl: string }
+  for (;;) {
+    const { veri } = await iste(r.statusUrl, undefined, 'yonetici')
+    if (['completed', 'failed'].includes((veri.job ?? veri).status)) return (veri.job ?? veri).files[0]
+    await new Promise((x) => setTimeout(x, 60))
+  }
+}
+const kapat = async (gun: number, poz: string, torba: number, ek: unknown[] = [], sayilan = torba) => {
+  const h = { sourceFileDate: `2026-12-${gun}`, depotCode: 'DIST2K', positionCode: poz }
+  await iste('/api/mutabakat', { ...h, mode: 'NAKIT', torbaTutari: torba, enteredAmount: sayilan, adjustments: ek, cashJson: { banknoteCounts: {} } }, 'yonetici')
+  const r = await iste('/api/mutabakat/complete', h, 'yonetici')
+  expect(r.durum, r.metin).toBe(200)
+}
+const poz = async (gun: number, kod: string) => (await iste(`/api/netsis/durum?date=2026-12-${gun}&depot=DIST2K`)).veri.pozisyonlar.find((p: any) => p.kod === kod)
+/** İş bitip arkasından gelen kontrol de tamamlanana kadar bekler. */
+const bitsin = async (gun: number, kod: string) => {
+  for (let i = 0; i < 200; i++) {
+    const p = await poz(gun, kod)
+    if (p.aktarim && !['SIRADA', 'SURUYOR'].includes(p.aktarim.durum)) return p
+    await new Promise((r) => setTimeout(r, 80))
+  }
+  throw new Error('aktarım bitmedi')
+}
+const aktar = (gun: number, positions: string[], ek: object = {}, kim = 'muhasebe') => iste('/api/netsis/aktar', { date: `2026-12-${gun}`, depot: 'DIST2K', company: s.netsis.ad, positions, ...ek }, kim)
+const netsis = async (sql: string) => Number(Object.values((await s.netsis.pool.request().query(sql)).recordset[0])[0])
+const ayarla = (x: object = {}) => iste('/api/netsis/ayar', { ayar: { ...VARSAYILAN_AYAR, sirket: s.netsis.ad, ...x } }, 'yonetici', 'PUT')
+const acik = { id: 'a', type: 'ACIK', amount: 10, cariKod: 'P002', cariAd: 'AYŞE DEMİR' }
+
+beforeAll(async () => {
+  s = await sunucuAc(3177)
+  for (const [kim, rol] of [['yonetici', 'ADMIN'], ['muhasebe', 'PLAN_MUHASEBE'], ['sef', 'SHEF']]) {
+    const kimlik = { userName: kim, password: 'deneme-1234' }
+    await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { ...json, 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ ...kimlik, roleCode: rol }) })
+    token[kim] = ((await (await fetch(`${s.adres}/api/auth/login`, { method: 'POST', headers: json, body: JSON.stringify(kimlik) })).json()) as { token: string }).token
+  }
+  expect((await ayarla()).durum).toBe(200)
+})
+afterAll(() => s?.kapat())
+
+it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, geri alınınca açılır', async () => {
+  await yukle(21, dosya([fatura('A1'), fatura('A2', { odeme: [['HAVALE', 100]] }), fatura('A3', { pozisyon: 'D2KDR02' })], [tahsilat('T1')]))
+  expect((await aktar(21, ['D2KDR02'], {}, 'sef')).durum).toBe(403)
+  expect((await aktar(21, ['D2KDR02'])).veri.baslamayan).toEqual([{ kod: 'D2KDR02', neden: 'Hesabı kapanmadı' }])
+  await kapat(21, 'D2KDR01', 150, [acik], 140)
+  const [ilk, ikinci] = await Promise.all([aktar(21, ['D2KDR01']), aktar(21, ['D2KDR01'])])
+  expect([...ilk.veri.baslamayan, ...ikinci.veri.baslamayan].map((x: any) => x.neden)).toEqual(['Aktarımı zaten sürüyor'])
+  const p = await bitsin(21, 'D2KDR01')
+  expect(p.aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 4, toplam: 4, islenen: 4, kullanici: 'muhasebe' })
+  expect(await netsis("SELECT SUM(CASE IO WHEN 'G' THEN TUTAR ELSE -TUTAR END) FROM TBLKASA")).toBe(140)
+
+  // Kilit: hesap açılamaz, gün ve dosya silinemez
+  const h = { sourceFileDate: '2026-12-21', depotCode: 'DIST2K', positionCode: 'D2KDR01', gerekce: 'deneme açma' }
+  expect(await iste('/api/mutabakat/reopen', h, 'yonetici')).toMatchObject({ durum: 409, metin: expect.stringContaining('geri alın') })
+  expect((await iste('/api/admin/data?date=2026-12-21&depot=DIST2K', undefined, 'yonetici', SIL)).durum).toBe(409)
+  expect((await iste(`/api/admin/import-file?fileName=${ad(21)}`, undefined, 'yonetici', SIL)).durum).toBe(409)
+  expect((await poz(21, 'D2KDR01')).faturaSayisi).toBe(2)
+
+  // Yeniden aktarma yeni kayıt açmaz, belgeler bizim sayılmaya devam eder
+  await aktar(21, ['D2KDR01'])
+  expect((await bitsin(21, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 4, kayitli: 0 })
+  expect(await netsis('SELECT COUNT(*) FROM TBLFATUIRS')).toBe(2)
+
+  const geri = { date: '2026-12-21', depot: 'DIST2K', position: 'D2KDR01', reason: 'Yanlış cari' }
+  expect((await iste('/api/netsis/gerial', geri)).durum).toBe(403)
+  expect((await iste('/api/netsis/gerial', { ...geri, reason: 'x' }, 'yonetici')).durum).toBe(400)
+  expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(200)
+  expect((await bitsin(21, 'D2KDR01')).aktarim).toMatchObject({ tur: 'GERIAL', durum: 'GERIALINDI', yazilan: 0 })
+  expect(await netsis('SELECT (SELECT COUNT(*) FROM TBLFATUIRS) + (SELECT COUNT(*) FROM TBLKASA) + (SELECT COUNT(*) FROM TBLCAHAR) + (SELECT COUNT(*) FROM TBLMUHFIS)')).toBe(0)
+  expect(fs.readdirSync(s.yedek, { recursive: true }).filter((x) => String(x).endsWith('.xml'))).toHaveLength(4)
+  expect((await iste('/api/mutabakat/reopen', h, 'yonetici')).durum).toBe(200)
+})
+
+it('cevabı kaybolan belge ikinci kez yazılmaz ve bizim yazdığımız olarak tanınır; başkasının belgesi geri alınmaz', async () => {
+  await yukle(22, dosya([fatura('B1'), fatura('B2')]))
+  await kapat(22, 'D2KDR01', 200)
+  await aktar(22, ['D2KDR01'])
+  await bitsin(22, 'D2KDR01')
+  // B1'in cevabı kaybolmuş, B2 ise başka programla yazılmış olsun
+  const b = (await s.db.pool.request().query("SELECT BelgeNo FROM dbo.NetsisAktarimBelge WHERE FileDate='2026-12-22' ORDER BY BelgeNo")).recordset
+  await s.db.pool.request().query(`UPDATE dbo.NetsisAktarimBelge SET Durum='YAZILIYOR' WHERE BelgeNo='${b[0].BelgeNo}'; UPDATE dbo.NetsisAktarimBelge SET Durum='HATA' WHERE BelgeNo='${b[1].BelgeNo}'`)
+  await aktar(22, ['D2KDR01'])
+  expect((await bitsin(22, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 1, kayitli: 1 })
+  const once = await netsis("SELECT COUNT(*) FROM TBLFATUIRS")
+  await iste('/api/netsis/gerial', { date: '2026-12-22', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri' }, 'yonetici')
+  await bitsin(22, 'D2KDR01')
+  expect(await netsis("SELECT COUNT(*) FROM TBLFATUIRS")).toBe(once - 1)
+})
+
+it('uyarılı ve hatalı belge diğerlerini durdurmaz; uyarılı yalnızca istenirse yazılır', async () => {
+  const uyarili = { ...fatura('C2', { odeme: [], tur: 'VADELISATIS' }), TAXAMOUNT: 19.5 }
+  await yukle(23, dosya([fatura('C1'), uyarili], [tahsilat('T5', { cari: 'YOK' })]))
+  await kapat(23, 'D2KDR01', 150)
+  await aktar(23, ['D2KDR01'])
+  expect((await bitsin(23, 'D2KDR01')).aktarim).toMatchObject({ durum: 'EKSIK', yazilan: 1, atlanan: 1, basarisiz: 1 })
+  await aktar(23, ['D2KDR01'], { includeWarnings: true })
+  expect((await bitsin(23, 'D2KDR01')).aktarim).toMatchObject({ durum: 'EKSIK', yazilan: 2, atlanan: 0, basarisiz: 1 })
+  const { satirlar, belgeler } = (await iste('/api/netsis/satirlar?date=2026-12-23&depot=DIST2K&position=D2KDR01')).veri
+  expect(satirlar.length).toBe(3)
+  expect(belgeler.find((x: any) => x.belgeNo === 'T5')).toMatchObject({ durum: 'HATA', mesaj: "Cari Netsis'te yok" })
+})
+
+it('sunucu kapanınca süren iş yarıda kaldı olur; kalan torba farkında hiç yazılmaz', async () => {
+  await yukle(24, dosya([fatura('D1')]))
+  await kapat(24, 'D2KDR01', 90)
+  const once = await netsis('SELECT COUNT(*) FROM TBLFATUIRS')
+  await aktar(24, ['D2KDR01'])
+  expect((await bitsin(24, 'D2KDR01')).aktarim).toMatchObject({ durum: 'HATA', mesaj: expect.stringContaining('fark var') })
+  expect(await netsis('SELECT COUNT(*) FROM TBLFATUIRS')).toBe(once)
+  const { yaridaKalanlariIsaretle } = await import('../src/aktarim.js')
+  await s.db.pool.request().query("UPDATE dbo.NetsisAktarim SET Durum='SURUYOR' WHERE FileDate='2026-12-24'")
+  await yaridaKalanlariIsaretle(s.db.pool as never)
+  expect((await poz(24, 'D2KDR01')).aktarim).toMatchObject({ durum: 'YARIDA', mesaj: 'Sunucu yeniden başladı' })
+})
+
+it('otomatik aktarım kapalıyken yazmaz; açıkken yalnızca temiz pozisyonu yazar', async () => {
+  await yukle(25, dosya([fatura('E1'), { ...fatura('E2', { pozisyon: 'D2KDR02' }), TAXAMOUNT: 19.5 }, fatura('E3', { pozisyon: 'D2KDR03' })]))
+  await kapat(25, 'D2KDR03', 100)
+  await iste('/api/netsis/kontrol', { date: '2026-12-25', depot: 'DIST2K' })
+  expect((await poz(25, 'D2KDR03')).aktarim).toBeNull()
+  await ayarla({ otomatikAktar: true })
+  await kapat(25, 'D2KDR01', 100)
+  await kapat(25, 'D2KDR02', 100)
+  expect((await bitsin(25, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', kullanici: 'otomatik (yonetici)' })
+  await iste('/api/netsis/kontrol', { date: '2026-12-25', depot: 'DIST2K' })
+  expect((await poz(25, 'D2KDR02')).aktarim).toBeNull()
+  await ayarla()
+})
+
+it('ekrandaki şirket değişmişse aktarmaz; doğrulama raporu iz bırakmaz', async () => {
+  expect(await iste('/api/netsis/aktar', { date: '2026-12-25', depot: 'DIST2K', company: 'TEST2026', positions: ['D2KDR03'] })).toMatchObject({ durum: 400, metin: expect.stringContaining('değişmiş') })
+  const say = () => netsis('SELECT (SELECT COUNT(*) FROM TBLFATUIRS) + (SELECT COUNT(*) FROM TBLKASA) + (SELECT COUNT(*) FROM TBLMUHFIS)')
+  const once = await say()
+  const r = await iste('/api/netsis/dogrula', { date: '2026-12-25', depot: 'DIST2K' }, 'yonetici')
+  expect(r.durum, r.metin).toBe(200)
+  expect(r.veri.rapor.join('\n')).toContain('Kasa çıkışı')
+  expect(await say()).toBe(once)
+})
