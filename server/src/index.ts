@@ -23,7 +23,7 @@ import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdla
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
-import { AKTARILMIS_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
+import { AKTARILMIS_MESAJI, LOOMIS_HESAP_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
 import { silinecekler, veriSil, type SilmeKapsami } from './veriSil.js'
 import { buildPositionSkeleton, importFile, normalizeDepotCode } from './yukleme.js'
 import type { ImportPositionProgress, ImportResultFile, RawSalesFile } from './satisKayit.js'
@@ -2159,7 +2159,7 @@ app.delete(VERI_SILME_YOLU, async (req, res) => {
       return
     }
     const r = await veriSil(pool, kapsam)
-    if (r.durum === 'aktarilmis') res.status(409).send(r.mesaj)
+    if (r.durum !== 'tamam') res.status(409).send(r.mesaj)
     else res.json({ ok: true, silinen: { fatura: r.fatura, tahsilat: r.tahsilat, hesap: r.hesap } })
   } catch (e) {
     res.status(500).send(e instanceof Error ? e.message : 'Bilinmeyen hata')
@@ -5381,7 +5381,7 @@ app.post('/api/mutabakat/reopen', async (req, res) => {
     }
     const acma = await hesabiAc(pool, { tarih: parsedDate.date, depo: depotCode, pozisyon: positionCode }, userName)
     if (acma !== 'tamam') {
-      res.status(409).send(acma === 'acik' ? 'Hesap kapalı değil' : AKTARILMIS_MESAJI)
+      res.status(409).send(acma === 'acik' ? 'Hesap kapalı değil' : acma === 'loomis' ? LOOMIS_HESAP_MESAJI : AKTARILMIS_MESAJI)
       return
     }
     await archiveMutabakatSnapshot({

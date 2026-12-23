@@ -65,6 +65,11 @@ Telefonda adresi açtıktan sonra tarayıcı menüsünden **Ana ekrana ekle** de
 - **Şef:** hesap kapatma. Temsilcinin girdiği hesabı kapatamaz.
 - **Temsilci:** yalnızca Yönetim > Kullanıcılar'da kendisine verilen pozisyonları görür, hesabını girip onaya gönderir. İzinleri sunucuda beyaz listeyle sınırlıdır (`server/src/temsilci.ts`); yeni eklenen uçlar temsilciye kendiliğinden kapalıdır.
 
+## Nakit Takibi ve İptal Faturalar
+- **Nakit Takibi** (Admin, Planlama/Muhasebe): kapanan hesapların nakdi gün ve temsilci bazında; seçilenler "Loomis'e gönderildi" işaretlenir. Gönderilmiş hesap, gönderim geri alınmadan açılamaz ve silinemez.
+- **Netsis kasası ile karşılaştır:** depoda olması gereken nakit ile Netsis kasa bakiyesi gün gün. Depo için bir kez **başlangıç tutarı** girilir. Uygulama Netsis'e yazmaz; Loomis ve bankaya yatırma çıkışını muhasebe girer. Netsis kasa kartındaki devir bakiyeye eklenmez, varsa ekranda uyarılır.
+- **İptal Faturalar:** tarih aralığına göre, `D` serisi e-Fatura, `I`/`S`/`M` serileri e-Arşiv; Excel'e aktarılır. Ayrıntı: `docs/plan-nakit-ve-iptal.md`.
+
 ## Netsis Aktarımı
 1. Pozisyonun hesabı kapanınca kendiliğinden kontrol edilir.
 2. **Netsis Aktarımı** sayfasında pozisyonları seçip **Aktar** deyin. Uyarılı belgeler ancak onay penceresinde işaretlenirse yazılır. Sorunlu belge diğerlerini durdurmaz.

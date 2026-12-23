@@ -68,6 +68,13 @@ it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, ger
   expect(p.aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 4, toplam: 4, islenen: 4, kullanici: 'muhasebe' })
   expect(await netsis("SELECT SUM(CASE IO WHEN 'G' THEN TUTAR ELSE -TUTAR END) FROM TBLKASA")).toBe(140)
 
+  // Kasa karşılaştırması gerçek servisle: 140 sayıldı, Netsis'e 150 girip 10 temsilci açığı çıktı
+  const kasa = (await iste('/api/nakit/kasa?bas=2026-12-20&bit=2026-12-22&depot=DIST2K')).veri
+  expect(kasa).toMatchObject({ kasa: 'GAZ01', sirket: s.netsis.ad, netsis: { durum: 'tamam', digerHareket: 0, devirTarihi: null, devirTutari: 0 } })
+  expect(kasa.gunler.map((g: any) => [g.tarih, g.nakit, g.depodaki, g.aktarilmayan, g.netsisGiris, g.netsisCikis, g.netsisBakiye, g.fark])).toEqual([
+    ['2026-12-20', 0, 0, 0, 0, 0, 0, 0], ['2026-12-21', 140, 140, 0, 150, 10, 140, 0], ['2026-12-22', 0, 140, 0, 0, 0, 140, 0],
+  ])
+
   // Kilit: hesap açılamaz, gün ve dosya silinemez
   const h = { sourceFileDate: '2026-12-21', depotCode: 'DIST2K', positionCode: 'D2KDR01', gerekce: 'deneme açma' }
   expect(await iste('/api/mutabakat/reopen', h, 'yonetici')).toMatchObject({ durum: 409, metin: expect.stringContaining('geri alın') })

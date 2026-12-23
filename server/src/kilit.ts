@@ -64,7 +64,7 @@ IF @@ROWCOUNT = 0 INSERT INTO ${hedef} (${hedefKolon}, AllocationsJson, UpdatedB
   }
 }
 
-/** Aktarım başlatma, hesap açma ve veri silme birbirini bekler; aralarına aktarım giremez. */
+/** Aktarım başlatma, hesap açma, veri silme ve Loomis gönderimi birbirini bekler; aralarına başka bir iş giremez. */
 export const KILIT_SQL = `SET XACT_ABORT ON;
 DECLARE @kilit INT;
 EXEC @kilit = sp_getapplock @Resource = 'DinoHesapAktarim', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;
@@ -81,14 +81,20 @@ SELECT 1 FROM dbo.NetsisAktarim x WHERE x.Tur = 'AKTAR' AND x.Durum = 'YARIDA' A
 
 export const AKTARILMIS_MESAJI = "Netsis'e aktarılmış ya da aktarımı bitmemiş pozisyon var. Yarıda kaldıysa yeniden aktarın; yazılmış belge varsa önce geri alın."
 
+/** Nakdi geçerli bir Loomis gönderiminde olan pozisyonlar; geri alınmış gönderim engel değildir. */
+export const loomisliSql = (kosul: string) => `SELECT 1 FROM dbo.LoomisGonderimSatir x WHERE x.Iptal = 0 AND ${kosul}`
+
+export const LOOMIS_HESAP_MESAJI = "Bu hesabın nakdi Loomis'e gönderildi. Önce Nakit Takibi ekranından gönderimi geri alın."
+
 /** Kapanmış hesabı taslağa çevirir. */
-export async function hesabiAc(pool: mssql.ConnectionPool, a: HesapAnahtari, kullanici: string): Promise<'tamam' | 'acik' | 'aktarilmis'> {
+export async function hesabiAc(pool: mssql.ConnectionPool, a: HesapAnahtari, kullanici: string): Promise<'tamam' | 'acik' | 'aktarilmis' | 'loomis'> {
   const t = pool.transaction()
   await t.begin()
   try {
     const r = await istek(t, a).input('Kullanici', mssql.NVarChar(64), kullanici).query(`
 ${KILIT_SQL}
 IF EXISTS (${aktarilmisSql('x.FileDate = @Tarih AND x.DepotCode = @Depo AND x.PositionCode = @Pozisyon')}) SELECT 'aktarilmis' AS sonuc;
+ELSE IF EXISTS (${loomisliSql('x.FileDate = @Tarih AND x.DepotCode = @Depo AND x.PositionCode = @Pozisyon')}) SELECT 'loomis' AS sonuc;
 ELSE BEGIN
   UPDATE dbo.Mutabakat
   SET Status = 'DRAFT', YenidenKaydet = 1, CompletedBy = NULL, CompletedAt = NULL, OnayIstendi = NULL, UpdatedBy = @Kullanici, UpdatedAt = SYSUTCDATETIME()

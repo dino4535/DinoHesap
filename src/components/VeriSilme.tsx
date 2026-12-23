@@ -26,6 +26,18 @@ function toplam(l: SilinecekPozisyon[]) {
   return t
 }
 
+const kilitli = (p: SilinecekPozisyon) => p.aktarilmis || p.loomis
+/** Silmeyi engelleyen pozisyonlar ve önce ne yapılacağı. */
+function engelMetni(l: SilinecekPozisyon[]) {
+  const kodlar = (x: SilinecekPozisyon[]) => x.map((p) => p.kod).join(', ')
+  const aktarilan = l.filter((p) => p.aktarilmis)
+  const gonderilen = l.filter((p) => p.loomis)
+  return [
+    aktarilan.length > 0 ? `${kodlar(aktarilan)} Netsis'e aktarılmış. Önce Netsis Aktarımı ekranından geri alın.` : '',
+    gonderilen.length > 0 ? `${kodlar(gonderilen)} nakdi Loomis'e gönderilmiş. Önce Nakit Takibi ekranından gönderimi geri alın.` : '',
+  ].filter(Boolean).join(' ')
+}
+
 /** Yanlış yüklenen veriyi dosya, gün ya da pozisyon olarak siler. */
 export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; tarih: string; depo: string; onDosyalar: (l: ImportFileRow[]) => void; bildir: Bildir }) {
   const { userName, dosyalar, bildir } = props
@@ -58,8 +70,8 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
 
   const guncel = liste?.tarih === tarih && liste.surum === surum ? liste : null
   const pozisyonlar = (guncel?.pozisyonlar ?? []).filter((p) => depo === BUTUN_DEPOLAR || p.depo === depo)
-  const silinebilir = pozisyonlar.filter((p) => !p.aktarilmis)
-  const aktarilmis = pozisyonlar.filter((p) => p.aktarilmis)
+  const silinebilir = pozisyonlar.filter((p) => !kilitli(p))
+  const engelli = pozisyonlar.filter(kilitli)
   const secilenler = silinebilir.filter((p) => secili.includes(p.kod))
   const ozet = toplam(pozisyonlar)
   const depoAdi = depo === BUTUN_DEPOLAR ? 'bütün depolar' : depotLabel(depo)
@@ -98,7 +110,7 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
     }
   }
 
-  const engel = onay?.pozisyonlar?.filter((p) => p.aktarilmis) ?? []
+  const engel = onay?.pozisyonlar?.filter(kilitli) ?? []
   const gidecek = onay?.pozisyonlar ? toplam(onay.pozisyonlar) : null
 
   return (
@@ -106,7 +118,7 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
       <div className="yonetim-baslik">
         <div>
           <h3>Veri silme</h3>
-          <p className="netsis-alt">Silinen veri geri gelmez; gerekirse dosyayı yeniden yükleyin. Netsis'e aktarılmış pozisyon silinemez, önce aktarımını geri alın.</p>
+          <p className="netsis-alt">Silinen veri geri gelmez; gerekirse dosyayı yeniden yükleyin. Netsis'e aktarılmış ya da nakdi Loomis'e gönderilmiş pozisyon silinemez; önce aktarımı ya da gönderimi geri alın.</p>
         </div>
       </div>
       <div className="silme-tur">
@@ -164,7 +176,7 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
               <button
                 className="btn btn-danger"
                 type="button"
-                disabled={!guncel || !!guncel.hata || aktarilmis.length > 0}
+                disabled={!guncel || !!guncel.hata || engelli.length > 0}
                 onClick={() => sor({ istek: { tur: 'gun', tarih, depo: depo === BUTUN_DEPOLAR ? '' : depo, butunDepolar: depo === BUTUN_DEPOLAR }, tarih, baslik: `${formatDateTr(tarih)}, ${depoAdi} silinsin mi?`, pozisyonlar })}
               >
                 Günü sil
@@ -181,8 +193,8 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
             )}
           </div>
           {guncel?.hata ? <div className="netsis-bildirim sorun" role="alert">{guncel.hata}</div> : null}
-          {tur === 'gun' && aktarilmis.length > 0 ? (
-            <div className="netsis-bildirim sorun" role="status">Bu gün silinemez: {aktarilmis.map((p) => p.kod).join(', ')} Netsis'e aktarılmış. Önce Netsis Aktarımı ekranından geri alın.</div>
+          {tur === 'gun' && engelli.length > 0 ? (
+            <div className="netsis-bildirim sorun" role="status">Bu gün silinemez: {engelMetni(engelli)}</div>
           ) : null}
           <div className="netsis-kaydir netsis-satirlar">
             <table className="netsis-tablo">
@@ -205,10 +217,10 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
                 {!guncel ? <tr><td colSpan={7} className="netsis-bos-satir">Pozisyonlar alınıyor…</td></tr> : null}
                 {guncel && !guncel.hata && pozisyonlar.length === 0 ? <tr><td colSpan={7} className="netsis-bos-satir">Bu günde pozisyon yok.</td></tr> : null}
                 {pozisyonlar.map((p) => (
-                  <tr key={`${p.depo}|${p.kod}`} className={tur === 'pozisyon' && secili.includes(p.kod) && !p.aktarilmis ? 'secili' : ''}>
+                  <tr key={`${p.depo}|${p.kod}`} className={tur === 'pozisyon' && secili.includes(p.kod) && !kilitli(p) ? 'secili' : ''}>
                     {tur === 'pozisyon' ? (
                       <td className="netsis-secim-kutusu">
-                        <input id={`sil-${p.kod}`} type="checkbox" disabled={p.aktarilmis} checked={!p.aktarilmis && secili.includes(p.kod)} onChange={(e) => setSecili(e.target.checked ? [...secili, p.kod] : secili.filter((k) => k !== p.kod))} />
+                        <input id={`sil-${p.kod}`} type="checkbox" disabled={kilitli(p)} checked={!kilitli(p) && secili.includes(p.kod)} onChange={(e) => setSecili(e.target.checked ? [...secili, p.kod] : secili.filter((k) => k !== p.kod))} />
                       </td>
                     ) : null}
                     <td><strong>{tur === 'pozisyon' ? <label htmlFor={`sil-${p.kod}`}>{p.kod}</label> : p.kod}</strong></td>
@@ -216,7 +228,7 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
                     <td>{p.ad}</td>
                     <td className="td-num">{p.fatura}</td>
                     <td className="td-num">{p.tahsilat}</td>
-                    <td>{p.aktarilmis ? <span className="netsis-rozet sorun">Netsis'e aktarıldı</span> : <span className={`netsis-rozet ${HESAP[p.hesap][1]}`}>{HESAP[p.hesap][0]}</span>}</td>
+                    <td>{p.aktarilmis ? <span className="netsis-rozet sorun">Netsis'e aktarıldı</span> : null}{p.aktarilmis && p.loomis ? ' ' : null}{p.loomis ? <span className="netsis-rozet sorun">Loomis'e gönderildi</span> : null}{kilitli(p) ? null : <span className={`netsis-rozet ${HESAP[p.hesap][1]}`}>{HESAP[p.hesap][0]}</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -241,7 +253,7 @@ export function VeriSilme(props: { userName: string; dosyalar: ImportFileRow[]; 
             </dl>
           ) : null}
           <p className="netsis-ozet">Kayıtlar, ödeme tipi değişiklikleri ve girilen hesaplar silinir. Bu işlem geri alınamaz.</p>
-          {engel.length > 0 ? <div className="netsis-bildirim sorun" role="alert">Silinemez: {engel.map((p) => p.kod).join(', ')} Netsis'e aktarılmış. Önce Netsis Aktarımı ekranından geri alın.</div> : null}
+          {engel.length > 0 ? <div className="netsis-bildirim sorun" role="alert">Silinemez: {engelMetni(engel)}</div> : null}
           {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : null}
           <div className="netsis-dugmeler">
             <button className="btn btn-secondary" type="button" disabled={mesgul} onClick={() => setOnay(null)}>Vazgeç</button>

@@ -47,7 +47,8 @@ export const dekontaCevir = (r: ManimReceiptRow): Dekont => ({ banka: bankaAdi(r
 /** "1.234,56", "1234,56" ve "1234.56" aynı tutardır. */
 export const tutarOku = (x: string) => {
   const t = x.trim()
-  return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) || 0
+  // "40.000" kırk bindir; "1234.56" ise ondalıklıdır.
+  return Number(t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t) || 0
 }
 
 export const ayniDekont = (a: Dekont, b: Dekont) => a.dekontNo !== '' && a.dekontNo === b.dekontNo && a.banka === b.banka

@@ -24,6 +24,7 @@ it('banka adı hesap etiketinden bulunur; tanınmayan etiket olduğu gibi kalır
 it('dekont toplamı ve eksikler', () => {
   const d = dekontaCevir(r({ amount: 0.1 }))
   expect(dekontToplami([d, { ...d, tutar: 0.2 }])).toBe(0.3)
+  expect(['40.000', '1.250.000', '40.00', '40.0000'].map(tutarOku)).toEqual([40000, 1250000, 40, 40])
   expect(['1.234,56', '1234,56', '1234.56', '12,', '', 'x'].map(tutarOku)).toEqual([1234.56, 1234.56, 1234.56, 12, 0, 0])
   expect([dekontEksigi([]), dekontEksigi([{ ...d, banka: '' }]), dekontEksigi([{ ...d, tutar: 0 }]), dekontEksigi([d])].map(Boolean)).toEqual([true, true, true, false])
 })

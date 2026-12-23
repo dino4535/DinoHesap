@@ -129,7 +129,7 @@ export async function servisAkisi(yol: string, govde: string, isle: (o: AktarimO
   }
 }
 
-export async function servisCagir<T>(yol: string, govde?: string): Promise<T> {
+export async function servisCagir<T>(yol: string, govde?: string, enCokSaniye = 300): Promise<T> {
   const adres = servisAdresi()
   let r: Response
   try {
@@ -137,10 +137,10 @@ export async function servisCagir<T>(yol: string, govde?: string): Promise<T> {
       method: govde ? 'POST' : 'GET',
       headers: basliklar(),
       body: govde,
-      signal: AbortSignal.timeout(5 * 60_000),
+      signal: AbortSignal.timeout(enCokSaniye * 1000),
     })
   } catch (e) {
-    throw new ServisHatasi(e instanceof Error && e.name === 'TimeoutError' ? 'Netsis kontrolü 5 dakikada bitmedi' : 'Netsis kontrol servisine ulaşılamadı')
+    throw new ServisHatasi(e instanceof Error && e.name === 'TimeoutError' ? enCokSaniye >= 300 ? 'Netsis kontrolü 5 dakikada bitmedi' : `Netsis ${enCokSaniye} saniyede cevap vermedi. Süren bir aktarım varsa bitince yeniden deneyin.` : 'Netsis kontrol servisine ulaşılamadı')
   }
   if (r.status === 401) throw new ServisHatasi('Netsis kontrol servisi anahtarı kabul etmedi (AKTARIM_ANAHTAR)')
   const veri = (await r.json().catch(() => null)) as (T & { hata?: string }) | null

@@ -49,6 +49,8 @@ namespace DinoAktarim
             app.MapGet("/veritabanlari", () => Calistir("master", () => new SubeAyari { Sube = -1 }, (o, _) => new { adlar = o.Veritabanlari().Where(Izinli) }, true));
             app.MapGet("/veritabani", (string ad) => Calistir(ad, () => new SubeAyari { Sube = -1 }, (o, _) => { var t = o.Tanit(); return new { t.ad, t.kasaSayisi, t.sonFatura, t.eksikYetki, yazmaAcik = AktarimIsi.YazmaAcik(t.ad, Ortam("NETSIS_CANLI_ONAY")) }; }));
             app.MapGet("/tanimlar", (string sirket) => Calistir(sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kasalar = o.Kasalar(), odemeKodlari = o.OdemeKodlari().Select(x => new { kod = x.Key, ad = x.Value }) }));
+            app.MapGet("/kasa", async (string sirket, string kasa, string bas, string bit) => KasaIstegiHatasi(kasa, bas, bit, out var ilk, out var son) is string hata ? Yanit(400, new { hata }) :
+                await Calistir(sirket, () => new SubeAyari { Sube = -1 }, (o, _) => o.KasaHareketleri(kasa, ilk, son)));
             app.MapPost("/kontrol", async (HttpRequest r) =>
             {
                 var i = await Oku<KontrolIstegi>(r);
@@ -80,6 +82,17 @@ namespace DinoAktarim
         static bool Izinli(string ad) => Izinli(Ortam("NETSIS_SIRKETLER"), ad);
         /// <summary>Ad yalnızca harf, rakam ve alt çizgi olabilir: bağlantı metnine başka ayar sokulamaz.</summary>
         public static bool Izinli(string liste, string ad) => Regex.IsMatch(ad ?? "", @"^\w{1,64}\z") && (string.IsNullOrWhiteSpace(liste) || liste.Split(',').Any(x => string.Equals(x.Trim(), ad, StringComparison.OrdinalIgnoreCase)));
+        const int EnCokGun = 92;
+        /// <summary>Kasa isteği geçerliyse null; değilse kullanıcıya gösterilecek neden.</summary>
+        public static string KasaIstegiHatasi(string kasa, string bas, string bit, out DateTime ilk, out DateTime son)
+        {
+            // Yıl sınırı: SQL Server'ın datetime alanı 1753'ten önceyi almaz, son güne bir gün eklenir.
+            static bool Tarih(string x, out DateTime t) => DateTime.TryParseExact(x, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) && t.Year >= 1900 && t.Year < 9999;
+            son = default; if (!Tarih(bas, out ilk) || !Tarih(bit, out son)) return "Tarihler YYYY-AA-GG biçiminde olmalı.";
+            if (string.IsNullOrWhiteSpace(kasa)) return "Kasa kodu boş.";
+            if (ilk > son) return "Başlangıç tarihi bitişten sonra olamaz.";
+            return (son - ilk).Days >= EnCokGun ? $"En çok {EnCokGun} günlük aralık seçilebilir." : null;
+        }
         static string YazmaKapali(string sirket) => $"{sirket} canlı şirket: yazma bu sunucuda onaylanmamış (NETSIS_CANLI_ONAY).";
 
         static Ayarlar SunucuAyari()

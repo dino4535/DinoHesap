@@ -61,6 +61,12 @@ public class AktarimTestleri : IDisposable
         Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLKASA WHERE ACIKLAMA NOT LIKE ' %' AND FISNO LIKE 'GH%' AND TUTAR=50"));
     }
     [Fact]
+    public void Kendi_yazdigimiz_kasa_kayitlari_kasa_okumasinda_sayilir()
+    {
+        Aktar(1250, new[] { F(1), F(2, null), F(3, "HAVALE") }, new[] { T("T1") }, false, Ekler); Assert.Equal(2, Oku("SELECT COUNT(DISTINCT GECERLI) FROM TBLKASA")); // kapalı faturada E, diğerlerinde H: ikisi de kasada
+        using (var o = new SqlOturum(new Ayarlar(), Sube, Srv + "Database=" + _db)) { var k = o.KasaHareketleri("GAZ01", Gun, Gun); var g = Assert.Single(k.Gunler); Assert.Equal(("2026-12-21", 1255m, 30m, 0m, 0), (g.Tarih, g.Giris, g.Cikis, k.Onceki, k.DigerHareket)); Assert.Equal(1225, o.KasaHareketleri("GAZ01", Gun.AddDays(1), Gun.AddDays(1)).Onceki); }
+    }
+    [Fact]
     public void Ikinci_kez_calisinca_yeni_kayit_acilmaz()
     {
         Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler); var once = Sayilar();

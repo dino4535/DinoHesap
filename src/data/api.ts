@@ -822,7 +822,7 @@ export async function fetchEndOfDayReport(args: {
   return (await res.json()) as { ok: boolean; report: EndOfDayReport }
 }
 
-export type SilinecekPozisyon = { depo: string; kod: string; ad: string; fatura: number; tahsilat: number; hesap: 'yok' | 'taslak' | 'onay' | 'kapali'; aktarilmis: boolean }
+export type SilinecekPozisyon = { depo: string; kod: string; ad: string; fatura: number; tahsilat: number; hesap: 'yok' | 'taslak' | 'onay' | 'kapali'; aktarilmis: boolean; /** Nakdi Loomis'e gönderilmiş */ loomis: boolean }
 export type SilmeIstegi =
   | { tur: 'dosya'; dosya: string }
   | { tur: 'gun'; tarih: string; depo: string; butunDepolar: boolean }

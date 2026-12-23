@@ -1,6 +1,6 @@
 import mssql from 'mssql'
 import type { Db } from './ortak.js'
-import { AKTARILMIS_MESAJI, KILIT_SQL, aktarilmisSql } from './kilit.js'
+import { AKTARILMIS_MESAJI, KILIT_SQL, aktarilmisSql, loomisliSql } from './kilit.js'
 
 /** Silinecek veri: bir dosya, bir gün (tek depo ya da hepsi) veya bir günün seçilen pozisyonları. */
 export type SilmeKapsami =
@@ -8,7 +8,12 @@ export type SilmeKapsami =
   | { tur: 'gun'; tarih: Date; depo: string | null }
   | { tur: 'pozisyon'; tarih: Date; depo: string; pozisyonlar: string[] }
 
-/** Kapsamdaki verinin tamamını tek işlemde siler. Netsis'e aktarılmış pozisyon varsa hiçbir şey silinmez, 'aktarilmis' döner. */
+const LOOMIS_MESAJI = "Nakdi Loomis'e gönderilmiş pozisyon var. Önce Nakit Takibi ekranından gönderimi geri alın."
+
+/**
+ * Kapsamdaki verinin tamamını tek işlemde siler. Netsis'e aktarılmış ya da nakdi Loomis'e gönderilmiş pozisyon varsa hiçbir şey silinmez.
+ * Geri alınmış Loomis gönderimleri engel değildir ve geçmiş olarak kalır.
+ */
 export async function veriSil(pool: mssql.ConnectionPool, k: SilmeKapsami) {
   const t = pool.transaction()
   await t.begin()
@@ -39,7 +44,8 @@ SELECT x.source_file_date, x.source_depot_code FROM dist2k.FACT_INVOICE x WHERE 
 UNION SELECT x.source_file_date, x.source_depot_code FROM dist2k.FACT_COLLECTION x WHERE x.source_file_name = @Dosya AND x.source_file_date IS NOT NULL AND x.source_depot_code IS NOT NULL;`
     : ''
 }
-IF EXISTS (${aktarilmisSql(kapsam('x.FileDate', 'x.DepotCode', 'x.PositionCode'))}) SELECT 1 AS aktarilmis;
+IF EXISTS (${aktarilmisSql(kapsam('x.FileDate', 'x.DepotCode', 'x.PositionCode'))}) SELECT 'aktarilmis' AS engel;
+ELSE IF EXISTS (${loomisliSql(kapsam('x.FileDate', 'x.DepotCode', 'x.PositionCode'))}) SELECT 'loomis' AS engel;
 ELSE BEGIN
   DECLARE @Fatura TABLE (Kod NVARCHAR(64) PRIMARY KEY);
   INSERT INTO @Fatura SELECT x.invoice_code FROM dist2k.FACT_INVOICE x WHERE ${kayit};
@@ -78,12 +84,12 @@ ELSE BEGIN
             : ''
         };`
   }
-  SELECT 0 AS aktarilmis, @nFatura AS fatura, @nTahsilat AS tahsilat, @nHesap AS hesap;
+  SELECT NULL AS engel, @nFatura AS fatura, @nTahsilat AS tahsilat, @nHesap AS hesap;
 END`)
-    const o = s.recordset[0] as { aktarilmis: number; fatura: number; tahsilat: number; hesap: number }
-    if (o.aktarilmis) {
+    const o = s.recordset[0] as { engel: 'aktarilmis' | 'loomis' | null; fatura: number; tahsilat: number; hesap: number }
+    if (o.engel) {
       await t.rollback()
-      return { durum: 'aktarilmis' as const, mesaj: AKTARILMIS_MESAJI }
+      return { durum: o.engel, mesaj: o.engel === 'loomis' ? LOOMIS_MESAJI : AKTARILMIS_MESAJI }
     }
     await t.commit()
     return { durum: 'tamam' as const, fatura: o.fatura, tahsilat: o.tahsilat, hesap: o.hesap }
@@ -93,7 +99,7 @@ END`)
   }
 }
 
-export type SilinecekPozisyon = { depo: string; kod: string; ad: string; fatura: number; tahsilat: number; hesap: 'yok' | 'taslak' | 'onay' | 'kapali'; aktarilmis: boolean }
+export type SilinecekPozisyon = { depo: string; kod: string; ad: string; fatura: number; tahsilat: number; hesap: 'yok' | 'taslak' | 'onay' | 'kapali'; aktarilmis: boolean; loomis: boolean }
 
 /** Günün bütün depolardaki pozisyonları ve silinirse gidecek kayıt sayıları. */
 export async function silinecekler(db: Db, tarih: Date): Promise<SilinecekPozisyon[]> {
@@ -107,7 +113,8 @@ SELECT k.depo, k.kod, ISNULL(m.RepresentativeName, '') AS ad,
   (SELECT COUNT(*) FROM dist2k.FACT_INVOICE i WHERE i.source_file_date = @Tarih AND i.source_depot_code = k.depo AND i.position_code = k.kod) AS fatura,
   (SELECT COUNT(*) FROM dist2k.FACT_COLLECTION c WHERE c.source_file_date = @Tarih AND c.source_depot_code = k.depo AND c.position_code = k.kod) AS tahsilat,
   CASE WHEN h.Status IS NULL THEN 'yok' WHEN h.Status = 'COMPLETED' THEN 'kapali' WHEN h.OnayIstendi IS NOT NULL THEN 'onay' ELSE 'taslak' END AS hesap,
-  CAST(CASE WHEN EXISTS (${aktarilmisSql('x.FileDate = @Tarih AND x.DepotCode = k.depo AND x.PositionCode = k.kod')}) THEN 1 ELSE 0 END AS BIT) AS aktarilmis
+  CAST(CASE WHEN EXISTS (${aktarilmisSql('x.FileDate = @Tarih AND x.DepotCode = k.depo AND x.PositionCode = k.kod')}) THEN 1 ELSE 0 END AS BIT) AS aktarilmis,
+  CAST(CASE WHEN EXISTS (${loomisliSql('x.FileDate = @Tarih AND x.DepotCode = k.depo AND x.PositionCode = k.kod')}) THEN 1 ELSE 0 END AS BIT) AS loomis
 FROM k
 LEFT JOIN dbo.PositionRepresentativeMap m ON m.PositionCode = k.kod
 LEFT JOIN dbo.Mutabakat h ON h.SourceFileDate = @Tarih AND h.DepotCode = k.depo AND h.PositionCode = k.kod
