@@ -19,7 +19,7 @@ namespace DinoAktarim
 {
     /// <summary>
     /// Netsis kontrol ve aktarım servisi. Yalnızca web sunucusundan, ortak anahtarla çağrılır.
-    /// Yazma: şirket NETSIS_SIRKETLER listesinde olmalı; adı TEST ile başlamıyorsa ayrıca NETSIS_CANLI_ONAY içinde geçmeli.
+    /// Veritabanı adı ekrandan yazılır; NETSIS_SIRKETLER doluysa yalnızca oradakiler açılır. Adı TEST ile başlamayan şirkete yazmak için adı NETSIS_CANLI_ONAY içinde geçmeli.
     /// </summary>
     public static class Program
     {
@@ -37,8 +37,6 @@ namespace DinoAktarim
         {
             CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("tr-TR");
             var anahtar = Ortam("AKTARIM_ANAHTAR"); if (anahtar.Length < 24) throw new InvalidOperationException("AKTARIM_ANAHTAR en az 24 karakter olmalı.");
-            // Bağlanılabilecek şirketler yalnızca sunucu ortamında tanımlanır; ekrandan genişletilemez.
-            var sirketler = Ortam("NETSIS_SIRKETLER", "TEST2026").Split(',').Select(x => x.Trim()).Where(x => Regex.IsMatch(x, @"^\w+$")).ToList();
 
             var b = WebApplication.CreateBuilder(args); b.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 200L * 1024 * 1024); var app = b.Build();
             app.Use(async (c, sonraki) =>
@@ -47,29 +45,31 @@ namespace DinoAktarim
                 await sonraki();
             });
             app.MapGet("/saglik", () => "tamam");
-            app.MapGet("/sirketler", () => Yanit(200, new { sirketler, yazilabilir = sirketler.Where(x => AktarimIsi.YazmaAcik(x, Ortam("NETSIS_CANLI_ONAY"))) }));
-            app.MapGet("/tanimlar", (string sirket) => Calistir(sirketler, sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kasalar = o.Kasalar(), odemeKodlari = o.OdemeKodlari().Select(x => new { kod = x.Key, ad = x.Value }) }));
+            app.MapGet("/sirket", (string ad) => Yanit(200, new { izinli = Izinli(ad), yazmaAcik = Izinli(ad) && AktarimIsi.YazmaAcik(ad, Ortam("NETSIS_CANLI_ONAY")), sunucu = Ortam("NETSIS_SQL_SERVER") }));
+            app.MapGet("/veritabanlari", () => Calistir("master", () => new SubeAyari { Sube = -1 }, (o, _) => new { adlar = o.Veritabanlari().Where(Izinli) }, true));
+            app.MapGet("/veritabani", (string ad) => Calistir(ad, () => new SubeAyari { Sube = -1 }, (o, _) => { var t = o.Tanit(); return new { t.ad, t.kasaSayisi, t.sonFatura, t.eksikYetki, yazmaAcik = AktarimIsi.YazmaAcik(t.ad, Ortam("NETSIS_CANLI_ONAY")) }; }));
+            app.MapGet("/tanimlar", (string sirket) => Calistir(sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kasalar = o.Kasalar(), odemeKodlari = o.OdemeKodlari().Select(x => new { kod = x.Key, ad = x.Value }) }));
             app.MapPost("/kontrol", async (HttpRequest r) =>
             {
                 var i = await Oku<KontrolIstegi>(r);
                 if (i?.Sube == null || i.Dosya == null) return Yanit(400, new { hata = "Eksik istek" });
-                return await Calistir(sirketler, i.Sirket, () => i.Sube, (o, a) => KontrolServisi.Calistir(i, o, a));
+                return await Calistir(i.Sirket, () => i.Sube, (o, a) => KontrolServisi.Calistir(i, o, a));
             });
             app.MapPost("/aktar", async (HttpContext c) =>
             {
                 var i = await Oku<AktarimIstegi>(c.Request); if (i?.Sube == null || i.Dosya == null) { await Yanit(400, new { hata = "Eksik istek" }).ExecuteAsync(c); return; }
-                await Akis(c, sirketler, i.Sirket, i.Sube, (o, a, bildir) => AktarimIsi.Calistir(i, i.Uyarililar, o, a, bildir, c.RequestAborted));
+                await Akis(c, i.Sirket, i.Sube, (o, a, bildir) => AktarimIsi.Calistir(i, i.Uyarililar, o, a, bildir, c.RequestAborted));
             });
             app.MapPost("/gerial", async (HttpContext c) =>
             {
                 var i = await Oku<GeriAlIstegi>(c.Request); if (i?.Sube == null) { await Yanit(400, new { hata = "Eksik istek" }).ExecuteAsync(c); return; }
-                await Akis(c, sirketler, i.Sirket, i.Sube, (o, a, bildir) => GeriAl.Calistir(i.Belgeler, o, i.Sirket, Ortam("YEDEK_KLASORU", "yedek"), bildir, c.RequestAborted));
+                await Akis(c, i.Sirket, i.Sube, (o, a, bildir) => GeriAl.Calistir(i.Belgeler, o, i.Sirket, Ortam("YEDEK_KLASORU", "yedek"), bildir, c.RequestAborted));
             });
             app.MapPost("/dogrula", async (HttpRequest r) =>
             {
                 var i = await Oku<KontrolIstegi>(r); if (i?.Sube == null || i.Dosya == null) return Yanit(400, new { hata = "Eksik istek" });
                 if (!AktarimIsi.YazmaAcik(i.Sirket ?? "", Ortam("NETSIS_CANLI_ONAY"))) return Yanit(422, new { hata = YazmaKapali(i.Sirket) });
-                return await Calistir(sirketler, i.Sirket, () => i.Sube, (o, a) => { a.OdemeKodlari = i.OdemeKodlari; return new { rapor = AktarimIsi.Dogrula(i, o, a) }; });
+                return await Calistir(i.Sirket, () => i.Sube, (o, a) => { a.OdemeKodlari = i.OdemeKodlari; return new { rapor = AktarimIsi.Dogrula(i, o, a) }; });
             });
             app.Run();
         }
@@ -77,6 +77,9 @@ namespace DinoAktarim
         static IResult Yanit(int durum, object x) => Results.Content(JsonConvert.SerializeObject(x, Json), "application/json", Encoding.UTF8, durum);
 
         static async Task<T> Oku<T>(HttpRequest r) { using (var o = new StreamReader(r.Body, Encoding.UTF8)) return JsonConvert.DeserializeObject<T>(await o.ReadToEndAsync(), Json); }
+        static bool Izinli(string ad) => Izinli(Ortam("NETSIS_SIRKETLER"), ad);
+        /// <summary>Ad yalnızca harf, rakam ve alt çizgi olabilir: bağlantı metnine başka ayar sokulamaz.</summary>
+        public static bool Izinli(string liste, string ad) => Regex.IsMatch(ad ?? "", @"^\w{1,64}\z") && (string.IsNullOrWhiteSpace(liste) || liste.Split(',').Any(x => string.Equals(x.Trim(), ad, StringComparison.OrdinalIgnoreCase)));
         static string YazmaKapali(string sirket) => $"{sirket} canlı şirket: yazma bu sunucuda onaylanmamış (NETSIS_CANLI_ONAY).";
 
         static Ayarlar SunucuAyari()
@@ -90,9 +93,9 @@ namespace DinoAktarim
         static SqlOturum Ac(Ayarlar a, string sirket, SubeAyari sube) => TestBaglantisi != "" ? new SqlOturum(a, sube, TestBaglantisi + ";Database=" + sirket) : new SqlOturum(a, sirket, sube);
 
         /// <summary>İşin adımlarını satır başına bir JSON olarak, oldukça gönderir. Bağlantı koparsa süren belge tamamlanır, sonrakine geçilmez.</summary>
-        static async Task Akis(HttpContext c, System.Collections.Generic.List<string> izinli, string sirket, SubeAyari sube, Action<SqlOturum, Ayarlar, Action<AktarimOlayi>> is_)
+        static async Task Akis(HttpContext c, string sirket, SubeAyari sube, Action<SqlOturum, Ayarlar, Action<AktarimOlayi>> is_)
         {
-            string ret = !izinli.Contains(sirket) ? $"{sirket} şirketi bu sunucuda açık değil." : !AktarimIsi.YazmaAcik(sirket, Ortam("NETSIS_CANLI_ONAY")) ? YazmaKapali(sirket) : null;
+            string ret = !Izinli(sirket) ? $"{sirket} şirketi bu sunucuda açık değil." : !AktarimIsi.YazmaAcik(sirket, Ortam("NETSIS_CANLI_ONAY")) ? YazmaKapali(sirket) : null;
             if (ret != null) { await Yanit(422, new { hata = ret }).ExecuteAsync(c); return; }
             // Sırada beklerken vazgeçilmişse hiç başlanmaz.
             try { await Sira.WaitAsync(c.RequestAborted); } catch (OperationCanceledException) { return; }
@@ -114,9 +117,9 @@ namespace DinoAktarim
             finally { Sira.Release(); }
         }
 
-        static async Task<IResult> Calistir(System.Collections.Generic.List<string> izinli, string sirket, Func<SubeAyari> sube, Func<SqlOturum, Ayarlar, object> is_)
+        static async Task<IResult> Calistir(string sirket, Func<SubeAyari> sube, Func<SqlOturum, Ayarlar, object> is_, bool ic = false)
         {
-            if (!izinli.Contains(sirket)) return Yanit(422, new { hata = $"{sirket} şirketi bu sunucuda açık değil. Açık olanlar: {string.Join(", ", izinli)}" });
+            if (!ic && !Izinli(sirket)) return Yanit(422, new { hata = $"{sirket} şirketi bu sunucuda açık değil." });
             await Sira.WaitAsync();
             try
             {

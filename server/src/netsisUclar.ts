@@ -1,15 +1,19 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
 import { aktarimBaslat, aktarimBelgeleri, aktarimGecmisi, aktarimOzetleri, canliMi, digerSirketler, geriAlBaslat, gunAktarimBelgeleri, isiCalistir, sahipsizleriIsaretle, yaridaKalanlariIsaretle } from './aktarim.js'
-import { ayarDenetle, ayarOku, ayarYaz, gunDurumu, gunSatirlari, gunVerisi, istekHazirla, kontrolEt, pozisyonSatirlari, servisCagir, ServisHatasi, temizMi } from './netsis.js'
+import { ADSIZ, VERITABANI_ADI, ayarDenetle, ayarOku, ayarYaz, gunDurumu, gunSatirlari, gunVerisi, istekHazirla, kontrolEt, pozisyonSatirlari, servisCagir, ServisHatasi, temizMi } from './netsis.js'
 
 type Bagimlilik = {
   havuz: () => Promise<mssql.ConnectionPool>
   yetkili: (pool: mssql.ConnectionPool, userName: string) => Promise<{ bak: boolean; yonet: boolean }>
   tarihOku: (x: unknown) => Date | null | undefined
+  /** Bakiye ve cari sorgularının kurulumdaki veritabanı ile, yazılan bir adın açılıp açılmadığı. */
+  cariVarsayilan: string
+  cariDene: (ad: string) => Promise<void>
 }
 type Gun = { tarih: Date; depo: string }
-type Sirketler = { sirketler: string[]; yazilabilir: string[] }
+type Sirket = { izinli: boolean; yazmaAcik: boolean; sunucu: string }
+type Veritabani = { ad: string; kasaSayisi: number; sonFatura?: string; eksikYetki: string[]; yazmaAcik: boolean }
 
 class GirdiHatasi extends Error {}
 
@@ -82,8 +86,14 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     // Yazılanlar listede "Netsis'te kayıtlı" görünsün diye gün yeniden kontrol edilir.
     if (idler.length > 0) arkada('Aktarım sonrası kontrol', async () => kontrolEt(await havuz(), g, kullanici))
   }
+  const sirketSor = (ad: string) => servisCagir<Sirket>(`/sirket?ad=${encodeURIComponent(ad)}`)
+  const veritabaniSor = (x: unknown) => {
+    const ad = metin(x)
+    if (!VERITABANI_ADI.test(ad)) throw new GirdiHatasi(ADSIZ)
+    return servisCagir<Veritabani>(`/veritabani?ad=${encodeURIComponent(ad)}`)
+  }
   const yazilabilirMi = async (sirket: string) => {
-    if (!(await servisCagir<Sirketler>('/sirketler')).yazilabilir.includes(sirket)) throw new GirdiHatasi(`${sirket} şirketine yazma bu sunucuda açık değil (NETSIS_SIRKETLER, canlı için ayrıca NETSIS_CANLI_ONAY)`)
+    if (!(await sirketSor(sirket)).yazmaAcik) throw new GirdiHatasi(`${sirket} şirketine yazma bu sunucuda açık değil${canliMi(sirket) ? ': canlı şirket sunucuda ayrıca onaylanmalı (NETSIS_CANLI_ONAY)' : ''}`)
   }
 
   const canliOnayi = (sirket: string, onay: unknown, is: string) => {
@@ -147,10 +157,13 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     return siraya(() => servisCagir<{ rapor: string[] }>('/dogrula', JSON.stringify(govde)))
   }))
 
-  app.get('/api/netsis/ayar', uc(false, async (_req, pool) => ({
-    ayar: await ayarOku(pool),
-    ...(await servisCagir<Sirketler>('/sirketler').catch(() => ({ sirketler: [], yazilabilir: [] }))),
-  })))
+  app.get('/api/netsis/ayar', uc(true, async (_req, pool) => {
+    const ayar = await ayarOku(pool)
+    const s = await sirketSor(ayar.sirket).catch(() => null)
+    return { ayar, yazmaAcik: s?.yazmaAcik ?? false, sunucu: s?.sunucu ?? '', servis: s !== null, cariVarsayilan: b.cariVarsayilan }
+  }))
+  app.get('/api/netsis/veritabanlari', uc(true, async () => servisCagir('/veritabanlari')))
+  app.get('/api/netsis/veritabani', uc(true, async (req) => veritabaniSor(req.query.ad)))
   app.put('/api/netsis/ayar', uc(true, async (req, pool, kullanici) => {
     let ayar
     try {
@@ -158,12 +171,17 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     } catch (e) {
       throw new GirdiHatasi((e as Error).message)
     }
-    const { sirketler } = await servisCagir<Sirketler>('/sirketler')
-    if (!sirketler.includes(ayar.sirket)) throw new GirdiHatasi(`${ayar.sirket} şirketi sunucuda açık değil. Açık olanlar: ${sirketler.join(', ')}`)
+    const onceki = await ayarOku(pool)
+    // Yanlış yazılmış ad kaydedilmesin; doğru ad Netsis'teki yazılışıyla saklanır.
+    const denetle = async <T>(is: Promise<T>) =>
+      is.catch((e: unknown) => {
+        throw new GirdiHatasi(e instanceof Error ? e.message : 'Veritabanı açılamadı')
+      })
+    if (ayar.sirket !== onceki.sirket) ayar.sirket = (await denetle(veritabaniSor(ayar.sirket))).ad
+    if (ayar.cariVeritabani && ayar.cariVeritabani !== onceki.cariVeritabani) await denetle(b.cariDene(ayar.cariVeritabani))
     if (ayar.otomatikAktar) {
       await yazilabilirMi(ayar.sirket)
       // Test şirketinde açılmış otomatik aktarım, canlı şirkete geçince sessizce sürmesin.
-      const onceki = await ayarOku(pool)
       if (onceki.sirket !== ayar.sirket || !onceki.otomatikAktar) canliOnayi(ayar.sirket, req.body?.confirm, 'otomatik aktarım')
     }
     await ayarYaz(pool, ayar, kullanici)

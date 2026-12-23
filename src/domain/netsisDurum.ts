@@ -144,6 +144,7 @@ export const ayarDegisti = (a: NetsisAyar, b: NetsisAyar) => {
   const duz = (x: NetsisAyar) => JSON.stringify({
     sirket: x.sirket,
     otomatik: x.otomatikAktar === true,
+    cari: x.cariVeritabani ?? '',
     odeme: Object.entries(x.odemeKodlari).filter(([, v]) => v).sort(),
     depolar: Object.entries(x.depolar).sort().map(([k, v]) => [k, Object.entries(v).map(([n, d]) => [n, String(d ?? '')]).sort()]),
   })

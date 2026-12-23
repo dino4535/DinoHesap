@@ -26,7 +26,7 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
   const ortak = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, TEMP: process.env.TEMP }
   const servis = spawn('dotnet', [path.join(aktarimKok, 'src/bin/Debug/net8.0/aktarim.dll'), '--urls', `http://localhost:${port + 1}`], {
     cwd: aktarimKok, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...ortak, AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: cari.ad, NETSIS_CANLI_ONAY: cari.ad, YEDEK_KLASORU: yedek, NETSIS_TEST_BAGLANTI: 'Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;Pooling=false;Connect Timeout=30' },
+    env: { ...ortak, AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: '', NETSIS_CANLI_ONAY: '', YEDEK_KLASORU: yedek, NETSIS_TEST_BAGLANTI: 'Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;Pooling=false;Connect Timeout=30' },
   })
   const adminSecret = crypto.randomBytes(24).toString('hex')
   const surec = spawn(process.execPath, ['--import', 'tsx', '--import', './test/kanca.mjs', 'src/index.ts'], {

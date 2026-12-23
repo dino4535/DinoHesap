@@ -1,75 +1,78 @@
 import { useEffect, useState } from 'react'
-import { netsisAyarOku, netsisAyarYaz, netsisDogrula, netsisTanimlar, type NetsisAyar, type SubeAyari, type Tanim } from '../data/netsis'
+import { netsisAyarOku, netsisAyarYaz, netsisDogrula, netsisTanimlar, netsisVeritabani, netsisVeritabanlari, type NetsisAyar, type SubeAyari, type Tanim, type VeritabaniBilgisi } from '../data/netsis'
+import { DEPOLAR, depotLabel } from '../domain/depo'
 import { formatDateTr } from '../domain/format'
 import { ZORUNLU_ALANLAR, ayarDegisti, eksikAlanlar } from '../domain/netsisDurum'
 
-const DEPOLAR = [['DIST2F', 'Manisa'], ['DIST2K', 'İzmir'], ['DIST28', 'Salihli']] as const
-const DEPO_ADI = Object.fromEntries(DEPOLAR) as Record<string, string>
 const ODEME = [['Nakit', 'Nakit'], ['Havale', 'Havale'], ['NakitVeHavale', 'Nakit ve havale birlikte'], ['Vadeli', 'Vadeli']] as const
-const BOLUMLER = [['sirket', 'Şirket ve aktarım'], ['depolar', 'Depolar'], ['odeme', 'Ödeme kodları'], ['dogrula', 'Kayıt doğrulama']] as const
-type Bolum = (typeof BOLUMLER)[number][0]
+const VERITABANI_ADI = /^[\p{L}\p{N}_]{1,64}$/u
+export type NetsisBolumu = 'netsis-veritabani' | 'netsis-depolar' | 'netsis-odeme' | 'netsis-dogrula'
 type Tanimlar = { kasalar: Tanim[]; odemeKodlari: Tanim[] }
+type Sunucu = { yazmaAcik: boolean; sunucu: string; servis: boolean; cariVarsayilan: string }
+/** Son denenen ad ve sonucu; ad değişince geçersizleşir. */
+type Deneme = { yazilan: string; bilgi?: VeritabaniBilgisi; hata?: string }
 const hataMetni = (e: unknown) => (e instanceof Error ? e.message : 'Beklenmeyen hata')
+const ayni = (a: string, b: string) => a.trim().toLocaleUpperCase('en') === b.trim().toLocaleUpperCase('en')
 
-export function NetsisAyarlar(props: { tarih: string; depo: string; onKapat: () => void }) {
+/** Netsis ayarlarının bölümleri; hepsi tek taslak üzerinde çalışır ve birlikte kaydedilir. */
+export function NetsisAyarlar(props: { bolum: NetsisBolumu; tarih: string; depo: string; onDurum: (d: '' | 'kaydedilmedi' | 'eksik') => void }) {
+  const { bolum, onDurum } = props
   const [ilk, setIlk] = useState<NetsisAyar | null>(null)
   const [ayar, setAyar] = useState<NetsisAyar | null>(null)
-  const [sirketler, setSirketler] = useState<string[]>([])
-  const [yazilabilir, setYazilabilir] = useState<string[]>([])
+  const [sunucu, setSunucu] = useState<Sunucu | null>(null)
   const [tanim, setTanim] = useState<{ sirket: string; veri: Tanimlar | null; hata: string } | null>(null)
-  const [bolum, setBolum] = useState<Bolum>('sirket')
-  const [depo, setDepo] = useState<string>(DEPO_ADI[props.depo] ? props.depo : DEPOLAR[0][0])
+  const [deneme, setDeneme] = useState<Deneme | null>(null)
+  const [depo, setDepo] = useState<string>(DEPOLAR.some(([k]) => k === props.depo) ? props.depo : DEPOLAR[0][0])
   const [hata, setHata] = useState('')
   const [kaydedildi, setKaydedildi] = useState(false)
   const [mesgul, setMesgul] = useState(false)
   const [onay, setOnay] = useState('')
-  const [cikis, setCikis] = useState(false)
 
   useEffect(() => {
     netsisAyarOku().then(
-      (x) => {
-        setIlk(x.ayar)
-        setAyar(x.ayar)
-        setSirketler(x.sirketler)
-        setYazilabilir(x.yazilabilir)
-        if (x.sirketler.length === 0) setHata('Netsis servisine ulaşılamadı, şirket listesi alınamadı.')
+      ({ ayar: a, ...s }) => {
+        setIlk(a)
+        setAyar(a)
+        setSunucu(s)
       },
       (e) => setHata(hataMetni(e)),
     )
   }, [])
 
-  // Kasa ve ödeme kodu adları seçilen şirketten kendiliğinden gelir; gelmezse kodlar elle yazılır.
-  const sirket = ayar && sirketler.includes(ayar.sirket) ? ayar.sirket : ''
+  // Kasa ve ödeme kodu adları yalnızca varlığı bilinen veritabanından istenir: kayıtlı olan ya da denenip açılan.
+  const bilinen = ayar && ilk && sunucu?.servis ? (ayni(ayar.sirket, ilk.sirket) ? ilk.sirket : deneme?.bilgi && ayni(ayar.sirket, deneme.yazilan) ? deneme.bilgi.ad : '') : ''
   useEffect(() => {
-    if (!sirket) return
+    if (!bilinen) return
     let gecerli = true
-    netsisTanimlar(sirket).then(
-      (veri) => gecerli && setTanim({ sirket, veri, hata: '' }),
-      (e) => gecerli && setTanim({ sirket, veri: null, hata: hataMetni(e) }),
+    netsisTanimlar(bilinen).then(
+      (veri) => gecerli && setTanim({ sirket: bilinen, veri, hata: '' }),
+      (e) => gecerli && setTanim({ sirket: bilinen, veri: null, hata: hataMetni(e) }),
     )
     return () => {
       gecerli = false
     }
-  }, [sirket])
+  }, [bilinen])
 
-  if (!ayar || !ilk)
-    return (
-      <div className="netsis">
-        <button className="netsis-baglanti" type="button" onClick={props.onKapat}>Aktarım ekranına dön</button>
-        {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : <p className="netsis-bos">Yükleniyor…</p>}
-      </div>
-    )
+  const degisti = !!ilk && !!ayar && ayarDegisti(ilk, ayar)
+  const eksikDepolar = DEPOLAR.filter(([k]) => ayar?.depolar[k] && eksikAlanlar(ayar.depolar[k]).length > 0)
+  const durum = degisti ? (eksikDepolar.length > 0 ? 'eksik' : 'kaydedilmedi') : ''
+  useEffect(() => onDurum(durum), [durum, onDurum])
 
-  const degisti = ayarDegisti(ilk, ayar)
-  const canli = !/^TEST/i.test(ayar.sirket)
-  const canliOnayGerek = canli && ayar.otomatikAktar === true && !(ilk.sirket === ayar.sirket && ilk.otomatikAktar)
-  const eksikDepolar = DEPOLAR.filter(([k]) => ayar.depolar[k] && eksikAlanlar(ayar.depolar[k]).length > 0)
-  const tanimlar = tanim?.sirket === ayar.sirket ? tanim.veri : null
+  if (!ayar || !ilk || !sunucu)
+    return hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : <p className="netsis-bos">Yükleniyor…</p>
+
+  const sonuc = deneme && ayni(deneme.yazilan, ayar.sirket) ? deneme : null
+  const canli = !/^TEST/i.test(ayar.sirket.trim())
+  const yazmaAcik = sonuc?.bilgi ? sonuc.bilgi.yazmaAcik : ayni(ayar.sirket, ilk.sirket) ? sunucu.yazmaAcik : !canli
+  const canliOnayGerek = canli && ayar.otomatikAktar === true && !(ayni(ilk.sirket, ayar.sirket) && ilk.otomatikAktar)
+  const tanimlar = bilinen && tanim?.sirket === bilinen ? tanim.veri : null
+  const tanimHatasi = bilinen && tanim?.sirket === bilinen ? tanim.hata : ''
+  const adHatasi = !VERITABANI_ADI.test(ayar.sirket.trim()) || !!(ayar.cariVeritabani?.trim() && !VERITABANI_ADI.test(ayar.cariVeritabani.trim()))
+  const onayBekliyor = canliOnayGerek && !ayni(onay, ayar.sirket)
   const guncelle = (a: NetsisAyar) => {
     setAyar(a)
     setKaydedildi(false)
     setHata('')
-    setCikis(false)
   }
   const kaydet = async () => {
     setMesgul(true)
@@ -78,8 +81,8 @@ export function NetsisAyarlar(props: { tarih: string; depo: string; onKapat: () 
       const r = await netsisAyarYaz(ayar, onay.trim())
       setIlk(r.ayar)
       setAyar(r.ayar)
+      setSunucu(await netsisAyarOku().catch(() => sunucu))
       setOnay('')
-      setCikis(false)
       setKaydedildi(true)
     } catch (e) {
       setHata(hataMetni(e))
@@ -87,78 +90,72 @@ export function NetsisAyarlar(props: { tarih: string; depo: string; onKapat: () 
       setMesgul(false)
     }
   }
+  const listeUyarisi = (ne: string) =>
+    !sunucu.servis ? (
+      <div className="netsis-bildirim uyari">Netsis servisine ulaşılamadı; {ne} elle yazabilirsiniz.</div>
+    ) : !bilinen ? (
+      <div className="netsis-bildirim uyari">Yazdığınız veritabanı henüz denenmedi. Veritabanı bölümünde bağlantıyı deneyince {ne} listeden seçebilirsiniz.</div>
+    ) : tanimHatasi ? (
+      <div className="netsis-bildirim uyari">Liste alınamadı; {ne} elle yazabilirsiniz. {tanimHatasi}</div>
+    ) : null
 
   return (
-    <div className="netsis">
-      <div className="netsis-ayar-ust">
-        <button className="btn btn-secondary" type="button" onClick={() => (degisti ? setCikis(true) : props.onKapat())}>Aktarım ekranına dön</button>
-        <h2>Netsis ayarları</h2>
-      </div>
-      <div className="netsis-ayar-govde">
-        <nav className="netsis-ayar-menu" aria-label="Ayar bölümleri">
-          {BOLUMLER.map(([k, ad]) => (
-            <button key={k} type="button" aria-current={bolum === k ? 'page' : undefined} onClick={() => setBolum(k)}>
-              {ad}
-              {k === 'depolar' && eksikDepolar.length > 0 ? <em>Eksik</em> : null}
-            </button>
-          ))}
-        </nav>
-        <section className="netsis-panel netsis-ayar-bolum">
-          {bolum === 'sirket' ? (
-            <SirketBolumu ayar={ayar} sirketler={sirketler} yazilabilir={yazilabilir} canli={canli} onayGerek={canliOnayGerek} onay={onay} onOnay={setOnay} onAyar={guncelle} />
-          ) : bolum === 'depolar' ? (
-            <>
-              <h3>Depolar</h3>
-              <p className="netsis-alt">Her deponun faturaları kendi şubesine, nakdi kendi kasasına yazılır.</p>
-              <div className="netsis-secenekler" role="group" aria-label="Depo">
-                {DEPOLAR.map(([k, ad]) => (
-                  <button key={k} type="button" aria-pressed={depo === k} onClick={() => setDepo(k)}>
-                    {ad}{eksikDepolar.some(([x]) => x === k) ? <em>Eksik</em> : null}
-                  </button>
-                ))}
-              </div>
-              {tanim?.hata ? <div className="netsis-bildirim uyari">Kasa listesi alınamadı, kodları elle yazabilirsiniz. {tanim.hata}</div> : null}
-              <DepoAlanlari key={depo} ad={DEPO_ADI[depo]} deger={ayar.depolar[depo]} kasalar={tanimlar?.kasalar ?? null} onDegis={(x) => guncelle({ ...ayar, depolar: { ...ayar.depolar, [depo]: { ...ayar.depolar[depo], ...x } } })} />
-            </>
-          ) : bolum === 'odeme' ? (
-            <>
-              <h3>Ödeme kodları</h3>
-              <p className="netsis-alt">Faturaya, ödeme tipine göre yazılacak Netsis ödeme kodu.</p>
-              {tanim?.hata ? <div className="netsis-bildirim uyari">Ödeme kodları alınamadı, elle yazabilirsiniz. {tanim.hata}</div> : null}
-              <div className="netsis-form">
-                {ODEME.map(([k, ad]) => {
-                  const deger = ayar.odemeKodlari[k] ?? ''
-                  const yaz = (v: string) => guncelle({ ...ayar, odemeKodlari: { ...ayar.odemeKodlari, [k]: v } })
-                  return (
-                    <div key={k} className="netsis-alan">
-                      <label htmlFor={`odeme${k}`}>{ad}</label>
-                      {tanimlar ? (
-                        <select id={`odeme${k}`} value={deger} onChange={(e) => yaz(e.target.value)}>
-                          <option value="">Kod yazma</option>
-                          {deger && !tanimlar.odemeKodlari.some((x) => x.kod === deger) ? <option value={deger}>{deger} (Netsis'te yok)</option> : null}
-                          {tanimlar.odemeKodlari.map((x) => (
-                            <option key={x.kod} value={x.kod}>{x.kod} {x.ad}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input id={`odeme${k}`} value={deger} onChange={(e) => yaz(e.target.value)} />
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          ) : (
-            <Dogrulama tarih={props.tarih} depo={props.depo} sirket={ilk.sirket} degisti={degisti} />
-          )}
+    <div className="yonetim-netsis">
+      {bolum === 'netsis-veritabani' ? (
+        <VeritabaniBolumu ayar={ayar} sunucu={sunucu} deneme={sonuc} onDeneme={setDeneme} canli={canli} yazmaAcik={yazmaAcik} onayGerek={canliOnayGerek} onay={onay} onOnay={setOnay} onAyar={guncelle} />
+      ) : bolum === 'netsis-depolar' ? (
+        <section className="netsis-panel">
+          <h3>Depolar</h3>
+          <p className="netsis-alt">Her deponun faturaları kendi şubesine, nakdi kendi kasasına yazılır.</p>
+          <div className="netsis-secenekler" role="group" aria-label="Depo">
+            {DEPOLAR.map(([k, ad]) => (
+              <button key={k} type="button" aria-pressed={depo === k} onClick={() => setDepo(k)}>
+                {ad}{eksikDepolar.some(([x]) => x === k) ? <em>Eksik</em> : null}
+              </button>
+            ))}
+          </div>
+          {listeUyarisi('kasa kodunu')}
+          <DepoAlanlari key={depo} ad={depotLabel(depo)} deger={ayar.depolar[depo]} kasalar={tanimlar?.kasalar ?? null} onDegis={(x) => guncelle({ ...ayar, depolar: { ...ayar.depolar, [depo]: { ...ayar.depolar[depo], ...x } } })} />
         </section>
-      </div>
+      ) : bolum === 'netsis-odeme' ? (
+        <section className="netsis-panel">
+          <h3>Ödeme kodları</h3>
+          <p className="netsis-alt">Faturaya, ödeme tipine göre yazılacak Netsis ödeme kodu.</p>
+          {listeUyarisi('kodları')}
+          <div className="netsis-form">
+            {ODEME.map(([k, ad]) => {
+              const deger = ayar.odemeKodlari[k] ?? ''
+              const yaz = (v: string) => guncelle({ ...ayar, odemeKodlari: { ...ayar.odemeKodlari, [k]: v } })
+              return (
+                <div key={k} className="netsis-alan">
+                  <label htmlFor={`odeme${k}`}>{ad}</label>
+                  {tanimlar ? (
+                    <select id={`odeme${k}`} value={deger} onChange={(e) => yaz(e.target.value)}>
+                      <option value="">Kod yazma</option>
+                      {deger && !tanimlar.odemeKodlari.some((x) => x.kod === deger) ? <option value={deger}>{deger} (Netsis'te yok)</option> : null}
+                      {tanimlar.odemeKodlari.map((x) => (
+                        <option key={x.kod} value={x.kod}>{x.kod} {x.ad}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id={`odeme${k}`} value={deger} onChange={(e) => yaz(e.target.value)} />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ) : (
+        <section className="netsis-panel">
+          <Dogrulama tarih={props.tarih} depo={props.depo} sirket={ilk.sirket} degisti={degisti} />
+        </section>
+      )}
       {degisti || kaydedildi || hata ? (
-        <div className={`netsis-secim-cubugu ${cikis ? 'uyari' : ''}`} role="status">
+        <div className="netsis-secim-cubugu" role="status">
           <div>
-            <strong>{hata ? 'Sorun var' : degisti ? 'Kaydedilmemiş değişiklik var' : 'Ayarlar kaydedildi'}</strong>
+            <strong>{hata ? 'Kaydedilemedi' : degisti ? 'Netsis ayarlarında kaydedilmemiş değişiklik var' : 'Netsis ayarları kaydedildi'}</strong>
             <span>
-              {hata || (!degisti ? 'Değişen ayarlarla yazmak için aktarım ekranında yeniden kontrol edin.' : eksikDepolar.length > 0 ? `Zorunlu alanı boş depo: ${eksikDepolar.map(([, ad]) => ad).join(', ')}` : cikis ? 'Çıkmadan önce kaydedin ya da vazgeçin.' : canliOnayGerek && onay.trim() !== ayar.sirket ? 'Canlı şirkette otomatik aktarımı onaylamanız gerekiyor.' : '')}
+              {hata || (!degisti ? 'Aktarmadan önce pozisyonları yeniden kontrol edin.' : adHatasi ? 'Veritabanı adında yalnızca harf, rakam ve alt çizgi olabilir.' : eksikDepolar.length > 0 ? `Zorunlu alanı boş depo: ${eksikDepolar.map(([, ad]) => ad).join(', ')}` : onayBekliyor ? 'Canlı şirkette otomatik aktarımı Veritabanı bölümünde onaylayın.' : '')}
             </span>
           </div>
           {degisti ? (
@@ -170,12 +167,11 @@ export function NetsisAyarlar(props: { tarih: string; depo: string; onKapat: () 
                 onClick={() => {
                   guncelle(ilk)
                   setOnay('')
-                  if (cikis) props.onKapat()
                 }}
               >
                 Vazgeç
               </button>
-              <button className="btn btn-primary" type="button" disabled={mesgul || eksikDepolar.length > 0 || (canliOnayGerek && onay.trim() !== ayar.sirket)} onClick={kaydet}>
+              <button className="btn btn-primary" type="button" disabled={mesgul || adHatasi || eksikDepolar.length > 0 || onayBekliyor} onClick={kaydet}>
                 {mesgul ? 'Kaydediliyor…' : 'Kaydet'}
               </button>
             </>
@@ -186,41 +182,103 @@ export function NetsisAyarlar(props: { tarih: string; depo: string; onKapat: () 
   )
 }
 
-function SirketBolumu(props: { ayar: NetsisAyar; sirketler: string[]; yazilabilir: string[]; canli: boolean; onayGerek: boolean; onay: string; onOnay: (x: string) => void; onAyar: (a: NetsisAyar) => void }) {
-  const { ayar } = props
+function VeritabaniBolumu(props: {
+  ayar: NetsisAyar
+  sunucu: Sunucu
+  deneme: Deneme | null
+  onDeneme: (d: Deneme) => void
+  canli: boolean
+  yazmaAcik: boolean
+  onayGerek: boolean
+  onay: string
+  onOnay: (x: string) => void
+  onAyar: (a: NetsisAyar) => void
+}) {
+  const { ayar, sunucu, deneme, canli } = props
+  const [adlar, setAdlar] = useState<string[]>([])
+  const [mesgul, setMesgul] = useState(false)
+  // Öneriler yalnızca kolaylık içindir; alınamazsa ad yine elle yazılır.
+  useEffect(() => {
+    if (sunucu.servis) netsisVeritabanlari().then(setAdlar, () => undefined)
+  }, [sunucu.servis])
+  const dene = async () => {
+    const yazilan = ayar.sirket.trim()
+    setMesgul(true)
+    try {
+      props.onDeneme({ yazilan, bilgi: await netsisVeritabani(yazilan) })
+    } catch (e) {
+      props.onDeneme({ yazilan, hata: hataMetni(e) })
+    } finally {
+      setMesgul(false)
+    }
+  }
+  const b = deneme?.bilgi
   return (
     <>
-      <h3>Netsis şirketi</h3>
-      <p className="netsis-alt">Belgeler seçilen şirkete yazılır. Listede yalnızca sunucuda açılmış şirketler vardır.</p>
-      <div className="netsis-sirketler" role="radiogroup" aria-label="Netsis şirketi">
-        {Array.from(new Set([ayar.sirket, ...props.sirketler])).map((s) => {
-          const test = /^TEST/i.test(s)
-          return (
-            <label key={s} className={ayar.sirket === s ? 'secili' : ''}>
-              <input type="radio" name="netsisSirket" checked={ayar.sirket === s} onChange={() => props.onAyar({ ...ayar, sirket: s, otomatikAktar: false })} />
-              <span>
-                <strong>{s}</strong>
-                <span className="netsis-alt">{test ? 'Test şirketi' : 'Canlı şirket, gerçek muhasebe'}{props.yazilabilir.includes(s) ? '' : ', yalnızca kontrol edilebilir'}</span>
-              </span>
-            </label>
+      <section className="netsis-panel">
+        <h3>Aktarım veritabanı</h3>
+        <p className="netsis-alt">Fatura ve tahsilatlar bu Netsis veritabanına yazılır. Yeni yıla geçince adı buradan değiştirin.</p>
+        <form
+          className="yonetim-satir"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void dene()
+          }}
+        >
+          <div className="netsis-alan">
+            <label htmlFor="netsisVt">Veritabanı adı</label>
+            <input id="netsisVt" list="netsisVtler" value={ayar.sirket} spellCheck={false} autoComplete="off" onChange={(e) => props.onAyar({ ...ayar, sirket: e.target.value, otomatikAktar: false })} />
+          </div>
+          <button className="btn btn-secondary" type="submit" disabled={mesgul || !VERITABANI_ADI.test(ayar.sirket.trim())}>{mesgul ? 'Deneniyor…' : 'Bağlantıyı dene'}</button>
+        </form>
+        <datalist id="netsisVtler">{adlar.map((x) => <option key={x} value={x} />)}</datalist>
+        {!sunucu.servis ? <div className="netsis-bildirim sorun">Netsis servisine ulaşılamadı. Servis açılmadan veritabanı değiştirilemez.</div> : null}
+        {deneme?.hata ? <div className="netsis-bildirim sorun" role="alert">{deneme.hata}</div> : null}
+        {b ? (
+          <div className={`netsis-bildirim ${b.eksikYetki.length > 0 ? 'uyari' : 'tamam'}`} role="status">
+            {b.ad} açıldı: {b.kasaSayisi} kasa, {b.sonFatura ? `son fatura ${formatDateTr(b.sonFatura)}` : 'henüz fatura yok'}.{' '}
+            {b.eksikYetki.length > 0 ? `Netsis kullanıcısının yazma yetkisi eksik, aktarım yapılamaz: ${b.eksikYetki.join(', ')}.` : 'Netsis kullanıcısının yazma yetkisi var.'}
+          </div>
+        ) : null}
+        {canli && VERITABANI_ADI.test(ayar.sirket.trim()) ? (
+          props.yazmaAcik ? (
+            <div className="netsis-canli">Canlı şirket. Aktarılan belgeler gerçek muhasebeye yazılır.</div>
+          ) : (
+            <div className="netsis-bildirim uyari">Adı TEST ile başlamadığı için canlı şirket sayılır. Bu sunucuda canlıya yazma kapalı: belgeler kontrol edilir ama aktarılamaz.</div>
           )
-        })}
-      </div>
-      <h3>Otomatik aktarım</h3>
-      <label className="netsis-onay-kutu">
-        <input type="checkbox" checked={ayar.otomatikAktar === true} disabled={!props.yazilabilir.includes(ayar.sirket)} onChange={(e) => props.onAyar({ ...ayar, otomatikAktar: e.target.checked })} />
-        <span>
-          Hesap kapanınca kendiliğinden aktar
-          <span className="netsis-alt">Yalnızca hatası ve uyarısı olmayan, torbası tutan pozisyon aktarılır. Diğerleri aktarım ekranında bekler. Şirket değişince kapanır.</span>
-        </span>
-      </label>
-      {props.onayGerek ? (
-        <div className="netsis-onay-sirket">
-          <div className="netsis-canli">Hesap kapanınca belgeler sorulmadan gerçek muhasebeye yazılır.</div>
-          <label htmlFor="otomatikOnay">Onaylamak için şirket adını yazın: {ayar.sirket}</label>
-          <input id="otomatikOnay" value={props.onay} onChange={(e) => props.onOnay(e.target.value)} autoComplete="off" />
+        ) : null}
+        <p className="netsis-alt yonetim-not">{sunucu.sunucu ? `SQL sunucusu ${sunucu.sunucu}. ` : ''}Sunucu adresi, kullanıcı ve şifre güvenlik için ekranda değil, kurulumdaki ayar dosyasındadır.</p>
+      </section>
+
+      <section className="netsis-panel">
+        <h3>Bakiye ve cari arama veritabanı</h3>
+        <p className="netsis-alt">Bayi bakiyeleri ve cari arama buradan okunur, hiçbir şey yazılmaz. Aktarım test şirketindeyken bakiyeleri canlıdan okumak için ayrı tutulur.</p>
+        <div className="yonetim-satir">
+          <div className="netsis-alan">
+            <label htmlFor="cariVt">Veritabanı adı</label>
+            <input id="cariVt" list="netsisVtler" value={ayar.cariVeritabani ?? ''} placeholder={sunucu.cariVarsayilan} spellCheck={false} autoComplete="off" onChange={(e) => props.onAyar({ ...ayar, cariVeritabani: e.target.value })} />
+          </div>
         </div>
-      ) : null}
+        <p className="netsis-alt">{ayar.cariVeritabani?.trim() ? 'Kaydederken denenir; açılmazsa kaydedilmez.' : `Boş: kurulumdaki ${sunucu.cariVarsayilan || 'veritabanı'} kullanılıyor.`}</p>
+      </section>
+
+      <section className="netsis-panel">
+        <h3>Otomatik aktarım</h3>
+        <label className="netsis-onay-kutu">
+          <input type="checkbox" checked={ayar.otomatikAktar === true} disabled={!props.yazmaAcik} onChange={(e) => props.onAyar({ ...ayar, otomatikAktar: e.target.checked })} />
+          <span>
+            Hesap kapanınca kendiliğinden aktar
+            <span className="netsis-alt">Yalnızca hatası ve uyarısı olmayan, torbası tutan pozisyon aktarılır. Diğerleri aktarım ekranında bekler. Veritabanı değişince kapanır.</span>
+          </span>
+        </label>
+        {props.onayGerek ? (
+          <div className="netsis-onay-sirket">
+            <div className="netsis-canli">Hesap kapanınca belgeler sorulmadan gerçek muhasebeye yazılır.</div>
+            <label htmlFor="otomatikOnay">Onaylamak için veritabanı adını yazın: {ayar.sirket}</label>
+            <input id="otomatikOnay" value={props.onay} onChange={(e) => props.onOnay(e.target.value)} autoComplete="off" />
+          </div>
+        ) : null}
+      </section>
     </>
   )
 }
@@ -320,7 +378,7 @@ function Dogrulama(props: { tarih: string; depo: string; sirket: string; degisti
           }
         }}
       >
-        {mesgul ? 'Karşılaştırılıyor…' : props.tarih && props.depo ? `${formatDateTr(props.tarih)} ${DEPO_ADI[props.depo] ?? props.depo} ile karşılaştır` : 'Karşılaştır'}
+        {mesgul ? 'Karşılaştırılıyor…' : props.tarih && props.depo ? `${formatDateTr(props.tarih)} ${depotLabel(props.depo)} ile karşılaştır` : 'Karşılaştır'}
       </button>
       {!hazir ? <p className="netsis-alt">{props.degisti ? 'Önce değişiklikleri kaydedin.' : 'Önce aktarım ekranında tarih ve depo seçin.'}</p> : null}
       {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : null}

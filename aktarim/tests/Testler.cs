@@ -280,7 +280,7 @@ public class SqlTestleri : IDisposable
             var f = F(); f.CariKod = "C5"; f.YeniCari = new YeniCari { Kod = "C5", Ad = "X", VergiNo = "1", Sube = 5, HesapOneki = s.CariHesapOneki }; Assert.Null(new Func<string>(() => { o.HedefDenetle(); return null; })()); o.FaturaIsle(f, true); Assert.Equal("391-A ADI", o.HesapAdlari(new[] { "391-A", "YOK" }).Single().Value);
         }
         Assert.Equal(206.92m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-A'")); Assert.Equal(9.75m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-B' AND HESAPISMI='391-B ADI'")); Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLCASABIT WHERE M_KOD='120-05-77-0001'"));
-        using (var o = new SqlOturum(new Ayarlar(), new SubeAyari { Sube = 5, Kasa = "MNS01", KasaSubesi = 3 }, Srv + "Database=" + _db)) Assert.Contains("Ayarlar", Assert.Throws<AktarimHatasi>(() => o.FaturaIsle(F("D24202700000009"), true)).Message);
+        using (var o = new SqlOturum(new Ayarlar(), new SubeAyari { Sube = 5, Kasa = "MNS01", KasaSubesi = 3 }, Srv + "Database=" + _db)) Assert.Contains("Yönetim > Depolar", Assert.Throws<AktarimHatasi>(() => o.FaturaIsle(F("D24202700000009"), true)).Message);
     }
     [Fact]
     public void Yil_uc_tabloya_yazilir_ve_ay_sirasi_yili_bos_fisten_de_devam_eder()

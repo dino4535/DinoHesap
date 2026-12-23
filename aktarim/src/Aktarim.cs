@@ -24,7 +24,7 @@ namespace DinoAktarim
     public static class AktarimIsi
     {
         /// <summary>Adı TEST ile başlamayan şirkete ancak sunucuda ayrıca onaylanmışsa yazılır.</summary>
-        public static bool YazmaAcik(string sirket, string canliOnay) => sirket.StartsWith("TEST", StringComparison.OrdinalIgnoreCase) || (canliOnay ?? "").Split(',').Any(x => x.Trim() == sirket);
+        public static bool YazmaAcik(string sirket, string canliOnay) => sirket.StartsWith("TEST", StringComparison.OrdinalIgnoreCase) || (canliOnay ?? "").Split(',').Any(x => string.Equals(x.Trim(), sirket, StringComparison.OrdinalIgnoreCase));
 
         public static void Calistir(KontrolIstegi i, bool uyarililar, INetsisOturum n, Ayarlar a, Action<AktarimOlayi> bildir, CancellationToken iptal)
         {

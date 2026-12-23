@@ -17,7 +17,7 @@ export type SubeAyari = {
   ozelMatrahHesabi: string
   cariHesapOneki: string
 }
-export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; /** Hesap kapanınca temiz pozisyonu kendiliğinden aktar. */ otomatikAktar?: boolean }
+export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; /** Hesap kapanınca temiz pozisyonu kendiliğinden aktar. */ otomatikAktar?: boolean; /** Bakiye ve cari aramanın baktığı Netsis veritabanı; boşsa kurulumdaki (CARI_SQL_DATABASE). */ cariVeritabani?: string }
 
 const sube = (no: number, kasa: string): SubeAyari => {
   const s = String(no).padStart(2, '0')
@@ -36,11 +36,16 @@ export const VARSAYILAN_AYAR: NetsisAyar = {
 const yazi = (v: unknown, n = 40) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
 const tam = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : null)
 
+/** C# servisindeki kuralla aynı: harf, rakam, alt çizgi. */
+export const VERITABANI_ADI = /^[\p{L}\p{N}_]{1,64}$/u
+export const ADSIZ = 'Veritabanı adını yazın: yalnızca harf, rakam ve alt çizgi, örneğin TEST2026'
+
 /** Ekrandan gelen ayarı denetler; eksik ya da hatalıysa Türkçe hata fırlatır. */
 export function ayarDenetle(x: unknown): NetsisAyar {
   const a = (x && typeof x === 'object' ? x : {}) as Partial<Record<keyof NetsisAyar, unknown>>
   const sirket = yazi(a.sirket)
-  if (!/^\w+$/.test(sirket)) throw new Error('Şirket seçin')
+  const cariVeritabani = yazi(a.cariVeritabani, 64)
+  if (!VERITABANI_ADI.test(sirket) || (cariVeritabani && !VERITABANI_ADI.test(cariVeritabani))) throw new Error(ADSIZ)
   const depolar: Record<string, SubeAyari> = {}
   for (const [kod, v] of Object.entries((a.depolar ?? {}) as Record<string, Partial<Record<keyof SubeAyari, unknown>>>)) {
     const no = tam(v?.sube)
@@ -53,13 +58,20 @@ export function ayarDenetle(x: unknown): NetsisAyar {
     if (!depolar[kod].satisHesabi || !depolar[kod].kdvHesabi || !depolar[kod].ozelMatrahHesabi) throw new Error(`${kod}: satış, KDV ve özel matrah hesapları zorunlu`)
   }
   const kodlar = (a.odemeKodlari ?? {}) as Record<string, unknown>
-  return { sirket, depolar, otomatikAktar: a.otomatikAktar === true, odemeKodlari: Object.fromEntries(ODEME_TIPLERI.map((t) => [t, yazi(kodlar[t], 8)]).filter(([, k]) => k)) }
+  return { sirket, ...(cariVeritabani ? { cariVeritabani } : {}), depolar, otomatikAktar: a.otomatikAktar === true, odemeKodlari: Object.fromEntries(ODEME_TIPLERI.map((t) => [t, yazi(kodlar[t], 8)]).filter(([, k]) => k)) }
 }
 
 export async function ayarOku(db: Db): Promise<NetsisAyar> {
   const r = await db.request().query('SELECT AyarJson FROM dbo.NetsisAyar WHERE Id = 1')
   const j = r.recordset?.[0]?.AyarJson as string | undefined
   return j ? (JSON.parse(j) as NetsisAyar) : VARSAYILAN_AYAR
+}
+
+/** Şema kurulmadan önce de çağrılabilir. */
+export async function cariVeritabaniOku(db: Db): Promise<string> {
+  const r = await db.request().query("IF OBJECT_ID('dbo.NetsisAyar', 'U') IS NOT NULL EXEC('SELECT AyarJson FROM dbo.NetsisAyar WHERE Id = 1')")
+  const j = r.recordset?.[0]?.AyarJson as string | undefined
+  return (j && (JSON.parse(j) as NetsisAyar).cariVeritabani) || ''
 }
 
 export async function ayarYaz(db: Db, a: NetsisAyar, kullanici: string) {

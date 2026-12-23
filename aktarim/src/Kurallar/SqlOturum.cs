@@ -50,7 +50,11 @@ namespace DinoAktarim
         {
             _a = a; _s = sube.Kopya().BosHesaplariDoldur(); _c = new SqlConnection(baglanti);
             try { _c.Open(); }
-            catch (SqlException ex) { _c.Dispose(); throw new AktarimHatasi("SQL Server'a bağlanılamadı: " + ex.Message, ex); }
+            catch (SqlException ex)
+            {
+                var ad = _c.Database; _c.Dispose(); if (ex.Number == 4060) throw new AktarimHatasi($"{ad} veritabanı bu SQL sunucusunda yok ya da kullanıcının erişim yetkisi yok.", ex);
+                throw new AktarimHatasi("SQL Server'a bağlanılamadı: " + ex.Message, ex);
+            }
             // Netsis, Latin1 veritabanında Türkçe harfleri 1254 baytlarıyla saklar (İ → Ý). Okurken ve yazarken çevrilir.
             _latin = Metin("SELECT COLLATIONPROPERTY(CONVERT(sysname, DATABASEPROPERTYEX(DB_NAME(),'Collation')),'CodePage')") == "1252";
         }
@@ -595,7 +599,7 @@ namespace DinoAktarim
         /// <summary>Şubenin üç hesabı tanımlı ve hesap planında var mı?</summary>
         void HesaplariDenetle()
         {
-            if (_s.EksikHesap() is string e) throw new AktarimHatasi($"Şube {_s.Sube} için {e} Ayarlar > Şubeler bölümünde tanımlayın.");
+            if (_s.EksikHesap() is string e) throw new AktarimHatasi($"Şube {_s.Sube} için {e} Yönetim > Depolar bölümünde tanımlayın.");
             HesapAdi(_s.SatisHesabi, "Satış"); HesapAdi(_s.KdvHesabi, "Hesaplanan KDV"); HesapAdi(_s.OzelMatrahHesabi, "Özel matrah");
         }
 
@@ -613,6 +617,18 @@ namespace DinoAktarim
             Satirlar("SELECT ODEKOD, ISNULL(ACIKLAMA,'') FROM TBLCAODEMAS ORDER BY ODEKOD").GroupBy(r => ((string)r[0]).Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => ((string)g.First()[1]).Trim(), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Netsis'teki kasa kartları.</summary>
+        /// <summary>Ekrandan yazılan veritabanı: gerçek adı, Netsis'e ait olup olmadığı, kullanıcının yazma yetkisi. Hiçbir şey yazmaz.</summary>
+        public (string ad, int kasaSayisi, DateTime? sonFatura, List<string> eksikYetki) Tanit()
+        {
+            var ad = Metin("SELECT DB_NAME()"); var yok = new[] { "TBLFATUIRS", "TBLSTHAR", "TBLCAHAR", "TBLKASA", "TBLKASAMAS", "TBLMUHMAS", "TBLCASABIT" }.Where(t => Sayi("SELECT COUNT(*) FROM sys.objects WHERE name=@0 AND type='U'", t) == 0).ToList();
+            if (yok.Count > 0) throw new AktarimHatasi($"{ad} veritabanında Netsis tabloları yok ya da görünmüyor: {string.Join(", ", yok)}");
+            var eksik = YazilanTablolar.Where(t => Sayi("SELECT ISNULL(HAS_PERMS_BY_NAME(@0,'OBJECT','INSERT') & HAS_PERMS_BY_NAME(@0,'OBJECT','DELETE'),0)", "dbo." + t) == 0).ToList();
+            var son = Satirlar("SELECT MAX(TARIH) FROM TBLFATUIRS").First()[0]; return (ad, Sayi("SELECT COUNT(*) FROM TBLKASAMAS"), son as DateTime?, eksik);
+        }
+
+        /// <summary>Kullanıcının açabildiği Netsis veritabanları; yalnızca öneri içindir.</summary>
+        public List<string> Veritabanlari() => Satirlar("SELECT name FROM sys.databases WHERE state=0 AND database_id>4 AND HAS_DBACCESS(name)=1 AND OBJECT_ID(QUOTENAME(name)+'.dbo.TBLFATUIRS') IS NOT NULL ORDER BY name").Select(r => (string)r[0]).ToList();
+
         public List<KasaAyari> Kasalar() => Satirlar("SELECT KSMAS_KOD, ISNULL(KSMAS_NAME,''), SUBE_KODU FROM TBLKASAMAS ORDER BY KSMAS_KOD")
             .Select(r => new KasaAyari { Kod = ((string)r[0]).Trim(), Ad = ((string)r[1]).Trim(), Sube = r[2] is DBNull ? (int?)null : Convert.ToInt32(r[2]) }).ToList();
 
@@ -621,7 +637,7 @@ namespace DinoAktarim
         {
             KasaHesabi(_s.Kasa); HesaplariDenetle();
             var odeme = _a.OdemeKodlari.Values.Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (odeme.Count > 0) { var tanimli = OdemeKodlari(); var yok = odeme.Where(k => !tanimli.ContainsKey(k)).ToList(); if (yok.Count > 0) throw new AktarimHatasi($"Ödeme kodu Netsis'te tanımlı değil: {string.Join(", ", yok)}. Ayarlar > Ödeme tipleri bölümünü düzeltin."); }
+            if (odeme.Count > 0) { var tanimli = OdemeKodlari(); var yok = odeme.Where(k => !tanimli.ContainsKey(k)).ToList(); if (yok.Count > 0) throw new AktarimHatasi($"Ödeme kodu Netsis'te tanımlı değil: {string.Join(", ", yok)}. Yönetim > Ödeme kodları bölümünü düzeltin."); }
             if (Sayi("SELECT COUNT(*) WHERE OBJECT_ID('TBLSUBELER') IS NOT NULL") > 0)
                 foreach (var s in new[] { _s.Sube, KasaSubesi }.Distinct())
                     if (Sayi("SELECT COUNT(*) FROM TBLSUBELER WHERE SUBE_KODU=@0", s) == 0) throw new AktarimHatasi($"Şube {s} Netsis'te tanımlı değil.");

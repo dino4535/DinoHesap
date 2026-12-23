@@ -4,6 +4,21 @@ using System.Linq;
 using DinoAktarim;
 using Xunit;
 
+public class SirketTestleri
+{
+    [Fact]
+    public void Veritabani_adi_elle_yazilabilir_liste_verilirse_daralir()
+    {
+        Assert.True(Program.Izinli("", "DINO2027")); Assert.True(Program.Izinli("TEST2026, DINO2026", "dino2026")); Assert.False(Program.Izinli("TEST2026", "DINO2026"));
+        Assert.All(new[] { "", null, "a;b", "DINO2026;Password=x", "x y" }, ad => Assert.False(Program.Izinli("", ad)));
+    }
+    [Fact]
+    public void Canli_sirkete_yazma_sunucu_onayi_olmadan_kapali()
+    {
+        Assert.False(AktarimIsi.YazmaAcik("DINO2027", "")); Assert.True(AktarimIsi.YazmaAcik("DINO2027", "DINO2026,dino2027")); Assert.True(AktarimIsi.YazmaAcik("test2026", ""));
+    }
+}
+
 public class DuzeltmeTestleri
 {
     static DosyaFatura F(string tur, (string kod, decimal t)[] odeme, params (string tip, decimal t)[] dagilim) => new DosyaFatura

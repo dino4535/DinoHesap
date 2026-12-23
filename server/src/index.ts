@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
 import { ensureSchema } from './schema.js'
+import { cariVeritabaniOku } from './netsis.js'
 import { netsisUclari } from './netsisUclar.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
@@ -761,6 +762,7 @@ async function loadManimReceiptsRemote(args: {
 
 let poolPromise: Promise<mssql.ConnectionPool> | null = null
 let cariPoolPromise: Promise<mssql.ConnectionPool> | null = null
+let cariPoolAdi = ''
 let ismsPoolPromise: Promise<mssql.ConnectionPool> | null = null
 
 function getPool() {
@@ -788,26 +790,56 @@ function getPool() {
   return poolPromise
 }
 
-function getCariPool() {
+const cariAyari = (database: string) => ({
+  server: env.cariSqlServer,
+  port: env.cariSqlPort,
+  user: env.cariSqlUser,
+  password: env.cariSqlPassword,
+  database,
+  options: {
+    encrypt: env.cariSqlEncrypt,
+    trustServerCertificate: env.cariSqlTrustServerCertificate,
+  },
+})
+
+/** Bakiye ve cari sorgularının veritabanı: yönetim ekranında yazılan, boşsa kurulumdaki. */
+async function cariVeritabani() {
+  return (await cariVeritabaniOku(await getPool())) || env.cariSqlDatabase
+}
+
+async function getCariPool() {
+  const ad = await cariVeritabani()
+  if (cariPoolPromise && cariPoolAdi !== ad) {
+    const eski = cariPoolPromise
+    cariPoolPromise = null
+    // Eski veritabanında süren sorgular bitsin diye bağlantı biraz sonra kapatılır.
+    setTimeout(() => void eski.then((p) => p.close()).catch(() => undefined), 60_000).unref()
+  }
   if (!cariPoolPromise) {
-    if (!env.cariSqlServer || !env.cariSqlUser || !env.cariSqlPassword || !env.cariSqlDatabase) {
+    if (!env.cariSqlServer || !env.cariSqlUser || !env.cariSqlPassword || !ad) {
       throw new Error('Netsis bağlantısı tanımlı değil. Ayar dosyasına SQL sunucusu, kullanıcı ve şifreyi yazın (CARI_SQL_…).')
     }
-    cariPoolPromise = new mssql.ConnectionPool({
-      server: env.cariSqlServer,
-      port: env.cariSqlPort,
-      user: env.cariSqlUser,
-      password: env.cariSqlPassword,
-      database: env.cariSqlDatabase,
-      options: {
-        encrypt: env.cariSqlEncrypt,
-        trustServerCertificate: env.cariSqlTrustServerCertificate,
-      },
-    }).connect()
+    const yeni = new mssql.ConnectionPool(cariAyari(ad)).connect()
+    cariPoolPromise = yeni
+    cariPoolAdi = ad
     // Bağlantı kurulamazsa sonraki istek yeniden denesin.
-    cariPoolPromise.catch(() => (cariPoolPromise = null))
+    yeni.catch(() => {
+      if (cariPoolPromise === yeni) cariPoolPromise = null
+    })
   }
   return cariPoolPromise
+}
+
+async function cariDene(ad: string) {
+  let pool: mssql.ConnectionPool | null = null
+  try {
+    pool = await new mssql.ConnectionPool(cariAyari(ad)).connect()
+    await pool.request().query('SELECT TOP 1 1 AS n FROM dbo.TBLCASABIT WITH (NOLOCK); SELECT TOP 1 1 AS n FROM dbo.TBLCAHAR WITH (NOLOCK)')
+  } catch {
+    throw new Error(`${ad} veritabanı açılamadı ya da içinde Netsis cari tabloları yok.`)
+  } finally {
+    await pool?.close().catch(() => undefined)
+  }
 }
 
 function getIsmsPool() {
@@ -5430,7 +5462,7 @@ app.get('/api/baglantilar', async (req, res) => {
       }),
       dene('Netsis', Boolean(env.cariSqlServer && env.cariSqlUser && env.cariSqlPassword && env.cariSqlDatabase), async () => {
         await (await getCariPool()).request().query('SELECT TOP 1 1 AS n FROM dbo.TBLCASABIT WITH (NOLOCK)')
-        return env.cariSqlDatabase
+        return cariVeritabani()
       }),
     ])
     res.json({ ok: true, baglantilar })
@@ -5904,6 +5936,8 @@ ORDER BY Id DESC
 })
 
 const netsis = netsisUclari(app, {
+  cariVarsayilan: env.cariSqlDatabase,
+  cariDene,
   havuz: async () => {
     const pool = await getPool()
     await ensureSchema(pool)

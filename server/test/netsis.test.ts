@@ -1,6 +1,9 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { ayarDenetle, VARSAYILAN_AYAR } from '../src/netsis.js'
 import { dosya, fatura, tahsilat } from './ornek.js'
+import { yerelDb } from './yerelDb.mjs'
 import { sunucuAc } from './yerelSunucu.mjs'
 
 let s: Awaited<ReturnType<typeof sunucuAc>>
@@ -46,11 +49,42 @@ it('yetki: şef göremez, ayarı yalnızca yönetici değiştirir, kapalı şirk
   expect((await iste(`/api/netsis/durum?${Q}`, undefined, 'sef')).durum).toBe(403)
   const ayar = { ...VARSAYILAN_AYAR, sirket: s.netsis.ad }
   expect((await iste('/api/netsis/ayar', { ayar }, 'muhasebe', 'PUT')).durum).toBe(403)
-  expect(await iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: 'DINO2026' } }, 'yonetici', 'PUT')).toMatchObject({ durum: 400 })
-  // Varsayılan TEST2026 bu sunucuda açık değil: servis kendisi reddeder
-  expect(await iste('/api/netsis/kontrol', GUN)).toMatchObject({ durum: 502, metin: expect.stringContaining('açık değil') })
+  expect((await iste('/api/netsis/veritabani?ad=x')).durum).toBe(403)
+  expect(await iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: 'YOK_BOYLE' } }, 'yonetici', 'PUT')).toMatchObject({ durum: 400, metin: expect.stringContaining('YOK_BOYLE veritabanı') })
+  // Var olan ama Netsis'e ait olmayan veritabanı
+  expect(await iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: s.db.ad } }, 'yonetici', 'PUT')).toMatchObject({ durum: 400, metin: expect.stringContaining('Netsis tabloları yok') })
+  // Varsayılan TEST2026 bu sunucuda yok
+  expect(await iste('/api/netsis/kontrol', GUN)).toMatchObject({ durum: 502, metin: expect.stringContaining('TEST2026 veritabanı') })
   expect((await iste('/api/netsis/ayar', { ayar }, 'yonetici', 'PUT')).durum).toBe(200)
   expect((await iste(`/api/netsis/tanimlar?sirket=${s.netsis.ad}`, undefined, 'yonetici')).veri.kasalar[0]).toMatchObject({ kod: 'GAZ01', ad: 'GAZİEMİR KASA' })
+})
+
+it('elle yazılan veritabanı denenir; gerçek adıyla kaydedilir', async () => {
+  const v = (await iste(`/api/netsis/veritabani?ad=${s.netsis.ad.toLowerCase()}`, undefined, 'yonetici')).veri
+  expect(v).toMatchObject({ ad: s.netsis.ad, kasaSayisi: 1, yazmaAcik: true, eksikYetki: [] })
+  expect((await iste('/api/netsis/veritabanlari', undefined, 'yonetici')).veri.adlar).toContain(s.netsis.ad)
+  expect(await iste('/api/netsis/veritabani?ad=a%3Bb', undefined, 'yonetici')).toMatchObject({ durum: 400 })
+  const ayar = { ...VARSAYILAN_AYAR, sirket: s.netsis.ad.toLowerCase() }
+  expect((await iste('/api/netsis/ayar', { ayar }, 'yonetici', 'PUT')).veri.ayar.sirket).toBe(s.netsis.ad)
+})
+
+it('cari ve bakiye veritabanı ayrı seçilir, boşsa kurulumdaki kullanılır', async () => {
+  const kaydet = (cariVeritabani: string) => iste('/api/netsis/ayar', { ayar: { ...VARSAYILAN_AYAR, sirket: s.netsis.ad, cariVeritabani } }, 'yonetici', 'PUT')
+  const ara = async () => (await iste('/api/cari-ara?q=AHMET', undefined, 'yonetici')).veri?.cariler?.length
+  expect(await ara()).toBe(1)
+  expect(await kaydet(s.db.ad)).toMatchObject({ durum: 400, metin: expect.stringContaining(s.db.ad) })
+  // Aynı sunucuda, içinde bu cari olmayan ikinci bir Netsis veritabanı
+  const ikinci = await yerelDb('TEST_HesapNetsis')
+  try {
+    await ikinci.pool.request().batch(fs.readFileSync(path.resolve('../aktarim/tests/netsis-sema.sql'), 'utf8'))
+    expect((await kaydet(ikinci.ad)).durum).toBe(200)
+    expect(await ara()).toBe(0)
+    expect((await iste('/api/netsis/ayar', undefined, 'yonetici')).veri).toMatchObject({ ayar: { cariVeritabani: ikinci.ad }, cariVarsayilan: s.netsis.ad })
+    expect((await kaydet('')).durum).toBe(200)
+    expect(await ara()).toBe(1)
+  } finally {
+    await ikinci.kapat()
+  }
 })
 
 it('pozisyonları Netsis kartlarına göre kontrol eder, Netsis’e bir şey yazmaz', async () => {

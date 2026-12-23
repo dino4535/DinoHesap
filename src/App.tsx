@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   completeMutabakat,
-  createUserAsAdmin,
-  deleteUserAsAdmin,
-  updateUserAsAdmin,
-  deleteDataByDateDepot,
-  deleteDataByImportFile,
   findManimDekont,
   fetchManimReceipts,
   fetchImportJobStatus,
@@ -18,7 +13,6 @@ import {
   fetchPositionData,
   fetchPositions,
   fetchPositionRepresentatives,
-  fetchUsers,
   fetchBayiLiveBalances,
   type BayiLiveBalancesResponse,
   fetchIsmsBalances,
@@ -27,11 +21,9 @@ import {
   importSalesFiles,
   deletePositionRepresentative,
   saveMutabakat,
-  saveCashDeviceSetting,
   savePositionRepresentative,
   saveInvoiceAllocationsSql,
   savePaymentAllocationsSql,
-  updateMutabakatSettings,
   type ManimDekontCandidate,
   type ManimReceiptRow,
   type MutabakatAdjustment,
@@ -40,7 +32,6 @@ import {
   type MutabakatRecord,
   type ImportFileRow,
   type ImportResultFile,
-  testCashDeviceConnection,
   type CashCountReceipt,
   type DepotCashDeviceSetting,
   type EndOfDayReport,
@@ -48,13 +39,15 @@ import {
   type PositionRepresentativeRow,
   type RoleCode,
   type ScreenPermissions,
-  type UserRow,
   logUiEvent,
   reopenMutabakat,
   type Cari,
 } from './data/api'
 import { CariSecici } from './components/CariSecici'
 import { NetsisPage } from './components/NetsisPage'
+import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
+import { depotLabel } from './domain/depo'
+import { defaultPermissionsForRole, roleLabel } from './domain/roller'
 import { faturaDosyaNakdi, faturaNakdi, tahsilatNakdi, torbaHesapla } from './domain/torba'
 import { clearSessionUser, loadSessionUser, saveSessionUser, type SessionUser } from './data/local'
 import { allocateGroupFifoByDue, cappedLateTransfer, computeBayiLiveBalance, type GroupMember } from './domain/bayiBalance'
@@ -113,14 +106,6 @@ const duzeltmeImzasi = (l: MutabakatAdjustment[] | undefined) =>
   JSON.stringify((l ?? []).map((a) => [a.type, (a.description ?? '').trim(), Number(a.amount) || 0, a.cariKod ?? '']))
 
 type SqlCollectionRow = Collection & { paymentKey?: string }
-
-function depotLabel(depotCode?: string) {
-  if (!depotCode) return ''
-  if (depotCode === 'DIST2K') return 'İzmir'
-  if (depotCode === 'DIST28') return 'Salihli'
-  if (depotCode === 'DIST2F') return 'Manisa'
-  return depotCode
-}
 
 const BANKNOTES = [200, 100, 50, 20, 10, 5, 1] as const
 type Banknote = (typeof BANKNOTES)[number]
@@ -208,19 +193,6 @@ function isIncomingDirection(value?: string) {
 }
 
 const BANKS = ['Ziraat', 'İş Bankası', 'Garanti', 'Yapı Kredi', 'Akbank', 'VakıfBank', 'Halkbank', 'QNB', 'DenizBank'] as const
-
-function roleLabel(roleCode: RoleCode) {
-  if (roleCode === 'ADMIN') return 'Admin'
-  if (roleCode === 'PLAN_MUHASEBE') return 'Planlama/Muhasebe'
-  return 'Şef'
-}
-
-function defaultPermissionsForRole(roleCode: RoleCode): ScreenPermissions {
-  if (roleCode === 'ADMIN') {
-    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: true, canUserAdmin: true }
-  }
-  return { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: roleCode === 'PLAN_MUHASEBE', canUserAdmin: false }
-}
 
 function parseTrDecimalInput(value: string) {
   const normalized = String(value ?? '').trim().replace(',', '.')
@@ -619,27 +591,9 @@ export default function App() {
   const [mutabakatCorrectionsTab, setMutabakatCorrectionsTab] = useState<'faturalar' | 'tahsilatlar'>('faturalar')
   const [mutabakatCorrectionsSearch, setMutabakatCorrectionsSearch] = useState('')
 
-  const [adminUsers, setAdminUsers] = useState<UserRow[]>([])
-  const [adminUsersLoading, setAdminUsersLoading] = useState(false)
-  const [newUserName, setNewUserName] = useState('')
-  const [newUserPassword, setNewUserPassword] = useState('')
-  const [newUserRoleCode, setNewUserRoleCode] = useState<RoleCode>('SHEF')
-  const [newUserPermissions, setNewUserPermissions] = useState<ScreenPermissions>(() => defaultPermissionsForRole('SHEF'))
-  const [editingUser, setEditingUser] = useState<UserRow | null>(null)
-  const [editRoleCode, setEditRoleCode] = useState<RoleCode>('SHEF')
-  const [editIsActive, setEditIsActive] = useState(true)
-  const [editPermissions, setEditPermissions] = useState<ScreenPermissions>(() => defaultPermissionsForRole('SHEF'))
-  const [adminStatus, setAdminStatus] = useState<{ type: StatusType; message: string } | null>(null)
-  const [adminUserSearch, setAdminUserSearch] = useState('')
-  const [adminDeleteDate, setAdminDeleteDate] = useState('')
-  const [adminDeleteDepot, setAdminDeleteDepot] = useState('')
-  const [adminDeleteFileName, setAdminDeleteFileName] = useState('')
+  const [yonetimBolumu, setYonetimBolumu] = useState<YonetimBolumu>('kullanicilar')
   const [cashDeviceSettings, setCashDeviceSettings] = useState<DepotCashDeviceSetting[]>([])
   const saveMutabakatDataRef = useRef<null | (() => Promise<void>)>(null)
-  const [cashDeviceDepot, setCashDeviceDepot] = useState('')
-  const [cashDeviceIp, setCashDeviceIp] = useState('')
-  const [cashDeviceUser, setCashDeviceUser] = useState('')
-  const [cashDevicePassword, setCashDevicePassword] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpTab, setHelpTab] = useState<'genel' | 'mutabakat' | 'nakit' | 'rapor' | 'yonetim' | 'kisayollar'>('genel')
   const [cariTotalBalancesByMatchCode, setCariTotalBalancesByMatchCode] = useState<Record<string, number>>({})
@@ -657,8 +611,6 @@ export default function App() {
   const [bayiLiveAsOfDate, setBayiLiveAsOfDate] = useState('')
   const [bayiGroups, setBayiGroups] = useState<NonNullable<BayiLiveBalancesResponse['groups']>>([])
   const [manimPendingError, setManimPendingError] = useState('')
-  const [cashDeviceTesting, setCashDeviceTesting] = useState(false)
-  const [cashDeviceSaving, setCashDeviceSaving] = useState(false)
   const [mutabakatDiffLimitTl, setMutabakatDiffLimitTl] = useState(0.01)
   const queueSummary = useMemo(() => summarizeQueue(positions, mutabakatDiffLimitTl), [positions, mutabakatDiffLimitTl])
   const visiblePositions = useMemo(
@@ -667,7 +619,6 @@ export default function App() {
   )
   const totalTorba = useMemo(() => positions.reduce((sum, p) => sum + (Number(p.torbaTutari) || 0), 0), [positions])
   const nextPositionCode = useMemo(() => nextOpenPosition(positions, selectedPosition), [positions, selectedPosition])
-  const [adminMutabakatDiffLimitInput, setAdminMutabakatDiffLimitInput] = useState('0.01')
   const [endOfDayReport, setEndOfDayReport] = useState<EndOfDayReport | null>(null)
   const [endOfDayLoading, setEndOfDayLoading] = useState(false)
   const [endOfDayDate, setEndOfDayDate] = useState('')
@@ -701,40 +652,8 @@ export default function App() {
   }, [currentUser, selectedDate, selectedDepot])
 
   useEffect(() => {
-    if (!currentUser?.isAdmin) return
-    if (page !== 'user-admin') return
-    if (importFiles.length === 0) return
-    if (!adminDeleteDate) {
-      const first = importFiles.find((f) => (f.fileDate ?? '').trim()) ?? importFiles[0]
-      setAdminDeleteDate((first.fileDate ?? '').trim())
-    }
-    if (!adminDeleteFileName) {
-      const firstName = (importFiles[0]?.fileName ?? '').trim()
-      if (firstName) setAdminDeleteFileName(firstName)
-    }
-  }, [currentUser?.isAdmin, page, importFiles, adminDeleteDate, adminDeleteFileName])
-
-  useEffect(() => {
-    if (!currentUser || !currentUser.isAdmin) return
-    if (page !== 'user-admin') return
-    setAdminUsersLoading(true)
-    setAdminStatus(null)
-    fetchUsers({ userName: currentUser.userName })
-      .then((r) => {
-        if (!r.ok) throw new Error(r.message || 'Kullanıcı listesi alınamadı')
-        setAdminUsers(r.users)
-      })
-      .catch((e) => {
-        setAdminStatus({ type: 'error', message: e instanceof Error ? e.message : 'Kullanıcı listesi alınamadı' })
-        setAdminUsers([])
-      })
-      .finally(() => setAdminUsersLoading(false))
-  }, [currentUser, page])
-
-  useEffect(() => {
     if (!currentUser) {
       setMutabakatDiffLimitTl(0.01)
-      setAdminMutabakatDiffLimitInput('0.01')
       return
     }
     fetchMutabakatSettings({ userName: currentUser.userName })
@@ -743,7 +662,6 @@ export default function App() {
         const next = Number(r.settings.diffLimitTl)
         if (!Number.isFinite(next) || next < 0) return
         setMutabakatDiffLimitTl(next)
-        setAdminMutabakatDiffLimitInput(String(next))
       })
       .catch(() => {})
   }, [currentUser])
@@ -783,16 +701,6 @@ export default function App() {
       },
     }).catch(() => {})
   }, [status, currentUser?.userName, page, selectedDataset.date, selectedDataset.depot, selectedPosition, mutabakatStep, mutabakatMode])
-
-  useEffect(() => {
-    if (!adminStatus) return
-    logUiEvent({
-      userName: currentUser?.userName,
-      type: adminStatus.type,
-      message: adminStatus.message,
-      context: { page: 'admin' },
-    }).catch(() => {})
-  }, [adminStatus, currentUser?.userName])
 
   const dateOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -860,22 +768,6 @@ export default function App() {
     return totals
   }
 
-  const adminDeleteDepotOptions = useMemo(() => {
-    const d = adminDeleteDate.trim()
-    if (!d) return []
-    const seen = new Set<string>()
-    const depots: string[] = []
-    for (const f of importFiles) {
-      if ((f.fileDate ?? '').trim() !== d) continue
-      const depot = (f.depotCode ?? '').trim()
-      if (!depot || seen.has(depot)) continue
-      seen.add(depot)
-      depots.push(depot)
-    }
-    depots.sort((a, b) => depotLabel(a).localeCompare(depotLabel(b)))
-    return depots
-  }, [importFiles, adminDeleteDate])
-
   const endOfDayDepotOptions = useMemo(() => {
     const d = endOfDayDate.trim()
     if (!d) return []
@@ -891,46 +783,6 @@ export default function App() {
     depots.sort((a, b) => depotLabel(a).localeCompare(depotLabel(b)))
     return depots
   }, [importFiles, endOfDayDate])
-
-  const adminImportFileOptions = useMemo(() => {
-    const list = [...importFiles].filter((f) => (f.fileName ?? '').trim())
-    list.sort((a, b) => String(b.importedAt ?? '').localeCompare(String(a.importedAt ?? '')))
-    return list
-  }, [importFiles])
-
-  const filteredAdminUsers = useMemo(() => {
-    const q = adminUserSearch.trim().toLocaleLowerCase('tr-TR')
-    if (!q) return adminUsers
-    return adminUsers.filter((u) => {
-      const perms = [
-        u.permissions.canMain ? 'Pozisyon' : null,
-        u.permissions.canMutabakat ? 'Mutabakat' : null,
-        u.permissions.canBayiHavaleMatch ? 'Bayi Havale' : null,
-        u.permissions.canPositionRepresentative ? 'Pozisyon-Temsilci' : null,
-        u.permissions.canNetsisAktarim ? 'Netsis Aktarımı' : null,
-        u.permissions.canUserAdmin ? 'Kullanıcı Yönetimi' : null,
-      ]
-        .filter(Boolean)
-        .join(', ')
-      const hay = `${u.userName} ${roleLabel(u.roleCode)} ${u.isActive ? 'evet' : 'hayır'} ${perms}`.toLocaleLowerCase('tr-TR')
-      return hay.includes(q)
-    })
-  }, [adminUsers, adminUserSearch])
-
-  useEffect(() => {
-    const d = adminDeleteDate.trim()
-    if (!d) {
-      if (adminDeleteDepot) setAdminDeleteDepot('')
-      return
-    }
-    if (adminDeleteDepotOptions.length === 0) {
-      if (adminDeleteDepot) setAdminDeleteDepot('')
-      return
-    }
-    if (!adminDeleteDepot || !adminDeleteDepotOptions.includes(adminDeleteDepot)) {
-      setAdminDeleteDepot(adminDeleteDepotOptions[0])
-    }
-  }, [adminDeleteDate, adminDeleteDepotOptions, adminDeleteDepot])
 
   useEffect(() => {
     if (!importFilesLoaded) return
@@ -1035,18 +887,6 @@ export default function App() {
         setCashDeviceSettings([])
       })
   }, [currentUser, setCashDeviceSettings])
-
-  useEffect(() => {
-    if (!cashDeviceDepot && allDepotOptions.length > 0) setCashDeviceDepot(allDepotOptions[0])
-  }, [cashDeviceDepot, allDepotOptions])
-
-  useEffect(() => {
-    if (!cashDeviceDepot) return
-    const found = cashDeviceSettings.find((x) => x.depotCode === cashDeviceDepot) ?? null
-    setCashDeviceIp(found?.deviceIp ?? '')
-    setCashDeviceUser(found?.deviceUser ?? '')
-    setCashDevicePassword('')
-  }, [cashDeviceDepot, cashDeviceSettings])
 
   useEffect(() => {
     const isCashEnabled = mutabakatMode === 'NAKIT' || mutabakatMode === 'KARMA'
@@ -1320,21 +1160,6 @@ export default function App() {
     setSelectedPosition(null)
     setPage('main')
     setStatus(null)
-  }
-
-  const updateCreatePermission = (key: keyof ScreenPermissions, value: boolean) => {
-    setNewUserPermissions((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const updateEditPermission = (key: keyof ScreenPermissions, value: boolean) => {
-    setEditPermissions((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const openEditUserModal = (user: UserRow) => {
-    setEditingUser(user)
-    setEditRoleCode(user.roleCode)
-    setEditIsActive(user.isActive)
-    setEditPermissions({ ...user.permissions })
   }
 
   useEffect(() => {
@@ -3402,7 +3227,7 @@ export default function App() {
       : page === 'position-representative'
         ? 'Pozisyon - Temsilci'
         : page === 'user-admin'
-          ? 'Kullanıcı Yönetimi'
+          ? 'Yönetim'
         : selectedPosition
           ? `Pozisyon: ${selectedPosition}`
           : 'Pozisyon Hesabı'
@@ -3515,7 +3340,7 @@ export default function App() {
                 }}
               >
                 <span className="nav-icon"><IconUsers /></span>
-                <span>Kullanıcılar</span>
+                <span>Yönetim</span>
               </button>
             ) : null}
           </nav>
@@ -3554,7 +3379,7 @@ export default function App() {
                   : page === 'mutabakat'
                     ? 'Mutabakat akışı'
                     : page === 'user-admin'
-                      ? 'Kullanıcı ekleme ve listeleme'
+                      ? 'Kullanıcılar, ayarlar ve veri silme'
                       : pageMeta || 'Tarih ve depo seçin'}
               </div>
             </div>
@@ -3942,6 +3767,10 @@ export default function App() {
             setMutabakatStep(0)
             setPage('mutabakat')
           }}
+          onAyarlar={() => {
+            setYonetimBolumu('netsis-veritabani')
+            setPage('user-admin')
+          }}
         />
       ) : page === 'position-representative' ? (
         <>
@@ -4115,646 +3944,22 @@ export default function App() {
           </div>
         </>
       ) : page === 'user-admin' ? (
-        <>
-
-          {!canUserAdminPage ? (
-            <div className="upload-section">
-              <div className="upload-box" style={{ justifyContent: 'space-between' }}>
-                <div style={{ color: 'var(--text-2)' }}>Bu sayfa sadece admin kullanıcılar içindir.</div>
-                <button className="btn btn-secondary" type="button" onClick={() => setPage('main')}>
-                  Geri
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="admin-layout">
-                <div className="admin-grid">
-                  <div className="admin-card">
-                    <div className="admin-card-header">
-                      <div>
-                        <div className="admin-card-title">Ayarlar</div>
-                        <div className="admin-card-subtitle">Mutabakat fark limiti ve kasa sayım cihazı ayarları.</div>
-                      </div>
-                    </div>
-
-                    <div className="admin-form-grid">
-                      <div className="admin-field">
-                        <label>Mutabakat Fark Limiti (TL)</label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={adminMutabakatDiffLimitInput}
-                          onChange={(e) => setAdminMutabakatDiffLimitInput(e.target.value)}
-                        />
-                      </div>
-                      <div className="admin-field admin-field-actions">
-                        <button
-                          className="btn btn-secondary"
-                          type="button"
-                          onClick={async () => {
-                            const value = parseTrDecimalInput(adminMutabakatDiffLimitInput)
-                            if (!Number.isFinite(value) || value < 0) {
-                              setAdminStatus({ type: 'error', message: 'Limit 0 veya daha büyük olmalı' })
-                              return
-                            }
-                            setAdminStatus({ type: 'info', message: 'Ayar kaydediliyor...' })
-                            const r = await updateMutabakatSettings({ userName: currentUser.userName, diffLimitTl: value })
-                            if (!r.ok || !r.settings) {
-                              setAdminStatus({ type: 'error', message: r.message || 'Ayar kaydedilemedi' })
-                              return
-                            }
-                            setMutabakatDiffLimitTl(r.settings.diffLimitTl)
-                            setAdminMutabakatDiffLimitInput(String(r.settings.diffLimitTl))
-                            setAdminStatus({ type: 'success', message: 'Mutabakat fark limiti güncellendi' })
-                          }}
-                        >
-                          Ayarı Kaydet
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="admin-divider" />
-
-                    <div className="admin-card-title small">Kasa Sayım Cihazı</div>
-                    <div className="admin-form-grid">
-                      <div className="admin-field">
-                        <label>Depo</label>
-                        <select value={cashDeviceDepot} onChange={(e) => setCashDeviceDepot(e.target.value)}>
-                          <option value="">Seçiniz</option>
-                          {allDepotOptions.map((d) => (
-                            <option key={d} value={d}>
-                              {depotLabel(d)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="admin-field">
-                        <label>Cihaz IP</label>
-                        <input value={cashDeviceIp} onChange={(e) => setCashDeviceIp(e.target.value)} placeholder="192.168.1.10" />
-                      </div>
-                      <div className="admin-field">
-                        <label>Cihaz Kullanıcı</label>
-                        <input value={cashDeviceUser} onChange={(e) => setCashDeviceUser(e.target.value)} placeholder="admin" />
-                      </div>
-                      <div className="admin-field">
-                        <label>Cihaz Şifre</label>
-                        <input type="password" value={cashDevicePassword} onChange={(e) => setCashDevicePassword(e.target.value)} placeholder="şifre" />
-                      </div>
-                      <div className="admin-field admin-field-actions">
-                        <div className="admin-actions-row">
-                          <button
-                            className="btn btn-secondary"
-                            type="button"
-                            disabled={cashDeviceTesting || cashDeviceSaving}
-                            onClick={async () => {
-                              const ip = cashDeviceIp.trim()
-                              const user = cashDeviceUser.trim()
-                              const pass = cashDevicePassword
-                              if (!ip || !user || !pass) {
-                                setAdminStatus({ type: 'error', message: 'Test için IP, kullanıcı ve şifre zorunlu' })
-                                return
-                              }
-                              setCashDeviceTesting(true)
-                              setAdminStatus({ type: 'info', message: 'Cihaz bağlantısı test ediliyor...' })
-                              const r = await testCashDeviceConnection({
-                                userName: currentUser.userName,
-                                deviceIp: ip,
-                                deviceUser: user,
-                                devicePassword: pass,
-                              })
-                              if (!r.ok) {
-                                setAdminStatus({ type: 'error', message: r.message || 'Cihaz bağlantı testi başarısız' })
-                                setCashDeviceTesting(false)
-                                return
-                              }
-                              setAdminStatus({ type: 'success', message: `Bağlantı başarılı (${Number(r.count ?? 0)} sayım bulundu)` })
-                              setCashDeviceTesting(false)
-                            }}
-                          >
-                            {cashDeviceTesting ? 'Test Ediliyor...' : 'Bağlantı Test Et'}
-                          </button>
-                          <button
-                            className="btn btn-primary"
-                            type="button"
-                            disabled={cashDeviceTesting || cashDeviceSaving}
-                            onClick={async () => {
-                              const depot = cashDeviceDepot.trim()
-                              const ip = cashDeviceIp.trim()
-                              const user = cashDeviceUser.trim()
-                              const pass = cashDevicePassword
-                              if (!depot || !ip || !user || !pass) {
-                                setAdminStatus({ type: 'error', message: 'Depo, IP, kullanıcı ve şifre zorunlu' })
-                                return
-                              }
-                              setCashDeviceSaving(true)
-                              setAdminStatus({ type: 'info', message: 'Depo cihaz ayarı kaydediliyor...' })
-                              const r = await saveCashDeviceSetting({
-                                userName: currentUser.userName,
-                                depotCode: depot,
-                                deviceIp: ip,
-                                deviceUser: user,
-                                devicePassword: pass,
-                              })
-                              if (!r.ok) {
-                                setAdminStatus({ type: 'error', message: r.message || 'Cihaz ayarı kaydedilemedi' })
-                                setCashDeviceSaving(false)
-                                return
-                              }
-                              const list = await fetchCashDeviceSettings({ userName: currentUser.userName })
-                              if (list.ok) setCashDeviceSettings(list.settings)
-                              setCashDevicePassword('')
-                              setAdminStatus({ type: 'success', message: 'Depo cihaz ayarı kaydedildi' })
-                              setCashDeviceSaving(false)
-                            }}
-                          >
-                            {cashDeviceSaving ? 'Kaydediliyor...' : 'Cihaz Ayarını Kaydet'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="admin-card">
-                    <div className="admin-card-header">
-                      <div>
-                        <div className="admin-card-title">Kullanıcı Ekle</div>
-                        <div className="admin-card-subtitle">Rol ve ekran izinleriyle yeni kullanıcı oluşturun.</div>
-                      </div>
-                    </div>
-                    <div className="admin-form-grid">
-                      <div className="admin-field">
-                        <label>Kullanıcı Adı</label>
-                        <input value={newUserName} onChange={(e) => setNewUserName(e.target.value)} placeholder="kullanıcı adı" />
-                      </div>
-                      <div className="admin-field">
-                        <label>Şifre</label>
-                        <input value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} placeholder="şifre" type="password" />
-                      </div>
-                      <div className="admin-field">
-                        <label>Yetki</label>
-                        <select
-                          value={newUserRoleCode}
-                          onChange={(e) => {
-                            const value = (e.target.value as RoleCode) || 'SHEF'
-                            setNewUserRoleCode(value)
-                            setNewUserPermissions(defaultPermissionsForRole(value))
-                          }}
-                        >
-                          <option value="ADMIN">Admin</option>
-                          <option value="PLAN_MUHASEBE">Planlama/Muhasebe</option>
-                          <option value="SHEF">Şef</option>
-                        </select>
-                      </div>
-                      <div className="admin-field admin-field-wide">
-                        <label>Ekran İzinleri</label>
-                        <div className="admin-check-grid">
-                          <label>
-                            <input type="checkbox" checked={newUserPermissions.canMain} onChange={(e) => updateCreatePermission('canMain', e.target.checked)} />
-                            Pozisyon
-                          </label>
-                          <label>
-                            <input type="checkbox" checked={newUserPermissions.canMutabakat} onChange={(e) => updateCreatePermission('canMutabakat', e.target.checked)} />
-                            Mutabakat
-                          </label>
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={newUserPermissions.canBayiHavaleMatch}
-                              onChange={(e) => updateCreatePermission('canBayiHavaleMatch', e.target.checked)}
-                            />
-                            Bayi Havale
-                          </label>
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={newUserPermissions.canPositionRepresentative}
-                              onChange={(e) => updateCreatePermission('canPositionRepresentative', e.target.checked)}
-                            />
-                            Pozisyon-Temsilci
-                          </label>
-                          <label>
-                            <input type="checkbox" checked={newUserPermissions.canNetsisAktarim} onChange={(e) => updateCreatePermission('canNetsisAktarim', e.target.checked)} />
-                            Netsis Aktarımı
-                          </label>
-                          <label className="admin-check-disabled">
-                            <input type="checkbox" checked={newUserRoleCode === 'ADMIN'} disabled />
-                            Kullanıcı Yönetimi
-                          </label>
-                        </div>
-                      </div>
-                      <div className="admin-field admin-field-actions">
-                        <button
-                          className="btn btn-primary"
-                          type="button"
-                          onClick={async () => {
-                            const u = newUserName.trim()
-                            const p = newUserPassword
-                            if (!u || !p) {
-                              setAdminStatus({ type: 'error', message: 'Kullanıcı adı ve şifre zorunlu' })
-                              return
-                            }
-                            setAdminStatus({ type: 'info', message: 'Kullanıcı oluşturuluyor...' })
-                            const r = await createUserAsAdmin({
-                              userName: currentUser.userName,
-                              newUserName: u,
-                              password: p,
-                              roleCode: newUserRoleCode,
-                              permissions: { ...newUserPermissions, canUserAdmin: newUserRoleCode === 'ADMIN' },
-                            })
-                            if (!r.ok) {
-                              setAdminStatus({ type: 'error', message: r.message || 'Kullanıcı oluşturulamadı' })
-                              return
-                            }
-                            setNewUserName('')
-                            setNewUserPassword('')
-                            setNewUserRoleCode('SHEF')
-                            setNewUserPermissions(defaultPermissionsForRole('SHEF'))
-                            const list = await fetchUsers({ userName: currentUser.userName })
-                            if (list.ok) setAdminUsers(list.users)
-                            setAdminStatus({ type: 'success', message: 'Kullanıcı oluşturuldu' })
-                          }}
-                        >
-                          Ekle
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {adminStatus ? <div className={`admin-status upload-status ${adminStatus.type}`}>{adminStatus.message}</div> : null}
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Kullanıcılar</span>
-                  <div className="actions">
-                    <span className="table-meta">
-                      {filteredAdminUsers.length}/{adminUsers.length}
-                    </span>
-                    <input
-                      type="search"
-                      className="table-search-input"
-                      value={adminUserSearch}
-                      onChange={(e) => setAdminUserSearch(e.target.value)}
-                      placeholder="Ara (kullanıcı/rol/izin)..."
-                    />
-                    {adminUserSearch.trim() ? (
-                      <button className="btn btn-secondary btn-icon" type="button" onClick={() => setAdminUserSearch('')} aria-label="Aramayı temizle">
-                        ×
-                      </button>
-                    ) : null}
-                    <button
-                      className="btn btn-secondary"
-                      type="button"
-                      onClick={async () => {
-                        if (!currentUser || !currentUser.isAdmin) return
-                        setAdminUsersLoading(true)
-                        setAdminStatus(null)
-                        const r = await fetchUsers({ userName: currentUser.userName })
-                        if (!r.ok) {
-                          setAdminStatus({ type: 'error', message: r.message || 'Kullanıcı listesi alınamadı' })
-                          setAdminUsers([])
-                          setAdminUsersLoading(false)
-                          return
-                        }
-                        setAdminUsers(r.users)
-                        setAdminUsersLoading(false)
-                      }}
-                    >
-                      Yenile
-                    </button>
-                  </div>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Kullanıcı</th>
-                        <th>Rol</th>
-                        <th>Aktif</th>
-                        <th>İzinler</th>
-                        <th>Oluşturma</th>
-                        <th>İşlem</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {adminUsersLoading ? (
-                        <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Yükleniyor...
-                          </td>
-                        </tr>
-                      ) : filteredAdminUsers.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredAdminUsers.map((u) => (
-                          <tr key={u.userName}>
-                            <td>{u.userName}</td>
-                            <td>
-                              <span
-                                className={`pill ${
-                                  u.roleCode === 'ADMIN' ? 'role-admin' : u.roleCode === 'PLAN_MUHASEBE' ? 'role-finance' : 'role-shef'
-                                }`}
-                              >
-                                {roleLabel(u.roleCode)}
-                              </span>
-                            </td>
-                            <td>
-                              <span className={`pill ${u.isActive ? 'pill-success' : 'pill-muted'}`}>{u.isActive ? 'Aktif' : 'Pasif'}</span>
-                            </td>
-                            <td>
-                              {(
-                                [
-                                  u.permissions.canMain ? 'Pozisyon' : null,
-                                  u.permissions.canMutabakat ? 'Mutabakat' : null,
-                                  u.permissions.canBayiHavaleMatch ? 'Bayi Havale' : null,
-                                  u.permissions.canPositionRepresentative ? 'Pozisyon-Temsilci' : null,
-                                  u.permissions.canNetsisAktarim ? 'Netsis Aktarımı' : null,
-                                  u.permissions.canUserAdmin ? 'Kullanıcı Yönetimi' : null,
-                                ].filter(Boolean) as string[]
-                              ).map((label) => (
-                                <span key={label} className="chip">
-                                  {label}
-                                </span>
-                              ))}
-                              {[
-                                u.permissions.canMain,
-                                u.permissions.canMutabakat,
-                                u.permissions.canBayiHavaleMatch,
-                                u.permissions.canPositionRepresentative,
-                                u.permissions.canNetsisAktarim,
-                                u.permissions.canUserAdmin,
-                              ].some(Boolean)
-                                ? null
-                                : '-'}
-                            </td>
-                            <td>{u.createdAt ? formatDateTimeTr(u.createdAt) : '-'}</td>
-                            <td>
-                              <button className="btn btn-secondary" type="button" onClick={() => openEditUserModal(u)}>
-                                Düzenle
-                              </button>
-                              <button
-                                className="btn btn-danger"
-                                type="button"
-                                onClick={async () => {
-                                  const ok = window.confirm(`${u.userName} kullanıcısı silinsin mi?`)
-                                  if (!ok) return
-                                  setAdminStatus({ type: 'info', message: 'Kullanıcı siliniyor...' })
-                                  const r = await deleteUserAsAdmin({ userName: currentUser.userName, targetUserName: u.userName })
-                                  if (!r.ok) {
-                                    setAdminStatus({ type: 'error', message: r.message || 'Kullanıcı silinemedi' })
-                                    return
-                                  }
-                                  const list = await fetchUsers({ userName: currentUser.userName })
-                                  if (list.ok) setAdminUsers(list.users)
-                                  if (editingUser?.userName === u.userName) setEditingUser(null)
-                                  setAdminStatus({ type: 'success', message: 'Kullanıcı silindi' })
-                                }}
-                              >
-                                Sil
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="admin-grid">
-                <div className="admin-card admin-danger">
-                  <div className="admin-card-header">
-                    <div>
-                      <div className="admin-card-title">Tarih + Depo Sil</div>
-                      <div className="admin-card-subtitle">Seçilen tarih ve depodaki tüm import ve mutabakat verilerini kalıcı olarak siler.</div>
-                    </div>
-                  </div>
-                  <div className="admin-form-grid">
-                    <div className="admin-field">
-                      <label>Tarih</label>
-                      <select value={adminDeleteDate} onChange={(e) => setAdminDeleteDate(e.target.value)}>
-                        <option value="">Seçiniz</option>
-                        {dateOptions.map((d) => (
-                          <option key={d} value={d}>
-                            {formatDateTr(d)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="admin-field">
-                      <label>Depo</label>
-                      <select
-                        value={adminDeleteDepot}
-                        disabled={!adminDeleteDate.trim() || adminDeleteDepotOptions.length === 0}
-                        onChange={(e) => setAdminDeleteDepot(e.target.value)}
-                      >
-                        <option value="">Seçiniz</option>
-                        {adminDeleteDepotOptions.map((d) => (
-                          <option key={d} value={d}>
-                            {depotLabel(d)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="admin-field admin-field-actions admin-field-wide">
-                      <div className="admin-actions-row">
-                        <button
-                          className="btn btn-danger"
-                          type="button"
-                          disabled={!adminDeleteDate.trim() || !adminDeleteDepot.trim()}
-                          onClick={async () => {
-                            if (!adminDeleteDate.trim() || !adminDeleteDepot.trim()) {
-                              setAdminStatus({ type: 'error', message: 'Tarih ve depo zorunlu' })
-                              return
-                            }
-                            const ok = window.confirm(`${formatDateTr(adminDeleteDate)} • ${depotLabel(adminDeleteDepot)} için tüm veriler silinsin mi?`)
-                            if (!ok) return
-                            setAdminStatus({ type: 'info', message: 'Siliniyor...' })
-                            const r = await deleteDataByDateDepot({
-                              userName: currentUser.userName,
-                              date: adminDeleteDate.trim(),
-                              depot: adminDeleteDepot.trim(),
-                            })
-                            if (!r.ok) {
-                              setAdminStatus({ type: 'error', message: r.message || 'Silinemedi' })
-                              return
-                            }
-                            const list = await fetchImportFiles({ userName: currentUser.userName })
-                            if (list.ok) setImportFiles(list.files)
-                            setSelectedPosition(null)
-                            setAdminStatus({ type: 'success', message: 'Silindi' })
-                          }}
-                        >
-                          Sil
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="admin-card admin-danger">
-                  <div className="admin-card-header">
-                    <div>
-                      <div className="admin-card-title">Yüklemeye Göre Sil</div>
-                      <div className="admin-card-subtitle">Seçilen import dosyasına bağlı tüm verileri kalıcı olarak siler.</div>
-                    </div>
-                  </div>
-                  <div className="admin-form-grid">
-                    <div className="admin-field admin-field-wide">
-                      <label>Yükleme (Dosya)</label>
-                      <select value={adminDeleteFileName} onChange={(e) => setAdminDeleteFileName(e.target.value)}>
-                        <option value="">Seçiniz</option>
-                        {adminImportFileOptions.map((f) => (
-                          <option key={f.fileName} value={f.fileName}>
-                            {(f.fileName ?? '').trim()} • {(f.importedAt ? formatDateTimeTr(f.importedAt) : '-')} • {(f.fileDate ? formatDateTr(f.fileDate) : '-')} •{' '}
-                            {(f.depotCode ? depotLabel(f.depotCode) : '-')}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="admin-field admin-field-actions admin-field-wide">
-                      <div className="admin-actions-row">
-                        <button
-                          className="btn btn-danger"
-                          type="button"
-                          disabled={!adminDeleteFileName.trim()}
-                          onClick={async () => {
-                            const name = adminDeleteFileName.trim()
-                            if (!name) {
-                              setAdminStatus({ type: 'error', message: 'Dosya seçimi zorunlu' })
-                              return
-                            }
-                            const ok = window.confirm(`${name} için tüm veriler silinsin mi?`)
-                            if (!ok) return
-                            setAdminStatus({ type: 'info', message: 'Siliniyor...' })
-                            const r = await deleteDataByImportFile({ userName: currentUser.userName, fileName: name })
-                            if (!r.ok) {
-                              setAdminStatus({ type: 'error', message: r.message || 'Silinemedi' })
-                              return
-                            }
-                            const list = await fetchImportFiles({ userName: currentUser.userName })
-                            if (list.ok) setImportFiles(list.files)
-                            setSelectedPosition(null)
-                            setAdminStatus({ type: 'success', message: 'Silindi' })
-                          }}
-                        >
-                          Sil
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Modal title="Kullanıcı Yetki Düzenle" open={!!editingUser} onClose={() => setEditingUser(null)}>
-                {editingUser ? (
-                  <div className="modal-content">
-                    <div className="form-row">
-                      <label>Kullanıcı</label>
-                      <input value={editingUser.userName} disabled />
-                    </div>
-                    <div className="form-row">
-                      <label>Rol</label>
-                      <select
-                        value={editRoleCode}
-                        onChange={(e) => {
-                          const value = (e.target.value as RoleCode) || 'SHEF'
-                          setEditRoleCode(value)
-                          setEditPermissions(defaultPermissionsForRole(value))
-                        }}
-                      >
-                        <option value="ADMIN">Admin</option>
-                        <option value="PLAN_MUHASEBE">Planlama/Muhasebe</option>
-                        <option value="SHEF">Şef</option>
-                      </select>
-                    </div>
-                    <div className="form-row">
-                      <label>Durum</label>
-                      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input type="checkbox" checked={editIsActive} onChange={(e) => setEditIsActive(e.target.checked)} />
-                        Aktif
-                      </label>
-                    </div>
-                    <div className="form-row">
-                      <label>Ekran İzinleri</label>
-                      <div className="admin-check-grid">
-                        <label>
-                          <input type="checkbox" checked={editPermissions.canMain} onChange={(e) => updateEditPermission('canMain', e.target.checked)} />
-                          Pozisyon Hesabı
-                        </label>
-                        <label>
-                          <input type="checkbox" checked={editPermissions.canMutabakat} onChange={(e) => updateEditPermission('canMutabakat', e.target.checked)} />
-                          Mutabakat
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={editPermissions.canBayiHavaleMatch}
-                            onChange={(e) => updateEditPermission('canBayiHavaleMatch', e.target.checked)}
-                          />
-                          Bayi Havale Eşleme
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={editPermissions.canPositionRepresentative}
-                            onChange={(e) => updateEditPermission('canPositionRepresentative', e.target.checked)}
-                          />
-                          Pozisyon-Temsilci
-                        </label>
-                        <label>
-                          <input type="checkbox" checked={editPermissions.canNetsisAktarim} onChange={(e) => updateEditPermission('canNetsisAktarim', e.target.checked)} />
-                          Netsis Aktarımı
-                        </label>
-                        <label className="admin-check-disabled">
-                          <input type="checkbox" checked={editRoleCode === 'ADMIN'} disabled />
-                          Kullanıcı Yönetimi
-                        </label>
-                      </div>
-                    </div>
-                    <div className="modal-actions">
-                      <button className="btn btn-secondary" type="button" onClick={() => setEditingUser(null)}>
-                        İptal
-                      </button>
-                      <button
-                        className="btn btn-primary"
-                        type="button"
-                        onClick={async () => {
-                          if (!currentUser || !editingUser) return
-                          setAdminStatus({ type: 'info', message: 'Kullanıcı güncelleniyor...' })
-                          const r = await updateUserAsAdmin({
-                            userName: currentUser.userName,
-                            targetUserName: editingUser.userName,
-                            roleCode: editRoleCode,
-                            isActive: editIsActive,
-                            permissions: { ...editPermissions, canUserAdmin: editRoleCode === 'ADMIN' },
-                          })
-                          if (!r.ok) {
-                            setAdminStatus({ type: 'error', message: r.message || 'Kullanıcı güncellenemedi' })
-                            return
-                          }
-                          const list = await fetchUsers({ userName: currentUser.userName })
-                          if (list.ok) setAdminUsers(list.users)
-                          setEditingUser(null)
-                          setAdminStatus({ type: 'success', message: 'Kullanıcı güncellendi' })
-                        }}
-                      >
-                        Kaydet
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </Modal>
-            </>
-          )}
-        </>
+        canUserAdminPage ? (
+          <YonetimPage
+            userName={currentUser.userName}
+            bolum={yonetimBolumu}
+            onBolum={setYonetimBolumu}
+            tarih={selectedDataset.date ?? ''}
+            depo={selectedDataset.depot ?? ''}
+            dosyalar={importFiles}
+            onDosyalar={(l) => {
+              setImportFiles(l)
+              setSelectedPosition(null)
+            }}
+            farkLimiti={mutabakatDiffLimitTl}
+            onFarkLimiti={setMutabakatDiffLimitTl}
+          />
+        ) : null
       ) : page === 'bayi-havale-match' ? (
         <>
           <div className="header">
@@ -6692,9 +5897,10 @@ export default function App() {
               <div className="help-section">
                 <div className="help-title">Yönetim</div>
                 <ul className="help-list">
-                  <li>Kullanıcı ekleme/düzenleme yetkisi yalnızca yönetici rolde görünür.</li>
+                  <li>Kullanıcılar, ayarlar ve veri silme sol menüdeki Yönetim ekranındadır; yalnızca Admin görür.</li>
+                  <li>Netsis veritabanı değişince (örneğin yeni yılda) adını Yönetim &gt; Veritabanı bölümüne yazıp bağlantıyı deneyin.</li>
                   <li>Silme işlemleri geri alınamaz; doğru tarih/depo/dosya seçtiğinizden emin olun.</li>
-                  <li>Nakit cihaz ayarlarını depo bazlı kaydedebilirsiniz.</li>
+                  <li>Kasa sayım cihazları depo depo Yönetim &gt; Hesap kapatma bölümünde tanımlanır.</li>
                 </ul>
               </div>
             ) : null}

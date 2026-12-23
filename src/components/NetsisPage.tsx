@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { netsisAktar, netsisDurum, netsisGecmis, netsisGunBelgeleri, netsisKontrol, type AktarimBelgesi, type AktarimIsi, type BelgeTuru, type GunDurumu, type KontrolSatiri, type PozisyonDurumu } from '../data/netsis'
+import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
 import { GRUPLAR, POZISYON_GRUPLARI, TUR_ADI, aktarilabilir, aktarimOzeti, aranan, belgeDokumu, isSonucu, kasaOzeti, pozisyonGruplari, pozisyonSonucu, suruyorMu, type BelgeGrubu, type PozisyonGrubu } from '../domain/netsisDurum'
-import { NetsisAyarlar } from './NetsisAyarlar'
 import { BelgeTablosu, PozisyonBelgeleri, Rozet, type BelgeSuzgeci } from './NetsisBelgeler'
 import { AktarOnayi } from './NetsisOnay'
 
-const DEPO_ADI: Record<string, string> = { DIST2F: 'Manisa', DIST2K: 'İzmir', DIST28: 'Salihli' }
 type Sekme = 'pozisyonlar' | 'belgeler' | 'gecmis'
 const hataMetni = (e: unknown) => (e instanceof Error ? e.message : 'Beklenmeyen hata')
 
@@ -19,13 +18,13 @@ export function NetsisPage(props: {
   onTarih: (x: string) => void
   onDepo: (x: string) => void
   onPozisyon: (kod: string) => void
+  onAyarlar: () => void
 }) {
   const { tarih, depo } = props
   const anahtar = tarih && depo ? `${tarih}|${depo}` : ''
   const [veri, setVeri] = useState<{ anahtar: string; gun: GunDurumu } | null>(null)
   const [hata, setHata] = useState('')
   const [kontrolde, setKontrolde] = useState(false)
-  const [ayarAcik, setAyarAcik] = useState(false)
   const [incelenen, setIncelenen] = useState<string | null>(null)
   const [secili, setSecili] = useState<Set<string>>(new Set())
   const [onay, setOnay] = useState(false)
@@ -93,18 +92,6 @@ export function NetsisPage(props: {
     listeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
-  if (ayarAcik)
-    return (
-      <NetsisAyarlar
-        tarih={tarih}
-        depo={depo}
-        onKapat={() => {
-          setAyarAcik(false)
-          void oku()
-        }}
-      />
-    )
-
   const kontrolluler = pozisyonlar.filter((p) => p.kontrol)
   const sonKontrol = kontrolluler.map((p) => p.kontrol!.zaman).sort().at(-1)
   const acik = pozisyonlar.find((p) => p.kod === incelenen && p.kontrol)
@@ -127,7 +114,7 @@ export function NetsisPage(props: {
           <select id="netsisDepo" value={depo} onChange={(e) => props.onDepo(e.target.value)} disabled={!tarih}>
             <option value="">Seçiniz</option>
             {props.depolar.map((d) => (
-              <option key={d} value={d}>{DEPO_ADI[d] ?? d}</option>
+              <option key={d} value={d}>{depotLabel(d)}</option>
             ))}
           </select>
         </div>
@@ -142,7 +129,7 @@ export function NetsisPage(props: {
         <div className="netsis-ust-islem">
           {sonKontrol ? <span className="netsis-alt">Son kontrol<br />{formatDateTimeTr(sonKontrol)}</span> : null}
           {props.yonetici ? (
-            <button className="btn btn-secondary" type="button" onClick={() => setAyarAcik(true)}>Ayarlar</button>
+            <button className="btn btn-secondary" type="button" onClick={props.onAyarlar}>Ayarlar</button>
           ) : null}
           <button className="btn btn-primary" type="button" onClick={kontrol} disabled={!anahtar || kontrolde || suren}>
             {kontrolde ? 'Kontrol ediliyor…' : 'Netsis ile kontrol et'}
