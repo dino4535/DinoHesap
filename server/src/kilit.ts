@@ -1,5 +1,6 @@
 import mssql from 'mssql'
 import type { Db } from './ortak.js'
+import { kendisininMi, type Temsilci } from './temsilci.js'
 
 export type HesapAnahtari = { tarih: Date; depo: string; pozisyon: string }
 
@@ -13,13 +14,13 @@ export async function yenidenKaydetIsaretle(db: Db, a: HesapAnahtari) {
   )
 }
 
-export type DuzeltmeSonucu = 'tamam' | 'kapali' | 'yok'
+export type DuzeltmeSonucu = 'tamam' | 'kapali' | 'yok' | 'yabanci' | 'onayda'
 
 /**
  * Fatura ya da tahsilatın ödeme tipi dağılımını yazar. Hesap durumu aynı işlemde kilitlenerek okunur;
  * kapatma ile aynı anda gelen değişiklik araya giremez.
  */
-export async function dagilimYaz(pool: mssql.ConnectionPool, d: { tur: 'invoice' | 'payment'; kod: string; dagilim: unknown[]; kullanici: string }): Promise<DuzeltmeSonucu> {
+export async function dagilimYaz(pool: mssql.ConnectionPool, d: { tur: 'invoice' | 'payment'; kod: string; dagilim: unknown[]; kullanici: string; temsilci?: Temsilci }): Promise<DuzeltmeSonucu> {
   const [kaynak, kaynakKolon, hedef, hedefKolon] =
     d.tur === 'invoice'
       ? ['dist2k.FACT_INVOICE', 'invoice_code', 'dbo.InvoiceAllocations', 'InvoiceCode']
@@ -28,11 +29,17 @@ export async function dagilimYaz(pool: mssql.ConnectionPool, d: { tur: 'invoice'
   await t.begin()
   try {
     const r = await t.request().input('Kod', mssql.NVarChar(300), d.kod).query(`
-SELECT x.source_file_date AS tarih, x.source_depot_code AS depo, x.position_code AS pozisyon, m.Status AS durum
+SELECT x.source_file_date AS tarih, x.source_depot_code AS depo, x.position_code AS pozisyon, m.Status AS durum, m.OnayIstendi AS onay
 FROM ${kaynak} x
 LEFT JOIN dbo.Mutabakat m WITH (UPDLOCK, HOLDLOCK) ON m.SourceFileDate = x.source_file_date AND m.DepotCode = x.source_depot_code AND m.PositionCode = x.position_code
 WHERE x.${kaynakKolon} = @Kod`)
-    const s = r.recordset?.[0] as { tarih: Date; depo: string; pozisyon: string; durum: string | null } | undefined
+    const s = r.recordset?.[0] as { tarih: Date; depo: string; pozisyon: string; durum: string | null; onay: Date | null } | undefined
+    // Temsilci yalnızca kendi pozisyonunda ve onaya göndermeden önce değiştirebilir.
+    const engel = s && d.temsilci ? (!kendisininMi(d.temsilci, s.pozisyon) ? 'yabanci' : s.onay && s.durum !== 'COMPLETED' ? 'onayda' : null) : null
+    if (engel) {
+      await t.rollback()
+      return engel
+    }
     if (!s || s.durum === 'COMPLETED') {
       await t.rollback()
       return s ? 'kapali' : 'yok'
@@ -84,7 +91,7 @@ ${KILIT_SQL}
 IF EXISTS (${aktarilmisSql('x.FileDate = @Tarih AND x.DepotCode = @Depo AND x.PositionCode = @Pozisyon')}) SELECT 'aktarilmis' AS sonuc;
 ELSE BEGIN
   UPDATE dbo.Mutabakat
-  SET Status = 'DRAFT', YenidenKaydet = 1, CompletedBy = NULL, CompletedAt = NULL, UpdatedBy = @Kullanici, UpdatedAt = SYSUTCDATETIME()
+  SET Status = 'DRAFT', YenidenKaydet = 1, CompletedBy = NULL, CompletedAt = NULL, OnayIstendi = NULL, UpdatedBy = @Kullanici, UpdatedAt = SYSUTCDATETIME()
   WHERE SourceFileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon AND Status = 'COMPLETED';
   SELECT CASE WHEN @@ROWCOUNT > 0 THEN 'tamam' ELSE 'acik' END AS sonuc;
 END`)

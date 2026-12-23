@@ -14,7 +14,7 @@ export type BayiFarklari = { durum: 'yukleniyor' } | { durum: 'hata'; mesaj: str
 const KUPURLER = [200, 100, 50, 20, 10, 5, 1] as const
 
 /** Kapanan pozisyonun raporu; ekranın üstünde açılır, buradan yazdırılır. */
-export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: string; ozet: GunSonuOzeti; degisiklikler: TipDegisikligi[]; bayiler: BayiFarklari; onYenidenDene: () => void; onKapat: () => void }) {
+export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: string; ozet: GunSonuOzeti; degisiklikler: TipDegisikligi[]; /** Temsilci girişinde bayi bakiyeleri gösterilmez. */ bayiler: BayiFarklari | null; onYenidenDene: () => void; onKapat: () => void }) {
   const { kayit: k, temsilci, ozet, bayiler, onKapat } = props
   const t = ozet.toplam
   const duzeltmeler = k.adjustments ?? []
@@ -51,7 +51,7 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
       <div className="rapor-arac">
         <strong>{k.positionCode} mutabakat raporu</strong>
         <button className="btn btn-secondary" type="button" onClick={onKapat}>Kapat</button>
-        <button className="btn btn-primary" type="button" onClick={yazdir} disabled={bayiler.durum === 'yukleniyor'}>{bayiler.durum === 'yukleniyor' ? 'Bakiyeler bekleniyor…' : 'Yazdır / PDF'}</button>
+        <button className="btn btn-primary" type="button" onClick={yazdir} disabled={bayiler?.durum === 'yukleniyor'}>{bayiler?.durum === 'yukleniyor' ? 'Bakiyeler bekleniyor…' : 'Yazdır / PDF'}</button>
       </div>
       <article className="rapor dikey">
         <header>
@@ -62,7 +62,8 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
           </div>
           <dl>
             <dt>Temsilci</dt><dd>{temsilci || '-'}</dd>
-            <dt>Hesabı kapatan</dt><dd>{kapatan}</dd>
+            {k.onay ? <><dt>Girişi yapan</dt><dd>{k.onay.isteyen}</dd></> : null}
+            <dt>{k.onay ? 'Onaylayan' : 'Hesabı kapatan'}</dt><dd>{kapatan}</dd>
             <dt>Kapanış zamanı</dt><dd>{formatDateTimeTr(k.completedAt || k.updatedAt)}</dd>
           </dl>
         </header>
@@ -150,7 +151,7 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
           )}
         </section>
 
-        <section>
+        {bayiler ? <section>
           <h2>Bayi bakiyesi farkları</h2>
           {bayiler.durum === 'yukleniyor' ? <p role="status">Netsis, ISMS ve banka bakiyeleri getiriliyor…</p> : bayiler.durum === 'hata' ? (
             <p className="rapor-gecici">Bayi bakiyeleri alınamadı, bu bölüm eksik. {bayiler.mesaj} <button className="netsis-baglanti" type="button" onClick={props.onYenidenDene}>Yeniden dene</button></p>
@@ -168,13 +169,13 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
               <p>{bayiler.not}</p>
             </>
           )}
-        </section>
+        </section> : null}
 
         <UrunTablosu urunler={ozet.urunler} miktar={t.miktar} />
 
         <footer>
           <div><span>Temsilci</span><span>{temsilci || 'Ad soyad'}, imza</span></div>
-          <div><span>Hesabı kapatan</span><span>{kapatan}, imza</span></div>
+          <div><span>{k.onay ? 'Onaylayan' : 'Hesabı kapatan'}</span><span>{kapatan}, imza</span></div>
         </footer>
       </article>
     </div>

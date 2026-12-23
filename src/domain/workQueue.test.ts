@@ -27,7 +27,7 @@ describe('summarizeQueue', () => {
       { code: 'D', mutabakatStatus: 'COMPLETED' },
     ]
     expect(summarizeQueue(list, LIMIT)).toEqual({
-      counts: { pending: 1, draft: 0, diff: 1, completed: 2 },
+      counts: { onay: 0, pending: 1, draft: 0, diff: 1, completed: 2 },
       total: 4,
       completed: 2,
       percent: 50,
@@ -56,5 +56,16 @@ describe('nextOpenPosition', () => {
   })
   it('hepsi tamamlandıysa null', () => {
     expect(nextOpenPosition([{ code: 'A', mutabakatStatus: 'COMPLETED' }], 'A')).toBeNull()
+  })
+})
+
+describe('onaya gönderilen hesap', () => {
+  const l: QueuePosition[] = [{ code: 'A', mutabakatStatus: 'COMPLETED' }, { code: 'B', mutabakatStatus: 'DRAFT', mutabakatDiff: 0, onayBekliyor: true }, { code: 'C' }]
+  it('kendi durumuyla sayılır, kapanınca tamamlandı olur', () => {
+    expect(summarizeQueue(l, LIMIT).counts).toEqual({ onay: 1, pending: 1, draft: 0, diff: 0, completed: 1 })
+    expect(positionQueueStatus({ ...l[1], mutabakatStatus: 'COMPLETED' }, LIMIT)).toBe('completed')
+  })
+  it('muhasebe için sıradaki iştir, temsilci için değildir', () => {
+    expect([nextOpenPosition(l, 'A'), nextOpenPosition(l, 'A', true)]).toEqual(['B', 'C'])
   })
 })

@@ -328,6 +328,20 @@ IF COL_LENGTH('dbo.Mutabakat', 'BankReceiptDateTime') IS NULL
 BEGIN
   ALTER TABLE dbo.Mutabakat ADD BankReceiptDateTime DATETIME2(0) NULL;
 END
+-- Temsilcinin girdiği hesap: onaya gönderilir, muhasebe onaylayınca kapanır ya da nedeniyle geri gönderilir.
+IF COL_LENGTH('dbo.Mutabakat', 'OnayIstendi') IS NULL
+  ALTER TABLE dbo.Mutabakat ADD
+    TemsilciGirdi BIT NOT NULL CONSTRAINT DF_Mutabakat_TemsilciGirdi DEFAULT (0),
+    OnayIstendi DATETIME2(0) NULL, OnayIsteyen NVARCHAR(64) NULL,
+    GeriNedeni NVARCHAR(400) NULL, GeriGonderen NVARCHAR(64) NULL;
+
+IF OBJECT_ID('dbo.KullaniciPozisyon', 'U') IS NULL
+  CREATE TABLE dbo.KullaniciPozisyon (
+    UserName NVARCHAR(64) NOT NULL,
+    PositionCode NVARCHAR(64) NOT NULL,
+    CONSTRAINT PK_KullaniciPozisyon PRIMARY KEY (UserName, PositionCode)
+  );
+
 -- Birden çok dekont; toplamı ve ilk dekont eski kolonlarda da tutulur.
 IF COL_LENGTH('dbo.Mutabakat', 'DekontlarJson') IS NULL
   ALTER TABLE dbo.Mutabakat ADD DekontlarJson NVARCHAR(MAX) NULL;

@@ -10,7 +10,7 @@ const SINIR = 50
  * Bankaya yatan tutarlar. Önce temsilcinin adıyla bütün bankalarda aranır; bulunmazsa banka seçtirilir.
  * Birden çok dekont işaretlenebilir. Pozisyon değişince baştan başlaması için pozisyon anahtarıyla (key) kullanılır.
  */
-export function BankayaYatan(props: { userName: string; tarih: string; temsilci: string; dekontlar: Dekont[]; onDekontlar: (f: (onceki: Dekont[]) => Dekont[]) => void; kilitli: boolean; hata: string }) {
+export function BankayaYatan(props: { userName: string; tarih: string; temsilci: string; dekontlar: Dekont[]; onDekontlar: (f: (onceki: Dekont[]) => Dekont[]) => void; kilitli: boolean; hata: string; /** Temsilci girişi: bankaların bütün hareketleri gösterilmez, yalnızca kendi adına olanlar. */ yalnizAdi: boolean }) {
   const { userName, tarih, temsilci, dekontlar, onDekontlar, kilitli } = props
   const [arama, setArama] = useState<{ durum: 'suruyor' | 'bitti' | 'hata'; satirlar: ManimReceiptRow[]; mesaj: string }>({ durum: 'suruyor', satirlar: [], mesaj: '' })
   const [gorunum, setGorunum] = useState<'temsilci' | 'banka'>('temsilci')
@@ -57,7 +57,7 @@ export function BankayaYatan(props: { userName: string; tarih: string; temsilci:
 
   // Temsilci adıyla sonuç yoksa doğrudan banka seçimine geçilir.
   const bulunamadi = !temsilci || arama.durum === 'hata' || (arama.durum === 'bitti' && arama.satirlar.length === 0)
-  const bankadan = bulunamadi || gorunum === 'banka'
+  const bankadan = !props.yalnizAdi && (bulunamadi || gorunum === 'banka')
   const secili = (r: ManimReceiptRow) => dekontlar.some((d) => ayniDekont(d, dekontaCevir(r)))
   const isaretle = (r: ManimReceiptRow) => {
     const y = dekontaCevir(r)
@@ -73,20 +73,20 @@ export function BankayaYatan(props: { userName: string; tarih: string; temsilci:
       {kilitli ? null : (
         <>
           {!temsilci ? (
-            <p className="netsis-bildirim uyari">Bu pozisyona temsilci tanımlı değil, adıyla aranamadı. Pozisyon - Temsilci ekranından tanımlayabilirsiniz. Şimdilik banka seçin.</p>
+            <p className="netsis-bildirim uyari">Bu pozisyona temsilci tanımlı değil, adıyla aranamadı. {props.yalnizAdi ? 'Muhasebeye bildirin; dekontunuzu şimdilik elle ekleyin.' : 'Pozisyon - Temsilci ekranından tanımlayabilirsiniz. Şimdilik banka seçin.'}</p>
           ) : arama.durum === 'suruyor' ? (
             <p className="yatan-durum" role="status">{temsilci} adıyla bütün bankalarda aranıyor…</p>
           ) : arama.durum === 'hata' ? (
             <p className="netsis-bildirim sorun" role="alert">
-              Bankalarda aranamadı. {arama.mesaj} Banka seçerek devam edebilirsiniz ya da{' '}
+              Bankalarda aranamadı. {arama.mesaj} {props.yalnizAdi ? 'Dekontu elle ekleyin' : 'Banka seçerek devam edebilirsiniz'} ya da{' '}
               <button className="netsis-baglanti" type="button" onClick={() => { setArama({ durum: 'suruyor', satirlar: [], mesaj: '' }); setDeneme((x) => x + 1) }}>yeniden arayın</button>.
             </p>
           ) : arama.satirlar.length === 0 ? (
-            <p className="netsis-bildirim uyari">{temsilci} adına bu gün bankaya giren hareket bulunamadı. Paranın yattığı bankayı seçin.</p>
+            <p className="netsis-bildirim uyari">{temsilci} adına bu gün bankaya giren hareket bulunamadı. {props.yalnizAdi ? 'Dekontunuzu elle ekleyin.' : 'Paranın yattığı bankayı seçin.'}</p>
           ) : (
             <p className="yatan-durum" role="status">
               {temsilci} adına {arama.satirlar.length === 1 ? 'tek hareket bulundu ve seçildi.' : `${arama.satirlar.length} hareket bulundu. Bu hesaba ait olanları işaretleyin.`}{' '}
-              <button className="netsis-baglanti" type="button" onClick={() => setGorunum(bankadan ? 'temsilci' : 'banka')}>{bankadan ? 'Temsilcinin hareketlerine dön' : 'Listede yok, banka seçeceğim'}</button>
+              {props.yalnizAdi ? null : <button className="netsis-baglanti" type="button" onClick={() => setGorunum(bankadan ? 'temsilci' : 'banka')}>{bankadan ? 'Temsilcinin hareketlerine dön' : 'Listede yok, banka seçeceğim'}</button>}
             </p>
           )}
 

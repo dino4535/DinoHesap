@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createUserAsAdmin, deleteUserAsAdmin, fetchUsers, updateUserAsAdmin, type RoleCode, type ScreenPermissions, type UserRow } from '../data/api'
+import { createUserAsAdmin, deleteUserAsAdmin, fetchPositionRepresentatives, fetchPositions, fetchUsers, updateUserAsAdmin, type RoleCode, type ScreenPermissions, type UserRow } from '../data/api'
 import { formatDateTr } from '../domain/format'
 import { aranan } from '../domain/netsisDurum'
 import { EKRANLAR, ROLLER, defaultPermissionsForRole, roleLabel } from '../domain/roller'
 import { Modal } from './Modal'
 import type { Bildir } from './YonetimPage'
 
-const ekranlari = (u: UserRow) => EKRANLAR.filter((e) => u.permissions[e.izin]).map((e) => e.ad)
+const ekranlari = (u: UserRow) => u.roleCode === 'TEMSILCI' ? u.pozisyonlar.map((p) => `${p} hesabı`) : EKRANLAR.filter((e) => u.permissions[e.izin]).map((e) => e.ad)
 
 export function Kullanicilar(props: { userName: string; bildir: Bildir }) {
   const { userName, bildir } = props
@@ -67,7 +67,7 @@ export function Kullanicilar(props: { userName: string; bildir: Bildir }) {
                     {u.isActive ? null : <div className="netsis-alt">Pasif, giriş yapamaz</div>}
                   </td>
                   <td>{roleLabel(u.roleCode)}</td>
-                  <td className="yonetim-ekranlar">{e.length === EKRANLAR.length ? 'Bütün ekranlar' : e.join(', ') || 'Hiçbiri'}{u.permissions.canUserAdmin ? ' ve yönetim' : ''}</td>
+                  <td className="yonetim-ekranlar">{u.roleCode !== 'TEMSILCI' && e.length === EKRANLAR.length ? 'Bütün ekranlar' : e.join(', ') || 'Hiçbiri'}{u.permissions.canUserAdmin ? ' ve yönetim' : ''}</td>
                   <td>{formatDateTr(u.createdAt)}</td>
                   <td className="netsis-islem"><button className="btn btn-secondary" type="button" onClick={() => setAcik(u)}>Düzenle</button></td>
                 </tr>
@@ -90,6 +90,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
   const [rol, setRol] = useState<RoleCode>(kisi?.roleCode ?? 'SHEF')
   const [izin, setIzin] = useState<ScreenPermissions>(kisi?.permissions ?? defaultPermissionsForRole('SHEF'))
   const [aktif, setAktif] = useState(kisi?.isActive ?? true)
+  const [pozisyonlar, setPozisyonlar] = useState<string[]>(kisi?.pozisyonlar ?? [])
   const [silOnay, setSilOnay] = useState(false)
   const [mesgul, setMesgul] = useState(false)
   const [hata, setHata] = useState('')
@@ -106,8 +107,8 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
     const permissions = { ...izin, canUserAdmin: rol === 'ADMIN' }
     const a = ad.trim()
     return kisi
-      ? calistir(() => updateUserAsAdmin({ userName, targetUserName: kisi.userName, roleCode: rol, isActive: aktif, permissions }), `${kisi.userName} güncellendi`)
-      : calistir(() => createUserAsAdmin({ userName, newUserName: a, password: sifre, roleCode: rol, permissions }), `${a} eklendi`)
+      ? calistir(() => updateUserAsAdmin({ userName, targetUserName: kisi.userName, roleCode: rol, isActive: aktif, permissions, pozisyonlar }), `${kisi.userName} güncellendi`)
+      : calistir(() => createUserAsAdmin({ userName, newUserName: a, password: sifre, roleCode: rol, permissions, pozisyonlar }), `${a} eklendi`)
   }
 
   return (
@@ -150,7 +151,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
             </label>
           ))}
         </fieldset>
-        <fieldset className="yonetim-izinler">
+        {rol === 'TEMSILCI' ? <PozisyonSecimi userName={userName} secili={pozisyonlar} onSecili={setPozisyonlar} /> : <fieldset className="yonetim-izinler">
           <legend>Açabileceği ekranlar</legend>
           {EKRANLAR.map((e) => (
             <label key={e.izin}>
@@ -158,7 +159,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
               {e.ad}
             </label>
           ))}
-        </fieldset>
+        </fieldset>}
         {kisi && !kendisi ? (
           <label className="netsis-onay-kutu">
             <input type="checkbox" checked={aktif} onChange={(e) => setAktif(e.target.checked)} />
@@ -180,10 +181,49 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
           <div className="netsis-dugmeler">
             {kisi && !kendisi ? <button className="btn btn-secondary yonetim-sil" type="button" disabled={mesgul} onClick={() => setSilOnay(true)}>Sil</button> : null}
             <button className="btn btn-secondary" type="button" disabled={mesgul} onClick={props.onKapat}>Vazgeç</button>
-            <button className="btn btn-primary" type="submit" disabled={mesgul || (!kisi && (!ad.trim() || !sifre))}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
+            <button className="btn btn-primary" type="submit" disabled={mesgul || (!kisi && (!ad.trim() || !sifre)) || (rol === 'TEMSILCI' && pozisyonlar.length === 0)}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
           </div>
         )}
       </form>
     </Modal>
+  )
+}
+
+/** Temsilcinin girebileceği pozisyonlar; yanında o pozisyona tanımlı temsilcinin adı görünür. */
+function PozisyonSecimi(props: { userName: string; secili: string[]; onSecili: (l: string[]) => void }) {
+  const { userName, secili, onSecili } = props
+  const [liste, setListe] = useState<Array<{ kod: string; temsilci: string }> | null>(null)
+  const [hata, setHata] = useState('')
+  const [ara, setAra] = useState('')
+  useEffect(() => {
+    Promise.all([fetchPositions(), fetchPositionRepresentatives({ userName })]).then(
+      ([p, m]) => {
+        if (!p.ok || !m.ok) return setHata(p.message || m.message || 'Pozisyonlar alınamadı')
+        const ad = new Map(m.mappings.map((x) => [x.positionCode, x.representativeName]))
+        const kodlar = Array.from(new Set([...p.positions.map((x) => x.code), ...ad.keys()])).sort((a, b) => a.localeCompare(b, 'tr'))
+        setListe(kodlar.map((kod) => ({ kod, temsilci: ad.get(kod) ?? '' })))
+      },
+      (e: unknown) => setHata(e instanceof Error ? e.message : 'Pozisyonlar alınamadı'),
+    )
+  }, [userName])
+  const gorunen = (liste ?? secili.map((kod) => ({ kod, temsilci: '' }))).filter((x) => secili.includes(x.kod) || aranan(ara, x.kod, x.temsilci))
+  return (
+    <fieldset className="yonetim-pozisyonlar">
+      <legend>Hesabını gireceği pozisyon</legend>
+      <p className="netsis-alt">Temsilci yalnızca seçtiğiniz pozisyonları görür. Hesabı girip onaya gönderir; Admin ya da Planlama/Muhasebe onaylayınca kapanır.</p>
+      {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : null}
+      <input type="search" aria-label="Pozisyon ara" placeholder="Pozisyon ya da temsilci adı ara" value={ara} onChange={(e) => setAra(e.target.value)} />
+      <div>
+        {!liste && !hata ? <p className="netsis-alt">Yükleniyor…</p> : null}
+        {gorunen.map((x) => (
+          <label key={x.kod}>
+            <input type="checkbox" checked={secili.includes(x.kod)} onChange={(e) => onSecili(e.target.checked ? [...secili, x.kod] : secili.filter((k) => k !== x.kod))} />
+            <strong>{x.kod}</strong>
+            <span>{x.temsilci || 'Temsilci tanımlı değil'}</span>
+          </label>
+        ))}
+        {liste && gorunen.length === 0 ? <p className="netsis-alt">Aramaya uyan pozisyon yok.</p> : null}
+      </div>
+    </fieldset>
   )
 }

@@ -229,6 +229,8 @@ export interface PositionRow {
   mutabakatStatus?: 'DRAFT' | 'COMPLETED' | null
   /** Kayıtlı mutabakatın fark tutarı (kayıt yoksa null). */
   mutabakatDiff?: number | null
+  /** Temsilci hesabı onaya gönderdi, henüz onaylanmadı. */
+  onayBekliyor?: boolean
 }
 
 export async function fetchPositions(args?: {
@@ -350,6 +352,10 @@ export interface MutabakatRecord {
   bankExplanation?: string
   bankReceiptDateTime?: string
   dekontlar?: Dekont[]
+  /** Temsilcinin onaya gönderdiği hesap. */
+  onay?: { isteyen: string; zaman: string }
+  /** Muhasebenin geri gönderme nedeni. */
+  geri?: { neden: string; kim: string }
   adjustments?: MutabakatAdjustment[]
   status: 'DRAFT' | 'COMPLETED'
   updatedAt?: string
@@ -399,6 +405,12 @@ export async function saveMutabakat(args: {
     return { ok: false, message: text || `HTTP ${res.status}` }
   }
   return (await res.json()) as { ok: boolean; record: MutabakatRecord }
+}
+
+/** Onay akışı: temsilci gönderir ya da geri çeker, muhasebe geri gönderir. */
+export async function mutabakatOnayi(yol: 'onaya-gonder' | 'geri-cek' | 'geri-gonder', govde: { sourceFileDate: string; depotCode: string; positionCode: string; neden?: string }): Promise<{ ok: boolean; message?: string }> {
+  const res = await fetch(`/api/mutabakat/${yol}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })
+  return res.ok ? { ok: true } : { ok: false, message: (await res.text().catch(() => '')) || `HTTP ${res.status}` }
 }
 
 export async function completeMutabakat(args: {
@@ -613,7 +625,7 @@ export async function deletePositionRepresentative(args: {
   return (await res.json()) as { ok: boolean }
 }
 
-export type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF'
+export type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF' | 'TEMSILCI'
 export interface ScreenPermissions {
   canMain: boolean
   canMutabakat: boolean
@@ -629,6 +641,8 @@ export interface UserRow {
   isAdmin: boolean
   isActive: boolean
   permissions: ScreenPermissions
+  /** Yalnızca temsilci rolünde: girebildiği pozisyonlar. */
+  pozisyonlar: string[]
   createdAt?: string
 }
 
@@ -710,11 +724,12 @@ export async function createUserAsAdmin(args: {
   password: string
   roleCode: RoleCode
   permissions: ScreenPermissions
+  pozisyonlar: string[]
 }): Promise<{ ok: boolean; message?: string }> {
   const res = await fetch('/api/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-user': args.userName },
-    body: JSON.stringify({ userName: args.newUserName, password: args.password, roleCode: args.roleCode, permissions: args.permissions }),
+    body: JSON.stringify({ userName: args.newUserName, password: args.password, roleCode: args.roleCode, permissions: args.permissions, pozisyonlar: args.pozisyonlar }),
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
@@ -729,11 +744,12 @@ export async function updateUserAsAdmin(args: {
   roleCode: RoleCode
   isActive: boolean
   permissions: ScreenPermissions
+  pozisyonlar: string[]
 }): Promise<{ ok: boolean; message?: string }> {
   const res = await fetch(`/api/users/${encodeURIComponent(args.targetUserName)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-user': args.userName },
-    body: JSON.stringify({ roleCode: args.roleCode, isActive: args.isActive, permissions: args.permissions }),
+    body: JSON.stringify({ roleCode: args.roleCode, isActive: args.isActive, permissions: args.permissions, pozisyonlar: args.pozisyonlar }),
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')

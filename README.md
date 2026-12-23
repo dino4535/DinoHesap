@@ -21,6 +21,12 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 4. `docker compose up -d --build` (adres: `:8090`, `WEB_PORT` ile değişir)
 5. İlk yöneticiyi `x-admin-secret` başlığıyla `POST /api/users` üzerinden açın.
 
+## Kullanıcı rolleri
+- **Admin:** her şey; hesabı yeniden açma, aktarımı geri alma, ayarlar ve veri silme.
+- **Planlama/Muhasebe:** hesap kapatma, temsilci hesaplarını onaylama, Netsis aktarımı.
+- **Şef:** hesap kapatma. Temsilcinin girdiği hesabı kapatamaz.
+- **Temsilci:** yalnızca Yönetim > Kullanıcılar'da kendisine verilen pozisyonları görür, hesabını girip onaya gönderir. İzinleri sunucuda beyaz listeyle sınırlıdır (`server/src/temsilci.ts`); yeni eklenen uçlar temsilciye kendiliğinden kapalıdır.
+
 ## Netsis Aktarımı
 1. Pozisyonun hesabı kapanınca kendiliğinden kontrol edilir.
 2. **Netsis Aktarımı** sayfasında pozisyonları seçip **Aktar** deyin. Uyarılı belgeler ancak onay penceresinde işaretlenirse yazılır. Sorunlu belge diğerlerini durdurmaz.

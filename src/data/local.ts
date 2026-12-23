@@ -1,3 +1,6 @@
+import { defaultPermissionsForRole, rolCoz } from '../domain/roller'
+import type { RoleCode } from './api'
+
 import type { Collection, Invoice } from '../domain/models'
 import type { Allocation } from '../domain/allocations'
 
@@ -14,7 +17,7 @@ export type SessionUser = {
   /** Sunucunun girişte verdiği imzalı oturum token'ı. */
   token: string
   isAdmin: boolean
-  roleCode: 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF'
+  roleCode: RoleCode
   permissions: {
     canMain: boolean
     canMutabakat: boolean
@@ -42,12 +45,8 @@ export function loadSessionUser(): SessionUser | null {
       // Token'sız (eski sürümden kalma) oturum geçersizdir: yeniden giriş gerekir.
       const token = typeof parsed?.token === 'string' ? parsed.token.trim() : ''
       if (!token) return null
-      const roleCodeRaw = typeof parsed?.roleCode === 'string' ? parsed.roleCode.trim().toUpperCase() : ''
-      const roleCode: SessionUser['roleCode'] = roleCodeRaw === 'ADMIN' || roleCodeRaw === 'PLAN_MUHASEBE' ? roleCodeRaw : 'SHEF'
-      const fallbackPermissions =
-        roleCode === 'ADMIN'
-          ? { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: true, canUserAdmin: true }
-          : { canMain: true, canMutabakat: true, canBayiHavaleMatch: true, canPositionRepresentative: true, canNetsisAktarim: roleCode === 'PLAN_MUHASEBE', canUserAdmin: false }
+      const roleCode = rolCoz(parsed?.roleCode)
+      const fallbackPermissions = defaultPermissionsForRole(roleCode)
       const p = (parsed.permissions && typeof parsed.permissions === 'object' ? parsed.permissions : null) as
         | Partial<SessionUser['permissions']>
         | null

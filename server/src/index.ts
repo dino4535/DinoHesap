@@ -16,6 +16,7 @@ import { cariVeritabaniOku } from './netsis.js'
 import { dekontlariHazirla, dekontlariOku } from './dekontlar.js'
 import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
+import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdlari, temsilciCarileri, temsilciEngeli, temsilciGunleri, temsilciIzi, type Temsilci } from './temsilci.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
@@ -1043,7 +1044,7 @@ function hashPassword(password: string, salt: Buffer) {
   return crypto.pbkdf2Sync(password, salt, 120_000, 32, 'sha256')
 }
 
-type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF'
+type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF' | 'TEMSILCI'
 type ScreenPermissions = {
   canMain: boolean
   canMutabakat: boolean
@@ -1057,6 +1058,7 @@ function normalizeRoleCode(value: string): RoleCode {
   const v = value.trim().toUpperCase()
   if (v === 'ADMIN') return 'ADMIN'
   if (v === 'PLAN_MUHASEBE') return 'PLAN_MUHASEBE'
+  if (v === 'TEMSILCI') return 'TEMSILCI'
   return 'SHEF'
 }
 
@@ -1070,6 +1072,9 @@ function defaultPermissionsForRole(roleCode: RoleCode): ScreenPermissions {
       canNetsisAktarim: true,
       canUserAdmin: true,
     }
+  }
+  if (roleCode === 'TEMSILCI') {
+    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: false, canPositionRepresentative: false, canNetsisAktarim: false, canUserAdmin: false }
   }
   return {
     canMain: true,
@@ -1298,16 +1303,18 @@ function verifyAuthToken(token: string): string | null {
 
 // Pasif yapılan / silinen kullanıcının token'ı en geç bu süre sonra reddedilir.
 const ACTIVE_USER_CACHE_MS = 30_000
-const activeUserCache = new Map<string, { active: boolean; at: number }>()
+const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; at: number }>()
 
-async function isUserStillActive(userName: string) {
+async function oturumDurumu(userName: string) {
   const key = userName.toLowerCase()
   const hit = activeUserCache.get(key)
-  if (hit && Date.now() - hit.at < ACTIVE_USER_CACHE_MS) return hit.active
+  if (hit && Date.now() - hit.at < ACTIVE_USER_CACHE_MS) return hit
   const pool = await getPool()
   const r = await requireActiveUser(pool, userName)
-  activeUserCache.set(key, { active: r.active, at: Date.now() })
-  return r.active
+  const temsilci = r.roleCode === 'TEMSILCI' ? { pozisyonlar: (await pozisyonlariOku(pool)).get(key) ?? [] } : null
+  const durum = { active: r.active, temsilci, at: Date.now() }
+  activeUserCache.set(key, durum)
+  return durum
 }
 
 // Basit giriş denemesi sınırlaması (IP + kullanıcı adı başına).
@@ -1369,9 +1376,18 @@ app.use('/api', async (req, res, next) => {
 
   if (userName) {
     try {
-      if (!(await isUserStillActive(userName))) {
+      const durum = await oturumDurumu(userName)
+      if (!durum.active) {
         res.status(401).send('Oturum geçersiz')
         return
+      }
+      if (durum.temsilci) {
+        const engel = temsilciEngeli(durum.temsilci, req)
+        if (engel) {
+          res.status(403).send(engel)
+          return
+        }
+        res.locals.temsilci = durum.temsilci
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
@@ -1792,6 +1808,8 @@ app.post('/api/ui-events', async (req, res) => {
   }
 })
 
+const pozisyonListesi = (x: unknown) => (Array.isArray(x) ? Array.from(new Set(x.map((p) => String(p ?? '').trim()).filter(Boolean))) : [])
+
 app.post('/api/users', async (req, res) => {
   try {
     const secret = String(req.header('x-admin-secret') ?? '')
@@ -1801,7 +1819,8 @@ app.post('/api/users', async (req, res) => {
     const userName = String(req.body?.userName ?? '').trim()
     const password = String(req.body?.password ?? '')
     const roleCode = normalizeRoleCode(String(req.body?.roleCode ?? (Boolean(req.body?.isAdmin) ? 'ADMIN' : 'SHEF')))
-    const permissions = normalizePermissions(req.body?.permissions, defaultPermissionsForRole(roleCode))
+    // Temsilcinin ekranları sabittir; istekle genişletilemez.
+    const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
     if (!userName || !password) {
       res.status(400).send('Eksik alan')
       return
@@ -1822,6 +1841,17 @@ app.post('/api/users', async (req, res) => {
       }
     }
 
+    const pozisyonlar = pozisyonListesi(req.body?.pozisyonlar)
+    if (roleCode === 'TEMSILCI' && pozisyonlar.length === 0) {
+      res.status(400).send('Temsilci için en az bir pozisyon seçin')
+      return
+    }
+    const ayni = await pool.request().input('UserName', mssql.NVarChar(64), userName).query('SELECT 1 AS n FROM dbo.Users WHERE UserName = @UserName')
+    if (ayni.recordset?.length) {
+      res.status(409).send('Bu kullanıcı adı zaten var')
+      return
+    }
+    await pozisyonlariYaz(pool, userName, roleCode === 'TEMSILCI' ? pozisyonlar : [])
     await createUser(pool, userName, password, roleCode, permissions, actor || null)
     res.json({ ok: true })
   } catch (e) {
@@ -1868,6 +1898,7 @@ FROM dbo.Users u
 LEFT JOIN dbo.UserScreenPermissions p ON p.UserName = u.UserName
 ORDER BY u.UserName
 `)
+    const pozisyonlar = await pozisyonlariOku(pool)
     const users = (r.recordset ?? []).map((row) => {
       const roleCode = normalizeRoleCode(String(row.RoleCode ?? (row.IsAdmin ? 'ADMIN' : 'SHEF')))
       const defaults = defaultPermissionsForRole(roleCode)
@@ -1876,6 +1907,7 @@ ORDER BY u.UserName
         roleCode,
         isAdmin: roleCode === 'ADMIN',
         isActive: Boolean(row.IsActive),
+        pozisyonlar: pozisyonlar.get(String(row.UserName ?? '').toLowerCase()) ?? [],
         createdAt: row.CreatedAt ? new Date(row.CreatedAt).toISOString() : undefined,
         permissions: {
           canMain: row.CanMain == null ? defaults.canMain : Boolean(row.CanMain),
@@ -1920,9 +1952,15 @@ app.put('/api/users/:userName', async (req, res) => {
     }
 
     const roleCode = normalizeRoleCode(String(req.body?.roleCode ?? 'SHEF'))
-    const permissions = normalizePermissions(req.body?.permissions, defaultPermissionsForRole(roleCode))
+    // Temsilcinin ekranları sabittir; istekle genişletilemez.
+    const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
     const isActiveRaw = req.body?.isActive
     const isActive = typeof isActiveRaw === 'boolean' ? isActiveRaw : true
+    const pozisyonlar = pozisyonListesi(req.body?.pozisyonlar)
+    if (roleCode === 'TEMSILCI' && pozisyonlar.length === 0) {
+      res.status(400).send('Temsilci için en az bir pozisyon seçin')
+      return
+    }
 
     await pool
       .request()
@@ -1939,6 +1977,7 @@ WHERE UserName = @UserName
 `)
 
     await upsertUserPermissions(pool, targetUserName, permissions, actor)
+    await pozisyonlariYaz(pool, targetUserName, roleCode === 'TEMSILCI' ? pozisyonlar : [])
     res.json({ ok: true })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
@@ -1999,6 +2038,7 @@ app.delete('/api/users/:userName', async (req, res) => {
     }
 
     await pool.request().input('UserName', mssql.NVarChar(64), targetUserName).query(`
+DELETE FROM dbo.KullaniciPozisyon WHERE UserName = @UserName;
 DELETE FROM dbo.UserScreenPermissions WHERE UserName = @UserName;
 DELETE FROM dbo.Users WHERE UserName = @UserName;
 `)
@@ -2320,7 +2360,8 @@ ORDER BY PositionCode
       updatedBy: row.UpdatedBy ?? undefined,
       updatedAt: row.UpdatedAt ? new Date(row.UpdatedAt).toISOString() : undefined,
     }))
-    res.json({ ok: true, mappings })
+    const temsilci = res.locals.temsilci as Temsilci | undefined
+    res.json({ ok: true, mappings: mappings.filter((m) => !temsilci || kendisininMi(temsilci, m.positionCode)) })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
@@ -2749,7 +2790,9 @@ ORDER BY FileDate DESC, ImportedAt DESC
       invoiceCount: Number(row.invoiceCount ?? 0),
       paymentCount: Number(row.paymentCount ?? 0),
     }))
-    res.json({ ok: true, files })
+    const temsilci = res.locals.temsilci as Temsilci | undefined
+    const gunler = temsilci ? await temsilciGunleri(pool, temsilci) : null
+    res.json({ ok: true, files: files.filter((f) => !gunler || gunler.has(`${f.fileDate}|${f.depotCode}`)) })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
@@ -2901,6 +2944,7 @@ app.get('/api/manim/receipts', async (req, res) => {
       res.status(400).send(parsedDate.ok ? 'Tarih zorunlu' : parsedDate.error)
       return
     }
+    const temsilci = res.locals.temsilci as Temsilci | undefined
     if (!allBanks && !bankName) {
       res.status(400).send('date zorunlu, bankName veya allBanks=1 gönderin')
       return
@@ -3016,7 +3060,9 @@ app.get('/api/manim/receipts', async (req, res) => {
       if (!dedupe.has(key)) dedupe.set(key, row)
     }
 
-    const list = [...dedupe.values()]
+    // Temsilci, şirketin banka hareketlerinden yalnızca kendi adına olanları görür.
+    const adlar = temsilci ? await temsilciAdlari(pool, temsilci) : null
+    const list = [...dedupe.values()].filter((x) => !adlar || adlar.some((ad) => adGeciyor(`${x.explanation ?? ''} ${x.correspondentLabel ?? ''} ${x.correspondentCode ?? ''}`, ad)))
     list.sort((a, b) => b.timeScore - a.timeScore)
 
     res.json({
@@ -4095,7 +4141,8 @@ app.get('/api/positions', async (req, res) => {
     MAX(dp.description) AS description,
     COUNT(1) AS invoiceCount,
     MAX(m.Status) AS mutabakatStatus,
-    MAX(m.DiffAmount) AS mutabakatDiff
+    MAX(m.DiffAmount) AS mutabakatDiff,
+    MAX(CASE WHEN m.OnayIstendi IS NOT NULL AND m.Status <> 'COMPLETED' THEN 1 ELSE 0 END) AS onayBekliyor
   FROM dist2k.FACT_INVOICE i
   LEFT JOIN dist2k.DIM_POSITION dp
     ON dp.position_code = i.position_code
@@ -4143,13 +4190,15 @@ SELECT
   b.invoiceCount,
   b.mutabakatStatus,
   CAST(b.mutabakatDiff AS DECIMAL(18, 2)) AS mutabakatDiff,
+  CAST(b.onayBekliyor AS BIT) AS onayBekliyor,
   CAST(ISNULL(n.nakitTutari, 0) + ISNULL(v.vadeliTahsilatTutari, 0) AS DECIMAL(18, 2)) AS torbaTutari
 FROM base b
 LEFT JOIN nakit_by_pos n ON n.position_code = b.code
 LEFT JOIN vadetah_by_pos v ON v.position_code = b.code
 ORDER BY b.code
 `)
-    res.json({ ok: true, positions: r.recordset ?? [] })
+    const temsilci = res.locals.temsilci as Temsilci | undefined
+    res.json({ ok: true, positions: (r.recordset ?? []).filter((p) => !temsilci || kendisininMi(temsilci, p.code)) })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
@@ -4554,6 +4603,10 @@ SELECT TOP 1
   BankExplanation,
   BankReceiptDateTime,
   DekontlarJson,
+  OnayIstendi,
+  OnayIsteyen,
+  GeriNedeni,
+  GeriGonderen,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -4632,6 +4685,7 @@ WHERE SourceFileDate = @SourceFileDate
         bankExplanation: row.BankExplanation ?? undefined,
         bankReceiptDateTime: row.BankReceiptDateTime ? new Date(row.BankReceiptDateTime).toISOString() : undefined,
         dekontlar: dekontlariOku(row),
+        ...onayBilgisi(row),
         adjustments: Array.isArray(adjustments) ? adjustments : undefined,
         status: row.Status,
         updatedBy: row.UpdatedBy ?? undefined,
@@ -4678,6 +4732,10 @@ SELECT TOP 1
   BankExplanation,
   BankReceiptDateTime,
   DekontlarJson,
+  OnayIstendi,
+  OnayIsteyen,
+  GeriNedeni,
+  GeriGonderen,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -4914,6 +4972,20 @@ app.post('/api/mutabakat', async (req, res) => {
       return
     }
 
+    const temsilci = res.locals.temsilci as Temsilci | undefined
+    if (temsilci && cashCounterSelections.length > 0) {
+      res.status(403).send('Sayım fişini yalnızca muhasebe seçebilir')
+      return
+    }
+    if (temsilci) {
+      const o = await pool.request().input('Tarih', mssql.Date, parsedDate.date).input('Depo', mssql.NVarChar(32), depotCode).input('Pozisyon', mssql.NVarChar(64), positionCode)
+        .query("SELECT OnayIstendi FROM dbo.Mutabakat WHERE SourceFileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon AND Status <> 'COMPLETED'")
+      if (o.recordset?.[0]?.OnayIstendi) {
+        res.status(409).send('Hesap onay bekliyor. Değiştirmek için önce geri çekin.')
+        return
+      }
+    }
+
     if (
       (mode === 'NAKIT' || mode === 'KARMA') &&
       cashCounterSelections.length > 0 &&
@@ -5008,6 +5080,7 @@ WHERE DeviceIp = @DeviceIp
       .input('BankReceiptDateTime', mssql.DateTime2(0), dekont.tarih)
       .input('DekontlarJson', mssql.NVarChar(mssql.MAX), dekont.liste.length > 0 ? JSON.stringify(dekont.liste) : null)
       .input('AdjustmentsJson', mssql.NVarChar(mssql.MAX), adjustmentsJson)
+      .input('Temsilci', mssql.Bit, !!temsilci)
       .input('UserName', mssql.NVarChar(64), userName)
       .query(
         `
@@ -5032,7 +5105,7 @@ USING (SELECT
   @UserName AS UserName
 ) AS s
 ON t.SourceFileDate = s.SourceFileDate AND t.DepotCode = s.DepotCode AND t.PositionCode = s.PositionCode
-WHEN MATCHED AND t.Status <> 'COMPLETED' THEN
+WHEN MATCHED AND t.Status <> 'COMPLETED' AND (@Temsilci = 0 OR t.OnayIstendi IS NULL) THEN
   UPDATE SET
     Mode = s.Mode,
     TorbaTutari = s.TorbaTutari,
@@ -5048,6 +5121,8 @@ WHEN MATCHED AND t.Status <> 'COMPLETED' THEN
     DekontlarJson = s.DekontlarJson,
     AdjustmentsJson = s.AdjustmentsJson,
     YenidenKaydet = 0,
+    TemsilciGirdi = CASE WHEN @Temsilci = 1 THEN 1 ELSE t.TemsilciGirdi END,
+    OnayIstendi = NULL, OnayIsteyen = NULL, GeriNedeni = NULL, GeriGonderen = NULL,
     UpdatedBy = s.UserName,
     UpdatedAt = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN
@@ -5055,13 +5130,13 @@ WHEN NOT MATCHED THEN
     SourceFileDate, DepotCode, PositionCode, Mode,
     TorbaTutari, EnteredAmount, AdjustmentAmount, DiffAmount,
     CashJson, BankName, BankDepositAmount, DekontNo, BankExplanation, BankReceiptDateTime, DekontlarJson, AdjustmentsJson,
-    CreatedBy, UpdatedBy
+    TemsilciGirdi, CreatedBy, UpdatedBy
   )
   VALUES (
     s.SourceFileDate, s.DepotCode, s.PositionCode, s.Mode,
     s.TorbaTutari, s.EnteredAmount, s.AdjustmentAmount, s.DiffAmount,
     s.CashJson, s.BankName, s.BankDepositAmount, s.DekontNo, s.BankExplanation, s.BankReceiptDateTime, s.DekontlarJson, s.AdjustmentsJson,
-    s.UserName, s.UserName
+    @Temsilci, s.UserName, s.UserName
   );
 `,
       )
@@ -5125,6 +5200,10 @@ SELECT TOP 1
   BankExplanation,
   BankReceiptDateTime,
   DekontlarJson,
+  OnayIstendi,
+  OnayIsteyen,
+  GeriNedeni,
+  GeriGonderen,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -5183,6 +5262,7 @@ WHERE SourceFileDate = @SourceFileDate
         bankExplanation: row.BankExplanation ?? undefined,
         bankReceiptDateTime: row.BankReceiptDateTime ? new Date(row.BankReceiptDateTime).toISOString() : undefined,
         dekontlar: dekontlariOku(row),
+        ...onayBilgisi(row),
         adjustments: Array.isArray(outAdj) ? outAdj : undefined,
         status: String(row.Status),
         updatedBy: row.UpdatedBy ?? undefined,
@@ -5195,6 +5275,76 @@ WHERE SourceFileDate = @SourceFileDate
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
   }
+})
+
+type HesapAnahtari = { tarih: Date; depo: string; pozisyon: string }
+const hesapIstegi = (pool: mssql.ConnectionPool, a: HesapAnahtari) =>
+  pool.request().input('Tarih', mssql.Date, a.tarih).input('Depo', mssql.NVarChar(32), a.depo).input('Pozisyon', mssql.NVarChar(64), a.pozisyon)
+const BU_HESAP = 'SourceFileDate = @Tarih AND DepotCode = @Depo AND PositionCode = @Pozisyon'
+
+/** Hesabın kapatılmasını (ve onaya gönderilmesini) engelleyen ilk sorun. */
+async function kapatmaEngeli(pool: mssql.ConnectionPool, a: HesapAnahtari): Promise<[number, string] | null> {
+  const r = await hesapIstegi(pool, a).query(`SELECT TOP 1 DiffAmount, Status, YenidenKaydet, AdjustmentsJson FROM dbo.Mutabakat WHERE ${BU_HESAP}`)
+  const row = r.recordset?.[0] as { DiffAmount: unknown; Status: string; YenidenKaydet: boolean; AdjustmentsJson: string | null } | undefined
+  if (!row) return [404, 'Mutabakat kaydı bulunamadı']
+  if (row.Status === 'COMPLETED') return [409, 'Mutabakat zaten tamamlanmış']
+  if (row.YenidenKaydet) return [409, 'Veriler değişti, mutabakatı yeniden kaydedin']
+  const eksik = eksikCariler(row.AdjustmentsJson)
+  if (eksik.length > 0) return [400, eksik.join('. ')]
+  const limit = await getMutabakatDiffLimitTl(pool)
+  return Math.abs(Number(row.DiffAmount ?? 0)) > limit + 1e-9 ? [400, `Fark izinli limit dışında (±${limit})`] : null
+}
+
+const onayBilgisi = (s: Record<string, unknown>) => ({
+  onay: s.OnayIstendi ? { isteyen: String(s.OnayIsteyen ?? ''), zaman: new Date(s.OnayIstendi as Date).toISOString() } : undefined,
+  geri: s.GeriNedeni ? { neden: String(s.GeriNedeni), kim: String(s.GeriGonderen ?? '') } : undefined,
+})
+
+/** Onay akışının uçları: temsilci onaya gönderir ya da geri çeker, muhasebe nedeniyle geri gönderir. */
+function onayUcu(yol: string, is: (pool: mssql.ConnectionPool, a: HesapAnahtari, kullanici: string, rol: RoleCode, req: express.Request) => Promise<[number, string] | null>) {
+  app.post(`/api/mutabakat/${yol}`, async (req, res) => {
+    try {
+      const kullanici = String(req.header('x-user') ?? '').trim()
+      const tarih = parseQueryDate(req.body?.sourceFileDate)
+      const depo = String(req.body?.depotCode ?? '').trim()
+      const pozisyon = String(req.body?.positionCode ?? '').trim()
+      if (!tarih.ok || !tarih.date || !depo || !pozisyon) {
+        res.status(400).send('Eksik alan')
+        return
+      }
+      const pool = await getPool()
+      await ensureSchema(pool)
+      const u = await requireActiveUser(pool, kullanici)
+      if (!u.active) {
+        res.status(401).send('Yetkisiz')
+        return
+      }
+      const hata = await is(pool, { tarih: tarih.date, depo, pozisyon }, kullanici, u.roleCode, req)
+      if (hata) res.status(hata[0]).send(hata[1])
+      else res.json({ ok: true })
+    } catch (e) {
+      res.status(500).send(e instanceof Error ? e.message : 'Bilinmeyen hata')
+    }
+  })
+}
+onayUcu('onaya-gonder', async (pool, a, kullanici) => {
+  const engel = await kapatmaEngeli(pool, a)
+  if (engel) return engel
+  const r = await hesapIstegi(pool, a).input('Kullanici', mssql.NVarChar(64), kullanici)
+    .query(`UPDATE dbo.Mutabakat SET OnayIstendi = SYSUTCDATETIME(), OnayIsteyen = @Kullanici, GeriNedeni = NULL, GeriGonderen = NULL WHERE ${BU_HESAP} AND Status <> 'COMPLETED' AND YenidenKaydet = 0`)
+  return r.rowsAffected?.[0] ? null : [409, 'Veriler değişti, mutabakatı yeniden kaydedin']
+})
+onayUcu('geri-cek', async (pool, a) => {
+  const r = await hesapIstegi(pool, a).query(`UPDATE dbo.Mutabakat SET OnayIstendi = NULL, OnayIsteyen = NULL WHERE ${BU_HESAP} AND Status <> 'COMPLETED' AND OnayIstendi IS NOT NULL`)
+  return r.rowsAffected?.[0] ? null : [409, 'Hesap onay beklemiyor; onaylanmış ya da geri gönderilmiş olabilir']
+})
+onayUcu('geri-gonder', async (pool, a, kullanici, rol, req) => {
+  if (rol !== 'ADMIN' && rol !== 'PLAN_MUHASEBE') return [403, 'Hesabı yalnızca Admin ya da Planlama/Muhasebe geri gönderebilir']
+  const neden = String(req.body?.neden ?? '').trim()
+  if (neden.length < 5) return [400, 'Temsilciye neyi düzelteceğini yazın (en az 5 karakter)']
+  const r = await hesapIstegi(pool, a).input('Neden', mssql.NVarChar(400), neden.slice(0, 400)).input('Kullanici', mssql.NVarChar(64), kullanici)
+    .query(`UPDATE dbo.Mutabakat SET OnayIstendi = NULL, OnayIsteyen = NULL, GeriNedeni = @Neden, GeriGonderen = @Kullanici WHERE ${BU_HESAP} AND Status <> 'COMPLETED' AND OnayIstendi IS NOT NULL`)
+  return r.rowsAffected?.[0] ? null : [409, 'Hesap onay beklemiyor']
 })
 
 app.post('/api/mutabakat/complete', async (req, res) => {
@@ -5224,45 +5374,14 @@ app.post('/api/mutabakat/complete', async (req, res) => {
       return
     }
 
-    const current = await pool
-      .request()
-      .input('SourceFileDate', mssql.Date, parsedDate.date)
-      .input('DepotCode', mssql.NVarChar(32), depotCode)
-      .input('PositionCode', mssql.NVarChar(64), positionCode)
-      .query(
-        `
-SELECT TOP 1 DiffAmount, Status, YenidenKaydet, AdjustmentsJson
-FROM dbo.Mutabakat
-WHERE SourceFileDate = @SourceFileDate
-  AND DepotCode = @DepotCode
-  AND PositionCode = @PositionCode
-`,
-      )
-
-    const row = current.recordset?.[0] as
-      | { DiffAmount: unknown; Status: string; YenidenKaydet: boolean; AdjustmentsJson: string | null }
-      | undefined
-    if (!row) {
-      res.status(404).send('Mutabakat kaydı bulunamadı')
+    const anahtar = { tarih: parsedDate.date, depo: depotCode, pozisyon: positionCode }
+    if (active.roleCode !== 'ADMIN' && active.roleCode !== 'PLAN_MUHASEBE' && (await temsilciIzi(pool, anahtar))) {
+      res.status(403).send('Temsilcinin girdiği hesabı yalnızca Admin ya da Planlama/Muhasebe onaylayıp kapatabilir')
       return
     }
-    if (row.Status === 'COMPLETED') {
-      res.status(409).send('Mutabakat zaten tamamlanmış')
-      return
-    }
-    if (row.YenidenKaydet) {
-      res.status(409).send('Veriler değişti, mutabakatı yeniden kaydedin')
-      return
-    }
-    const eksik = eksikCariler(row.AdjustmentsJson)
-    if (eksik.length > 0) {
-      res.status(400).send(eksik.join('. '))
-      return
-    }
-    const diff = Number(row.DiffAmount ?? 0)
-    const diffLimitTl = await getMutabakatDiffLimitTl(pool)
-    if (Math.abs(diff) > diffLimitTl + 1e-9) {
-      res.status(400).send(`Fark izinli limit dışında (±${diffLimitTl})`)
+    const engel = await kapatmaEngeli(pool, anahtar)
+    if (engel) {
+      res.status(engel[0]).send(engel[1])
       return
     }
 
@@ -5315,6 +5434,10 @@ SELECT TOP 1
   BankExplanation,
   BankReceiptDateTime,
   DekontlarJson,
+  OnayIstendi,
+  OnayIsteyen,
+  GeriNedeni,
+  GeriGonderen,
   AdjustmentsJson,
   Status,
   UpdatedBy,
@@ -5376,6 +5499,7 @@ WHERE SourceFileDate = @SourceFileDate
         bankExplanation: rrow.BankExplanation ?? undefined,
         bankReceiptDateTime: rrow.BankReceiptDateTime ? new Date(rrow.BankReceiptDateTime).toISOString() : undefined,
         dekontlar: dekontlariOku(rrow),
+        ...onayBilgisi(rrow),
         adjustments: Array.isArray(outAdj) ? outAdj : undefined,
         status: String(rrow.Status),
         updatedBy: rrow.UpdatedBy ?? undefined,
@@ -5477,7 +5601,9 @@ app.get('/api/baglantilar', async (req, res) => {
 app.get('/api/cari-ara', async (req, res) => {
   try {
     const metin = typeof req.query.q === 'string' ? req.query.q.trim() : ''
-    res.json({ ok: true, cariler: metin.length < 2 ? [] : await cariAra(await getCariPool(), metin) })
+    const temsilci = res.locals.temsilci as Temsilci | undefined
+    const ara = async () => (temsilci ? temsilciCarileri(await getPool(), temsilci, metin) : cariAra(await getCariPool(), metin))
+    res.json({ ok: true, cariler: metin.length < 2 ? [] : await ara() })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
@@ -5874,6 +6000,8 @@ ORDER BY e.ChangedAt DESC
 const DUZELTME_HATASI: Record<Exclude<DuzeltmeSonucu, 'tamam'>, [number, string]> = {
   kapali: [409, 'Hesap kapandı, ödeme tipi değiştirilemez'],
   yok: [404, 'Kayıt bulunamadı'],
+  yabanci: [403, 'Bu pozisyon size tanımlı değil'],
+  onayda: [409, 'Hesap onay bekliyor. Değiştirmek için önce geri çekin.'],
 }
 
 function dagilimUcu(tur: 'invoice' | 'payment', alan: 'invoiceCode' | 'paymentKey') {
@@ -5893,7 +6021,7 @@ function dagilimUcu(tur: 'invoice' | 'payment', alan: 'invoiceCode' | 'paymentKe
         res.status(401).send('Yetkisiz')
         return
       }
-      const sonuc = await dagilimYaz(pool, { tur, kod, dagilim: allocations, kullanici: userName })
+      const sonuc = await dagilimYaz(pool, { tur, kod, dagilim: allocations, kullanici: userName, temsilci: res.locals.temsilci as Temsilci | undefined })
       if (sonuc !== 'tamam') {
         const [durum, mesaj] = DUZELTME_HATASI[sonuc]
         res.status(durum).send(mesaj)

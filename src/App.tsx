@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   completeMutabakat,
+  mutabakatOnayi,
   fetchManimReceipts,
   fetchImportJobStatus,
   fetchImportFiles,
@@ -42,13 +43,14 @@ import {
 import { CariSecici } from './components/CariSecici'
 import { BankayaYatan } from './components/BankayaYatan'
 import { GunSonuPage } from './components/GunSonuPage'
+import { OnayAdimi } from './components/OnayAdimi'
 import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
 import { dekontEksigi, dekontToplami, type Dekont } from './domain/bankaEslesme'
 import { depotLabel } from './domain/depo'
 import { gunSonuOzeti } from './domain/gunSonu'
-import { defaultPermissionsForRole, roleLabel } from './domain/roller'
+import { defaultPermissionsForRole, onaylayabilir, rolCoz, roleLabel } from './domain/roller'
 import { faturaDosyaNakdi, faturaNakdi, tahsilatNakdi, torbaHesapla } from './domain/torba'
 import { clearSessionUser, loadSessionUser, saveSessionUser, type SessionUser } from './data/local'
 import { allocateGroupFifoByDue, cappedLateTransfer, computeBayiLiveBalance, type GroupMember } from './domain/bayiBalance'
@@ -348,7 +350,7 @@ function LoginPage(props: { onLogin: (user: SessionUser) => void }) {
                       permissions?: ScreenPermissions
                     }
                     if (!json.ok || !json.token) throw new Error('Giriş başarısız')
-                    const roleCode: RoleCode = json.roleCode === 'ADMIN' || json.roleCode === 'PLAN_MUHASEBE' ? json.roleCode : 'SHEF'
+                    const roleCode: RoleCode = rolCoz(json.roleCode)
                     const base = defaultPermissionsForRole(roleCode)
                     const p = json.permissions
                     props.onLogin({
@@ -504,6 +506,8 @@ export default function App() {
   const [positions, setPositions] = useState<PositionRow[]>([])
   const [queueFilter, setQueueFilter] = useState<QueueStatus | 'all'>('all')
   const [importOpen, setImportOpen] = useState(false)
+  /** Kendi hesabını giren temsilci: yalnızca pozisyonu ve onaya gönderme; diğer her şey sunucuda da kapalıdır. */
+  const temsilciGirisi = currentUser?.roleCode === 'TEMSILCI'
   const [positionsLoading, setPositionsLoading] = useState(false)
 
   const [repMappings, setRepMappings] = useState<PositionRepresentativeRow[]>([])
@@ -547,7 +551,7 @@ export default function App() {
 
   const [yonetimBolumu, setYonetimBolumu] = useState<YonetimBolumu>('kullanicilar')
   const [cashDeviceSettings, setCashDeviceSettings] = useState<DepotCashDeviceSetting[]>([])
-  const saveMutabakatDataRef = useRef<null | (() => Promise<void>)>(null)
+  const saveMutabakatDataRef = useRef<null | (() => Promise<unknown>)>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpTab, setHelpTab] = useState<'genel' | 'mutabakat' | 'nakit' | 'rapor' | 'yonetim' | 'kisayollar'>('genel')
   const [cariTotalBalancesByMatchCode, setCariTotalBalancesByMatchCode] = useState<Record<string, number>>({})
@@ -572,7 +576,7 @@ export default function App() {
     [positions, queueFilter, mutabakatDiffLimitTl],
   )
   const totalTorba = useMemo(() => positions.reduce((sum, p) => sum + (Number(p.torbaTutari) || 0), 0), [positions])
-  const nextPositionCode = useMemo(() => nextOpenPosition(positions, selectedPosition), [positions, selectedPosition])
+  const nextPositionCode = useMemo(() => nextOpenPosition(positions, selectedPosition, temsilciGirisi), [positions, selectedPosition, temsilciGirisi])
   const [mutabakatArchiveRows, setMutabakatArchiveRows] = useState<MutabakatArchiveRow[]>([])
   const [mutabakatArchiveLoading, setMutabakatArchiveLoading] = useState(false)
   const [mutabakatArchiveError, setMutabakatArchiveError] = useState('')
@@ -806,7 +810,7 @@ export default function App() {
   }, [currentUser, setCashDeviceSettings])
 
   useEffect(() => {
-    const isCashEnabled = mutabakatMode === 'NAKIT' || mutabakatMode === 'KARMA'
+    const isCashEnabled = (mutabakatMode === 'NAKIT' || mutabakatMode === 'KARMA') && !temsilciGirisi
     if (!isCashEnabled) {
       setCashCountReceipts([])
       setSelectedCashReceipts([])
@@ -851,7 +855,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [mutabakatMode, mutabakatStep, currentUser, selectedDataset.date, selectedDataset.depot, selectedPosition])
+  }, [mutabakatMode, mutabakatStep, currentUser, temsilciGirisi, selectedDataset.date, selectedDataset.depot, selectedPosition])
 
   useEffect(() => {
     setCashCountReceipts([])
@@ -1013,6 +1017,7 @@ export default function App() {
   const canPositionRepresentativePage = effectivePermissions.canPositionRepresentative
   const canNetsisPage = effectivePermissions.canNetsisAktarim
   const canUserAdminPage = currentUser?.roleCode === 'ADMIN'
+  const canReportPage = canMutabakatPage && !temsilciGirisi
 
   useEffect(() => {
     if (!currentUser) return
@@ -1020,7 +1025,7 @@ export default function App() {
     if (canMainPage) allowedPages.push('main')
     if (canMutabakatPage) allowedPages.push('mutabakat')
     if (canBayiHavaleMatchPage) allowedPages.push('bayi-havale-match')
-    if (canMutabakatPage) allowedPages.push('end-of-day-report')
+    if (canReportPage) allowedPages.push('end-of-day-report')
     if (canPositionRepresentativePage) allowedPages.push('position-representative')
     if (canNetsisPage) allowedPages.push('netsis')
     if (canUserAdminPage) allowedPages.push('user-admin')
@@ -1031,7 +1036,7 @@ export default function App() {
     if (!allowedPages.includes(page)) {
       setPage(allowedPages[0])
     }
-  }, [currentUser, page, canMainPage, canMutabakatPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canUserAdminPage])
+  }, [currentUser, page, canMainPage, canMutabakatPage, canReportPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canUserAdminPage])
 
   // --- Adres çubuğu senkronizasyonu -------------------------------------
   const navState: NavState = useMemo(
@@ -2103,6 +2108,9 @@ export default function App() {
       ? mutabakatRecord
       : null
 
+  /** Kapanan hesap herkese, onaydaki hesap temsilciye kilitlidir. */
+  const girisKilitli = mutabakatSaved?.status === 'COMPLETED' || (temsilciGirisi && !!mutabakatSaved?.onay)
+
   const mutabakatLastSavedText = mutabakatSaved?.updatedAt ? formatDateTimeTr(mutabakatSaved.updatedAt) : ''
 
   const loadMutabakatArchive = useCallback(async () => {
@@ -2132,8 +2140,9 @@ export default function App() {
   }, [currentUser?.userName, selectedDataset.date, selectedDataset.depot, selectedPosition])
 
   useEffect(() => {
+    if (temsilciGirisi) return
     void loadMutabakatArchive()
-  }, [loadMutabakatArchive, mutabakatSaved?.updatedAt, mutabakatSaved?.completedAt])
+  }, [loadMutabakatArchive, mutabakatSaved?.updatedAt, mutabakatSaved?.completedAt, temsilciGirisi])
 
   const downloadTextFile = useCallback((args: { fileName: string; text: string }) => {
     const blob = new Blob([args.text], { type: 'application/json' })
@@ -2179,20 +2188,20 @@ export default function App() {
     setMutabakatAdjustments((prev) => prev.concat([{ id, type: 'ACIK', description, amount: 0, ...cariAlani(temsilciCarisi(selectedPosition)) }]))
   }
 
-  const saveMutabakatData = async () => {
-    if (!currentUser) return
-    if (!selectedDataset.date || !selectedDataset.depot || !selectedPosition) return
-    if (!summaryTotals) return
+  const saveMutabakatData = async (): Promise<boolean> => {
+    if (!currentUser) return false
+    if (!selectedDataset.date || !selectedDataset.depot || !selectedPosition) return false
+    if (!summaryTotals) return false
     setFieldErrors({})
     if (mutabakatSaved?.status === 'COMPLETED') {
       setStatus({ type: 'error', message: 'Bu pozisyon için mutabakat tamamlanmış. Değişiklik yapılamaz.' })
-      return
+      return false
     }
-    if (!dekontlarTamam()) return
+    if (!dekontlarTamam()) return false
     if (enteredTotal <= 0) {
       setFieldErrors({ enteredTotal: 'Girilen toplam 0 olamaz' })
       setStatus({ type: 'error', message: 'Girilen toplam 0 olamaz' })
-      return
+      return false
     }
 
     setStatus({ type: 'info', message: 'Mutabakat kaydediliyor...' })
@@ -2236,14 +2245,14 @@ export default function App() {
     })
     if (!r.ok || !r.record) {
       setStatus({ type: 'error', message: r.message || 'Mutabakat kaydedilemedi' })
-      return
+      return false
     }
     kayitUygula(r.record)
     const savedRecord = r.record
     setPositions((prev) =>
       prev.map((p) =>
         p.code === savedRecord.positionCode
-          ? { ...p, mutabakatStatus: savedRecord.status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT', mutabakatDiff: Number(savedRecord.diffAmount) || 0 }
+          ? { ...p, mutabakatStatus: savedRecord.status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT', mutabakatDiff: Number(savedRecord.diffAmount) || 0, onayBekliyor: false }
           : p,
       ),
     )
@@ -2254,6 +2263,7 @@ export default function App() {
           ? `Mutabakat kaydedildi (Fark limit içinde: ${formatMoney(mutabakatDiffLimitTl)})`
           : 'Mutabakat kaydedildi',
     })
+    return true
   }
 
   saveMutabakatDataRef.current = saveMutabakatData
@@ -2283,6 +2293,12 @@ export default function App() {
       return
     }
 
+    // Kaydedilen torba, faturaların bugünkü durumundan hesaplanan torbayla aynı olmalı.
+    if (Math.abs(torbaTutariWithExtras - mutabakatSaved.torbaTutari) > 0.01) {
+      setStatus({ type: 'error', message: `Kaydedilen torba (${formatMoney(mutabakatSaved.torbaTutari)}) ile hesaplanan torba (${formatMoney(torbaTutariWithExtras)}) farklı. Girişleri inceleyip yeniden kaydedin.` })
+      return
+    }
+
     setStatus({ type: 'info', message: 'Mutabakat tamamlanıyor...' })
     const r = await completeMutabakat({
       userName: currentUser.userName,
@@ -2296,9 +2312,23 @@ export default function App() {
     }
     kayitUygula(r.record)
     setPositions((prev) =>
-      prev.map((p) => (p.code === r.record!.positionCode ? { ...p, mutabakatStatus: 'COMPLETED' } : p)),
+      prev.map((p) => (p.code === r.record!.positionCode ? { ...p, mutabakatStatus: 'COMPLETED', onayBekliyor: false } : p)),
     )
     setStatus({ type: 'success', message: 'Mutabakat tamamlandı' })
+  }
+
+  const onayIste = async (yol: 'onaya-gonder' | 'geri-cek' | 'geri-gonder', mesaj: string, neden?: string) => {
+    if (!selectedDataset.date || !selectedDataset.depot || !selectedPosition) return
+    const hesap = { sourceFileDate: selectedDataset.date, depotCode: selectedDataset.depot, positionCode: selectedPosition }
+    const r = await mutabakatOnayi(yol, { ...hesap, neden }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : '' }))
+    const son = await fetchMutabakat({ date: hesap.sourceFileDate, depot: hesap.depotCode, position: hesap.positionCode }).catch(() => null)
+    if (son?.ok && son.record) kayitUygula(son.record)
+    if (!r.ok) return setStatus({ type: 'error', message: r.message || 'İşlem yapılamadı' })
+    setPositions((prev) => prev.map((p) => (p.code === hesap.positionCode ? { ...p, onayBekliyor: yol === 'onaya-gonder' } : p)))
+    setStatus({ type: 'success', message: mesaj })
+  }
+  const kaydetVeGonder = async () => {
+    if (await saveMutabakatData()) await onayIste('onaya-gonder', 'Hesabınız onaya gönderildi')
   }
 
   const reopenMutabakatData = async () => {
@@ -2346,7 +2376,7 @@ export default function App() {
     setRaporBayileri({ anahtar: '', veri: { durum: 'yukleniyor' } })
     setRaporAcik(true)
     const anahtar = `${rec.sourceFileDate}|${rec.depotCode}|${rec.positionCode}`
-    void raporBayileriGetir(rec).then((veri) => setRaporBayileri({ anahtar, veri }))
+    if (!temsilciGirisi) void raporBayileriGetir(rec).then((veri) => setRaporBayileri({ anahtar, veri }))
   }
   const raporuKapat = useCallback(() => setRaporAcik(false), [])
 
@@ -2446,7 +2476,7 @@ export default function App() {
         temsilci={selectedRepresentativeName}
         ozet={pozisyonOzeti}
         degisiklikler={raporDegisiklikleri}
-        bayiler={raporBayileri.anahtar === '' || raporBayileri.anahtar === pozisyonAnahtari ? raporBayileri.veri : { durum: 'yukleniyor' }}
+        bayiler={temsilciGirisi ? null : raporBayileri.anahtar === '' || raporBayileri.anahtar === pozisyonAnahtari ? raporBayileri.veri : { durum: 'yukleniyor' }}
         onYenidenDene={() => raporuAc(mutabakatSaved)}
         onKapat={raporuKapat}
       />
@@ -2491,7 +2521,7 @@ export default function App() {
                 <span>Mutabakat</span>
               </button>
             ) : null}
-            {canMutabakatPage ? (
+            {canReportPage ? (
               <button
                 className={`nav-item ${page === 'end-of-day-report' ? 'active' : ''}`}
                 type="button"
@@ -3054,7 +3084,7 @@ export default function App() {
                 <button className={`flow-step ${mutabakatStep === 1 ? 'active' : ''}`} type="button" onClick={() => setMutabakatStep(1)}>
                   2. Düzeltmeler
                 </button>
-                <button
+                {temsilciGirisi ? null : <button
                   className={`flow-step ${mutabakatStep === 2 ? 'active' : ''}`}
                   type="button"
                   onClick={() => {
@@ -3066,7 +3096,7 @@ export default function App() {
                   }}
                 >
                   3. Bayi Havale Eşleme
-                </button>
+                </button>}
                 <button
                   className={`flow-step ${mutabakatStep === 3 ? 'active' : ''}`}
                   type="button"
@@ -3078,7 +3108,7 @@ export default function App() {
                     setMutabakatStep(3)
                   }}
                 >
-                  4. Özet & İşlemler
+                  {temsilciGirisi ? '3. Özet ve onay' : '4. Özet & İşlemler'}
                 </button>
               </div>
 
@@ -3087,7 +3117,7 @@ export default function App() {
                   <div className="mutabakat">
                     <div className="mutabakat-section-title">Düzeltme Kayıtları</div>
                     <div className="mutabakat-actions">
-                      <button className="btn btn-secondary" type="button" onClick={addMutabakatAdjustment} disabled={mutabakatSaved?.status === 'COMPLETED'}>
+                      <button className="btn btn-secondary" type="button" onClick={addMutabakatAdjustment} disabled={girisKilitli}>
                         Kayıt Ekle
                       </button>
                     <div className="mutabakat-hint">{isWithinMutabakatDiffLimit ? `Fark limit içinde (${formatMoney(mutabakatDiffLimitTl)}).` : ''}</div>
@@ -3147,7 +3177,7 @@ export default function App() {
                                       }),
                                     )
                                   }}
-                                  disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                  disabled={girisKilitli}
                                 >
                                   <option value="ACIK">Temsilci Açığı</option>
                                   <option value="FAZLA">Temsilci Fazlası</option>
@@ -3164,7 +3194,7 @@ export default function App() {
                                     deger={a.cariKod ? { kod: a.cariKod, ad: a.cariAd ?? '' } : undefined}
                                     oneriler={a.type === 'GELMEYEN_HAVALE_NAKIT' ? pozisyonMusterileri : undefined}
                                     placeholder={a.type === 'GELMEYEN_HAVALE_NAKIT' ? 'Müşteri seçin' : 'Personel carisi seçin'}
-                                    disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                    disabled={girisKilitli}
                                     onSec={(c) => setMutabakatAdjustments((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...cariAlani(c) } : x)))}
                                   />
                                 )}
@@ -3176,7 +3206,7 @@ export default function App() {
                                 <input
                                   value={a.description ?? ''}
                                   onChange={(e) => setMutabakatAdjustments((prev) => prev.map((x) => (x.id === a.id ? { ...x, description: e.target.value } : x)))}
-                                  disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                  disabled={girisKilitli}
                                 />
                               </td>
                               <td>
@@ -3201,7 +3231,7 @@ export default function App() {
                                       }),
                                     )
                                   }
-                                  disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                  disabled={girisKilitli}
                                 />
                               </td>
                               <td>
@@ -3209,7 +3239,7 @@ export default function App() {
                                   className="btn btn-secondary"
                                   type="button"
                                   onClick={() => setMutabakatAdjustments((prev) => prev.filter((x) => x.id !== a.id))}
-                                  disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                  disabled={girisKilitli}
                                 >
                                   Sil
                                 </button>
@@ -3347,7 +3377,7 @@ export default function App() {
                         <input
                           type="checkbox"
                           checked={cashEnabled}
-                          disabled={mutabakatSaved?.status === 'COMPLETED'}
+                          disabled={girisKilitli}
                           onChange={(e) => {
                             const nextCash = e.target.checked
                             const nextBank = bankEnabled
@@ -3361,7 +3391,7 @@ export default function App() {
                         <input
                           type="checkbox"
                           checked={bankEnabled}
-                          disabled={mutabakatSaved?.status === 'COMPLETED'}
+                          disabled={girisKilitli}
                           onChange={(e) => {
                             const nextBank = e.target.checked
                             const nextCash = cashEnabled
@@ -3375,6 +3405,8 @@ export default function App() {
 
                     {cashEnabled ? (
                       <>
+                        {temsilciGirisi ? null : (
+                        <>
                         <div className="mutabakat-section-title">Kisan Sayım Fişi</div>
                         <div className="mutabakat-form">
                           <div className="mutabakat-field">
@@ -3383,7 +3415,7 @@ export default function App() {
                               <button
                                 className="btn btn-secondary"
                                 type="button"
-                                disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                disabled={girisKilitli}
                                 onClick={() => {
                                   const d = cashReceiptModalDate || selectedDataset.date || new Date().toISOString().slice(0, 10)
                                   setCashReceiptModalDate(d)
@@ -3396,7 +3428,7 @@ export default function App() {
                               <button
                                 className="btn btn-secondary"
                                 type="button"
-                                disabled={mutabakatSaved?.status === 'COMPLETED' || selectedCashReceipts.length === 0}
+                                disabled={girisKilitli || selectedCashReceipts.length === 0}
                                 onClick={() => setSelectedCashReceipts([])}
                               >
                                 Temizle
@@ -3436,7 +3468,7 @@ export default function App() {
                                     <button
                                       className="btn btn-secondary"
                                       type="button"
-                                      disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                      disabled={girisKilitli}
                                       onClick={() => {
                                         setSelectedCashReceipts((prev) => {
                                           const next = prev.filter((x) => x.receiptId !== r.receiptId)
@@ -3459,6 +3491,8 @@ export default function App() {
                         {!cashCountLoading && cashCountReceipts.length === 0 ? (
                           <div className="mutabakat-hint">Bu depo/tarih için kullanılabilir sayım bulunamadı.</div>
                         ) : null}
+                        </>
+                        )}
                         <div className="mutabakat-section-title">Banknot Döküm Listesi</div>
                         <table className="mini-table">
                           <thead>
@@ -3485,7 +3519,7 @@ export default function App() {
                                       min={0}
                                       step={isNikel ? '0.01' : '1'}
                                       value={entered || ''}
-                                      disabled={mutabakatSaved?.status === 'COMPLETED'}
+                                      disabled={girisKilitli}
                                       onChange={(e) => {
                                         const next = Math.max(0, parseTrDecimalInput(e.target.value))
                                         setBanknoteCounts((prev) => ({ ...prev, [d]: next }))
@@ -3509,7 +3543,8 @@ export default function App() {
                         temsilci={selectedRepresentativeName}
                         dekontlar={dekontlar}
                         onDekontlar={dekontlariDegistir}
-                        kilitli={mutabakatSaved?.status === 'COMPLETED'}
+                        kilitli={girisKilitli}
+                        yalnizAdi={temsilciGirisi}
                         hata={fieldErrors.dekont ?? ''}
                       />
                     ) : null}
@@ -3617,22 +3652,19 @@ export default function App() {
 
                     <div className="mutabakat-actions-bar">
                       <div className="mutabakat-actions">
-                      <button
-                        className="btn btn-primary"
-                        type="button"
-                        onClick={saveMutabakatData}
-                        disabled={!selectedDataset.date || !selectedDataset.depot || !selectedPosition || !summaryTotals || mutabakatSaved?.status === 'COMPLETED'}
-                      >
-                        Kaydet
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        type="button"
-                        onClick={completeMutabakatData}
-                        disabled={!mutabakatSaved || mutabakatSaved.status === 'COMPLETED' || !isWithinMutabakatDiffLimit}
-                      >
-                        Mutabakatı Tamamla
-                      </button>
+                      <OnayAdimi
+                        key={pozisyonAnahtari}
+                        kayit={mutabakatSaved}
+                        temsilci={temsilciGirisi}
+                        onaylayabilir={onaylayabilir(currentUser.roleCode)}
+                        farkUygun={isWithinMutabakatDiffLimit}
+                        hazir={!!pozisyonAnahtari && !!summaryTotals}
+                        onKaydet={saveMutabakatData}
+                        onOnayaGonder={kaydetVeGonder}
+                        onGeriCek={() => onayIste('geri-cek', 'Hesap geri çekildi, düzenleyebilirsiniz')}
+                        onKapat={completeMutabakatData}
+                        onGeriGonder={(neden) => onayIste('geri-gonder', 'Hesap temsilciye geri gönderildi', neden)}
+                      />
                       <button className="btn btn-secondary" type="button" onClick={() => mutabakatSaved && raporuAc(mutabakatSaved)} disabled={!mutabakatSaved || mutabakatSaved.status !== 'COMPLETED'}>
                         Mutabakat raporu
                       </button>
@@ -3651,13 +3683,13 @@ export default function App() {
                         )
                       ) : null}
                       <div className="mutabakat-status">
-                        {mutabakatSaved ? (mutabakatSaved.status === 'COMPLETED' ? 'Durum: Tamamlandı' : 'Durum: Taslak') : 'Durum: Kayıt yok'}
+                        {mutabakatSaved ? (mutabakatSaved.status === 'COMPLETED' ? 'Durum: Tamamlandı' : mutabakatSaved.onay ? 'Durum: Onay bekliyor' : 'Durum: Taslak') : 'Durum: Kayıt yok'}
                         {mutabakatLastSavedText ? ` • Son kayıt: ${mutabakatLastSavedText}` : ''}
                       </div>
                       </div>
                     </div>
 
-                    <details className="mutabakat-details">
+                    {temsilciGirisi ? null : <details className="mutabakat-details">
                       <summary>Arşiv Kayıtları</summary>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
                         <button className="btn btn-secondary" type="button" onClick={loadMutabakatArchive} disabled={mutabakatArchiveLoading}>
@@ -3699,7 +3731,7 @@ export default function App() {
                           )}
                         </tbody>
                       </table>
-                    </details>
+                    </details>}
 
                     <details className="mutabakat-details">
                       <summary>Ödeme Tipi Değişen Faturalar</summary>
@@ -3855,7 +3887,7 @@ export default function App() {
                 <button
                   className="btn btn-secondary"
                   type="button"
-                  onClick={() => setMutabakatStep((s) => (s === 0 ? 0 : ((s - 1) as 0 | 1 | 2 | 3)))}
+                  onClick={() => setMutabakatStep((s) => (s === 0 ? 0 : temsilciGirisi && s === 3 ? 1 : ((s - 1) as 0 | 1 | 2 | 3)))}
                   disabled={mutabakatStep === 0}
                 >
                   Geri
@@ -3865,7 +3897,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     if (mutabakatStep === 0 && !validatePaymentInputs()) return
-                    setMutabakatStep((s) => (s === 3 ? 3 : ((s + 1) as 0 | 1 | 2 | 3)))
+                    setMutabakatStep((s) => (s === 3 || (temsilciGirisi && s === 1) ? 3 : ((s + 1) as 0 | 1 | 2 | 3)))
                   }}
                   disabled={mutabakatStep === 3}
                 >
@@ -3920,7 +3952,7 @@ export default function App() {
               </select>
             </div>
             </div>
-            <button
+            {temsilciGirisi ? null : <button
               className={`btn ${importOpen ? 'btn-secondary' : 'btn-primary'}`}
               type="button"
               aria-expanded={importOpen || positions.length === 0}
@@ -3928,10 +3960,11 @@ export default function App() {
             >
               <IconUpload />
               {importOpen ? 'Yüklemeyi gizle' : 'Dosya yükle'}
-            </button>
+            </button>}
           </div>
 
-          {importOpen || importBusy || positions.length === 0 ? (
+          {temsilciGirisi && !positionsLoading && positions.length === 0 ? <div className="empty-state">Bu gün için size tanımlı pozisyon yok. Başka bir tarih seçin ya da muhasebeye bildirin.</div> : null}
+          {!temsilciGirisi && (importOpen || importBusy || positions.length === 0) ? (
           <div className="upload-section import-panel">
             <div className="import-header">
               <div>
@@ -4545,6 +4578,9 @@ export default function App() {
                   </li>
                   <li>
                     <strong>4) Düzeltmeler:</strong> Gerekli düzeltmeleri ekleyin ve “Tamamla” ile mutabakatı bitirin.
+                  </li>
+                  <li>
+                    <strong>5) Onay:</strong> Temsilci kendi hesabını girdiyse onaya gönderir. Admin ya da Planlama/Muhasebe Özet adımında "Onayla ve kapat" der ya da nedenini yazıp geri gönderir. Onaylanmayan hesap Netsis'e aktarılamaz.
                   </li>
                 </ol>
                 <div className="help-note">Not: Mutabakat tamamlandıktan sonra sayım fişleri başka hesaplarda listelenmez.</div>
