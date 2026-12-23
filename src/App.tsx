@@ -738,6 +738,9 @@ export default function App() {
     }
   }, [importFilesLoaded, selectedDate, depotOptions, selectedDepot])
 
+  // Uzun bir ekranın sonundan geçilince yeni ekran da ortasından açılmasın.
+  useEffect(() => { window.scrollTo(0, 0) }, [page, selectedPosition, mutabakatStep])
+
   useEffect(() => {
     if (!currentUser) return
     if (!selectedDataset.date || !selectedDataset.depot) {
@@ -2602,7 +2605,7 @@ export default function App() {
                 setHelpOpen(true)
               }}
             >
-              Kullanım Kılavuzu
+              Kılavuz
             </button>
             {pageMeta ? <div className="sidebar-meta">{pageMeta}</div> : null}
             <button className="btn btn-secondary" type="button" onClick={onLogout}>
@@ -3121,7 +3124,7 @@ export default function App() {
                       </button>
                     <div className="mutabakat-hint">{isWithinMutabakatDiffLimit ? `Fark limit içinde (${formatMoney(mutabakatDiffLimitTl)}).` : ''}</div>
                     </div>
-                    <table className="mini-table duzeltme-tablosu">
+                    <table className="mini-table duzeltme-tablosu tel-kart">
                       <thead>
                         <tr>
                           <th>Tip</th>
@@ -3141,7 +3144,7 @@ export default function App() {
                         ) : (
                           mutabakatAdjustments.map((a) => (
                             <tr key={a.id}>
-                              <td>
+                              <td data-ad="Tip">
                                 <select
                                   value={a.type}
                                   onChange={(e) => {
@@ -3185,7 +3188,7 @@ export default function App() {
                                   <option value="DIGER">Diğer</option>
                                 </select>
                               </td>
-                              <td>
+                              <td data-ad="Cari">
                                 {a.type === 'HATALI_TAHSILAT' || a.type === 'DIGER' ? (
                                   '-'
                                 ) : (
@@ -3201,14 +3204,14 @@ export default function App() {
                                   <div className="mutabakat-hint">Bu müşterinin havalesi ayrıca nakde çevrilmiş. Aynı para iki kez girilmiş olabilir.</div>
                                 ) : null}
                               </td>
-                              <td>
+                              <td data-ad="Açıklama">
                                 <input
                                   value={a.description ?? ''}
                                   onChange={(e) => setMutabakatAdjustments((prev) => prev.map((x) => (x.id === a.id ? { ...x, description: e.target.value } : x)))}
                                   disabled={girisKilitli}
                                 />
                               </td>
-                              <td>
+                              <td data-ad="Tutar">
                                 <input
                                   type="number"
                                   step="0.01"
@@ -3233,7 +3236,7 @@ export default function App() {
                                   disabled={girisKilitli}
                                 />
                               </td>
-                              <td>
+                              <td className="k-islem">
                                 <button
                                   className="btn btn-secondary"
                                   type="button"
@@ -3267,7 +3270,7 @@ export default function App() {
                     </div>
 
                     {mutabakatCorrectionsTab === 'faturalar' ? (
-                      <table className="mini-table">
+                      <table className="mini-table tel-kart">
                         <thead>
                           <tr>
                             <th>Bayi Kodu</th>
@@ -3292,13 +3295,13 @@ export default function App() {
                               const allocs = getInvoiceAllocations(inv, invoiceAllocations)
                               return (
                                 <tr key={inv.code}>
-                                  <td>{bayiCodeOf(inv.customer)}</td>
-                                  <td>{inv.customer.registeredName}</td>
-                                  <td>{inv.customer.taxNumber ?? '-'}</td>
-                                  <td>{inv.code}</td>
-                                  <td>{formatMoney(total)}</td>
-                                  <td>{allocationSummary(allocs)}</td>
-                                  <td>
+                                  <td data-ad="Bayi">{bayiCodeOf(inv.customer)}</td>
+                                  <td className="k-ad">{inv.customer.registeredName}</td>
+                                  <td className="k-gizli">{inv.customer.taxNumber ?? '-'}</td>
+                                  <td data-ad="Fatura">{inv.code}</td>
+                                  <td className="k-tutar">{formatMoney(total)}</td>
+                                  <td data-ad="Ödeme">{allocationSummary(allocs)}</td>
+                                  <td className="k-islem">
                                     <button className="btn btn-secondary" type="button" onClick={() => setEditingInvoice(inv)}>
                                       Düzenle
                                     </button>
@@ -3310,7 +3313,7 @@ export default function App() {
                         </tbody>
                       </table>
                     ) : (
-                      <table className="mini-table">
+                      <table className="mini-table tel-kart">
                         <thead>
                           <tr>
                             <th>Bayi Kodu</th>
@@ -3332,13 +3335,13 @@ export default function App() {
                           ) : (
                             mutabakatPaymentsForEdit.map((r) => (
                               <tr key={r.key}>
-                                <td>{bayiCodeOf(r.c.customer)}</td>
-                                <td>{r.c.customer.registeredName}</td>
-                                <td>{r.c.customer.taxNumber ?? '-'}</td>
-                                <td>{r.c.invoiceCode ?? '-'}</td>
-                                <td>{formatMoney(r.c.amount ?? 0)}</td>
-                                <td>{allocationSummary(r.allocs)}</td>
-                                <td>
+                                <td data-ad="Bayi">{bayiCodeOf(r.c.customer)}</td>
+                                <td className="k-ad">{r.c.customer.registeredName}</td>
+                                <td className="k-gizli">{r.c.customer.taxNumber ?? '-'}</td>
+                                <td data-ad="Fatura">{r.c.invoiceCode ?? '-'}</td>
+                                <td className="k-tutar">{formatMoney(r.c.amount ?? 0)}</td>
+                                <td data-ad="Ödeme">{allocationSummary(r.allocs)}</td>
+                                <td className="k-islem">
                                   <button className="btn btn-secondary" type="button" onClick={() => setEditingPayment({ collection: r.c, key: r.key })}>
                                     Düzenle
                                   </button>
@@ -3512,6 +3515,8 @@ export default function App() {
                                   <td>
                                     <input
                                       type="number"
+                                      inputMode={isNikel ? 'decimal' : 'numeric'}
+                                      enterKeyHint="next"
                                       data-banknot={d}
                                       aria-label={`${banknoteLabel(d)} ${isNikel ? 'tutarı' : 'adedi'}`}
                                       onKeyDown={banknottaEnter}
@@ -4361,7 +4366,7 @@ export default function App() {
 
               <div className="table-wrapper">
                 {positionTab === 'faturalar' ? (
-                  <table>
+                  <table className="tel-kart">
                     <thead>
                       <tr>
                         <th>Müşteri</th>
@@ -4385,11 +4390,11 @@ export default function App() {
                           const selectedAmount = typeFilter ? allocationAmountForType(allocs, typeFilter) : total
                           return (
                             <tr key={inv.code}>
-                              <td>{inv.customer.registeredName}</td>
-                              <td>{inv.customer.taxNumber}</td>
-                              <td>{formatMoney(total)}</td>
-                              <td>{typeFilter ? `${paymentTypeLabel(typeFilter)}: ${formatMoney(selectedAmount)}` : allocationSummary(allocs)}</td>
-                              <td>
+                              <td className="k-ad">{inv.customer.registeredName}</td>
+                              <td data-ad="Vergi no">{inv.customer.taxNumber}</td>
+                              <td className="k-tutar">{formatMoney(total)}</td>
+                              <td data-ad="Ödeme">{typeFilter ? `${paymentTypeLabel(typeFilter)}: ${formatMoney(selectedAmount)}` : allocationSummary(allocs)}</td>
+                              <td className="k-islem">
                                 <button className="btn btn-secondary" type="button" onClick={() => setEditingInvoice(inv)}>
                                   Düzenle
                                 </button>
@@ -4401,7 +4406,7 @@ export default function App() {
                     </tbody>
                   </table>
                 ) : (
-                  <table>
+                  <table className="tel-kart">
                     <thead>
                       <tr>
                         <th>Müşteri</th>
@@ -4423,11 +4428,11 @@ export default function App() {
                           const selectedAmount = typeFilter ? allocationAmountForType(r.allocs, typeFilter) : r.c.amount
                           return (
                             <tr key={r.key}>
-                              <td>{r.c.customer.registeredName}</td>
-                              <td>{typeFilter ? paymentTypeLabel(typeFilter) : r.c.paymentFormDescription ?? r.c.paymentFormCode ?? '-'}</td>
-                              <td>{formatMoney(selectedAmount)}</td>
-                              <td>{formatDateTr(r.c.issueDate)}</td>
-                              <td>
+                              <td className="k-ad">{r.c.customer.registeredName}</td>
+                              <td data-ad="Ödeme">{typeFilter ? paymentTypeLabel(typeFilter) : r.c.paymentFormDescription ?? r.c.paymentFormCode ?? '-'}</td>
+                              <td className="k-tutar">{formatMoney(selectedAmount)}</td>
+                              <td data-ad="Tarih">{formatDateTr(r.c.issueDate)}</td>
+                              <td className="k-islem">
                                 <button className="btn btn-secondary" type="button" onClick={() => setEditingPayment({ collection: r.c, key: r.key })}>
                                   Düzenle
                                 </button>

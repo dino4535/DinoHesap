@@ -180,7 +180,7 @@ function TutarKutusu(props: { id: string; deger: number; kilitli: boolean; onDeg
 function Hareketler(props: { satirlar: ManimReceiptRow[]; secili: (r: ManimReceiptRow) => boolean; onSec: (r: ManimReceiptRow) => void }) {
   return (
     <div className="netsis-satirlar yatan-hareketler">
-      <table className="netsis-tablo">
+      <table className="netsis-tablo tel-kart">
         <thead>
           <tr><th className="netsis-secim-kutusu"><span className="netsis-gizli">Seç</span></th><th>Zaman</th><th>Hesap</th><th>Açıklama</th><th>Dekont no</th><th className="td-num">Tutar</th></tr>
         </thead>
@@ -188,13 +188,13 @@ function Hareketler(props: { satirlar: ManimReceiptRow[]; secili: (r: ManimRecei
           {props.satirlar.map((r) => {
             const s = props.secili(r)
             return (
-              <tr key={hareketAnahtari(r)} className={s ? 'secili' : ''}>
+              <tr key={hareketAnahtari(r)} className={s ? 'secili' : ''} onClick={(e) => { if (!(e.target instanceof HTMLInputElement)) props.onSec(r) }}>
                 <td className="netsis-secim-kutusu"><input type="checkbox" checked={s} aria-label={`${r.receiptNo} numaralı ${formatMoney(r.amount)} dekontu`} onChange={() => props.onSec(r)} /></td>
-                <td>{formatDateTimeTr(r.receiptDate)}</td>
-                <td>{r.bankAccountLabel || '-'}</td>
-                <td className="yatan-aciklama">{r.explanation || r.correspondentLabel || '-'}</td>
-                <td>{r.receiptNo}</td>
-                <td className="td-num">{formatMoney(r.amount)}</td>
+                <td data-ad="Zaman">{formatDateTimeTr(r.receiptDate)}</td>
+                <td data-ad="Hesap">{r.bankAccountLabel || '-'}</td>
+                <td className="yatan-aciklama k-ad">{r.explanation || r.correspondentLabel || '-'}</td>
+                <td data-ad="Dekont no">{r.receiptNo}</td>
+                <td className="td-num k-tutar">{formatMoney(r.amount)}</td>
               </tr>
             )
           })}

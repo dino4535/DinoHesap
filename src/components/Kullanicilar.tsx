@@ -8,6 +8,8 @@ import type { Bildir } from './YonetimPage'
 
 const ekranlari = (u: UserRow) => u.roleCode === 'TEMSILCI' ? u.pozisyonlar.map((p) => `${p} hesabı`) : EKRANLAR.filter((e) => u.permissions[e.izin]).map((e) => e.ad)
 
+const EN_KISA_SIFRE = 8
+
 export function Kullanicilar(props: { userName: string; bildir: Bildir }) {
   const { userName, bildir } = props
   const [liste, setListe] = useState<UserRow[] | null>(null)
@@ -107,7 +109,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
     const permissions = { ...izin, canUserAdmin: rol === 'ADMIN' }
     const a = ad.trim()
     return kisi
-      ? calistir(() => updateUserAsAdmin({ userName, targetUserName: kisi.userName, roleCode: rol, isActive: aktif, permissions, pozisyonlar }), `${kisi.userName} güncellendi`)
+      ? calistir(() => updateUserAsAdmin({ userName, targetUserName: kisi.userName, roleCode: rol, isActive: aktif, permissions, pozisyonlar, password: sifre }), sifre ? `${kisi.userName} güncellendi, yeni şifresiyle girmesi gerekiyor` : `${kisi.userName} güncellendi`)
       : calistir(() => createUserAsAdmin({ userName, newUserName: a, password: sifre, roleCode: rol, permissions, pozisyonlar }), `${a} eklendi`)
   }
 
@@ -119,7 +121,13 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
           void kaydet()
         }}
       >
-        {kisi ? null : (
+        {kisi ? (
+          <div className="netsis-alan">
+            <label htmlFor="kullaniciSifre">Yeni şifre</label>
+            <input id="kullaniciSifre" type="password" value={sifre} onChange={(e) => setSifre(e.target.value)} autoComplete="new-password" placeholder="Değişmeyecekse boş bırakın" />
+            <span className="netsis-alt">En az {EN_KISA_SIFRE} karakter. Değişince {kendisi ? 'siz' : 'kullanıcı'} bütün cihazlarda yeniden giriş yapar.</span>
+          </div>
+        ) : (
           <div className="netsis-form">
             <div className="netsis-alan">
               <label htmlFor="kullaniciAd">Kullanıcı adı</label>
@@ -128,6 +136,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
             <div className="netsis-alan">
               <label htmlFor="kullaniciSifre">Şifre</label>
               <input id="kullaniciSifre" type="password" value={sifre} onChange={(e) => setSifre(e.target.value)} autoComplete="new-password" />
+              <span className="netsis-alt">En az {EN_KISA_SIFRE} karakter</span>
             </div>
           </div>
         )}
@@ -181,7 +190,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
           <div className="netsis-dugmeler">
             {kisi && !kendisi ? <button className="btn btn-secondary yonetim-sil" type="button" disabled={mesgul} onClick={() => setSilOnay(true)}>Sil</button> : null}
             <button className="btn btn-secondary" type="button" disabled={mesgul} onClick={props.onKapat}>Vazgeç</button>
-            <button className="btn btn-primary" type="submit" disabled={mesgul || (!kisi && (!ad.trim() || !sifre)) || (rol === 'TEMSILCI' && pozisyonlar.length === 0)}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
+            <button className="btn btn-primary" type="submit" disabled={mesgul || (!kisi && (!ad.trim() || !sifre)) || (sifre !== '' && sifre.length < EN_KISA_SIFRE) || (rol === 'TEMSILCI' && pozisyonlar.length === 0)}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
           </div>
         )}
       </form>

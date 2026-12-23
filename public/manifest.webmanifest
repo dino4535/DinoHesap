@@ -1,0 +1,13 @@
+{
+  "name": "Dino Hesap",
+  "short_name": "Dino Hesap",
+  "lang": "tr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/simge-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/simge-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

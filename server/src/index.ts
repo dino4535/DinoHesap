@@ -9,6 +9,7 @@ import fs from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
 import { ensureSchema } from './schema.js'
 import { SAYFA as MANIM_SAYFA, manimDeposu } from './manimDepo.js'
@@ -1041,9 +1042,11 @@ GROUP BY ${codeCol}
   return map
 }
 
-function hashPassword(password: string, salt: Buffer) {
-  return crypto.pbkdf2Sync(password, salt, 120_000, 32, 'sha256')
-}
+/** Sunucuyu bekletmeden hesaplar; arka arkaya giriş denemeleri diğer kullanıcıları yavaşlatmasın. */
+const hashPassword = (password: string, salt: Buffer) => promisify(crypto.pbkdf2)(password, salt, 120_000, 32, 'sha256')
+
+const EN_KISA_SIFRE = 8
+const SIFRE_KISA = `Şifre en az ${EN_KISA_SIFRE} karakter olmalı`
 
 type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF' | 'TEMSILCI'
 type ScreenPermissions = {
@@ -1195,8 +1198,9 @@ WHERE u.UserName = @UserName
       }
     | undefined
 
+  // Kullanıcı yoksa da aynı hesap yapılır; cevap süresinden hangi adların var olduğu anlaşılmasın.
+  const computed = await hashPassword(password, row?.PasswordSalt ?? Buffer.alloc(16))
   if (!row || !row.IsActive) return null
-  const computed = hashPassword(password, row.PasswordSalt)
   if (!crypto.timingSafeEqual(computed, row.PasswordHash)) return null
   const roleCode = normalizeRoleCode(String(row.RoleCode ?? (row.IsAdmin ? 'ADMIN' : 'SHEF')))
   const defaults = defaultPermissionsForRole(roleCode)
@@ -1223,7 +1227,7 @@ async function createUser(
   actorUserName: string | null,
 ) {
   const salt = crypto.randomBytes(16)
-  const hash = hashPassword(password, salt)
+  const hash = await hashPassword(password, salt)
   await pool
     .request()
     .input('UserName', mssql.NVarChar(64), userName)
@@ -1231,8 +1235,9 @@ async function createUser(
     .input('PasswordHash', mssql.VarBinary(32), hash)
     .input('IsAdmin', mssql.Bit, roleCode === 'ADMIN')
     .input('RoleCode', mssql.NVarChar(32), roleCode)
+    .input('SifreZamani', mssql.BigInt, Date.now())
     .query(
-      'INSERT INTO dbo.Users (UserName, PasswordSalt, PasswordHash, IsAdmin, RoleCode) VALUES (@UserName, @PasswordSalt, @PasswordHash, @IsAdmin, @RoleCode)',
+      'INSERT INTO dbo.Users (UserName, PasswordSalt, PasswordHash, IsAdmin, RoleCode, SifreZamani) VALUES (@UserName, @PasswordSalt, @PasswordHash, @IsAdmin, @RoleCode, @SifreZamani)',
     )
   await upsertUserPermissions(pool, userName, permissions, actorUserName)
 }
@@ -1283,20 +1288,20 @@ function signAuthPayload(payloadB64: string) {
 }
 
 function issueAuthToken(userName: string) {
-  const payload = { u: userName, exp: Date.now() + env.authTokenTtlMs }
+  const payload = { u: userName, iat: Date.now(), exp: Date.now() + env.authTokenTtlMs }
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
   return `${payloadB64}.${signAuthPayload(payloadB64)}`
 }
 
-function verifyAuthToken(token: string): string | null {
+function verifyAuthToken(token: string): { ad: string; verildi: number } | null {
   const [payloadB64, sig, extra] = token.split('.')
   if (!payloadB64 || !sig || extra !== undefined) return null
   if (!safeEqual(sig, signAuthPayload(payloadB64))) return null
   try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as { u?: unknown; exp?: unknown }
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as { u?: unknown; iat?: unknown; exp?: unknown }
     if (typeof payload.u !== 'string' || !payload.u.trim()) return null
     if (typeof payload.exp !== 'number' || payload.exp < Date.now()) return null
-    return payload.u
+    return { ad: payload.u, verildi: typeof payload.iat === 'number' ? payload.iat : 0 }
   } catch {
     return null
   }
@@ -1304,7 +1309,7 @@ function verifyAuthToken(token: string): string | null {
 
 // Pasif yapılan / silinen kullanıcının token'ı en geç bu süre sonra reddedilir.
 const ACTIVE_USER_CACHE_MS = 30_000
-const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; at: number }>()
+const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; sifreZamani: number; at: number }>()
 
 async function oturumDurumu(userName: string) {
   const key = userName.toLowerCase()
@@ -1313,13 +1318,15 @@ async function oturumDurumu(userName: string) {
   const pool = await getPool()
   const r = await requireActiveUser(pool, userName)
   const temsilci = r.roleCode === 'TEMSILCI' ? { pozisyonlar: (await pozisyonlariOku(pool)).get(key) ?? [] } : null
-  const durum = { active: r.active, temsilci, at: Date.now() }
+  const durum = { active: r.active, temsilci, sifreZamani: r.sifreZamani, at: Date.now() }
   activeUserCache.set(key, durum)
   return durum
 }
 
-// Basit giriş denemesi sınırlaması (IP + kullanıcı adı başına).
+// Giriş denemesi sınırı: bir adresten aynı kullanıcı adına 10, bütün adlara toplam 50 hatalı deneme.
+// Ada göre toplam sınır yoktur; dışarıdan biri başkasının girişini kilitleyemesin.
 const LOGIN_MAX_FAILURES = 10
+const LOGIN_MAX_FAILURES_PER_IP = 50
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const loginFailures = new Map<string, { count: number; resetAt: number }>()
 
@@ -1327,18 +1334,20 @@ function loginThrottleKey(req: express.Request, userName: string) {
   return `${req.ip ?? ''}|${userName.toLowerCase()}`
 }
 
-function isLoginThrottled(key: string) {
+function isLoginThrottled(key: string, sinir: number) {
   const e = loginFailures.get(key)
   if (!e) return false
   if (e.resetAt < Date.now()) {
     loginFailures.delete(key)
     return false
   }
-  return e.count >= LOGIN_MAX_FAILURES
+  return e.count >= sinir
 }
 
 function recordLoginFailure(key: string) {
   const now = Date.now()
+  // Süresi geçen kayıtlar birikmesin.
+  if (loginFailures.size > 5000) for (const [k, v] of loginFailures) if (v.resetAt < now) loginFailures.delete(k)
   const e = loginFailures.get(key)
   if (!e || e.resetAt < now) loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS })
   else e.count += 1
@@ -1373,12 +1382,13 @@ app.use('/api', async (req, res, next) => {
 
   const auth = String(req.header('authorization') ?? '')
   const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : ''
-  const userName = bearer ? verifyAuthToken(bearer) : null
+  const oturum = bearer ? verifyAuthToken(bearer) : null
+  const userName = oturum?.ad
 
   if (userName) {
     try {
       const durum = await oturumDurumu(userName)
-      if (!durum.active) {
+      if (!durum.active || (oturum?.verildi ?? 0) < durum.sifreZamani) {
         res.status(401).send('Oturum geçersiz')
         return
       }
@@ -1417,10 +1427,10 @@ async function requireActiveUser(pool: mssql.ConnectionPool, userName: string) {
   const r = await pool
     .request()
     .input('UserName', mssql.NVarChar(64), userName)
-    .query('SELECT TOP 1 IsActive, IsAdmin, RoleCode FROM dbo.Users WHERE UserName = @UserName')
-  const row = r.recordset?.[0] as { IsActive: boolean; IsAdmin: boolean; RoleCode: string | null } | undefined
+    .query('SELECT TOP 1 IsActive, IsAdmin, RoleCode, SifreZamani FROM dbo.Users WHERE UserName = @UserName')
+  const row = r.recordset?.[0] as { IsActive: boolean; IsAdmin: boolean; RoleCode: string | null; SifreZamani: string | number | null } | undefined
   const roleCode = normalizeRoleCode(String(row?.RoleCode ?? (row?.IsAdmin ? 'ADMIN' : 'SHEF')))
-  return { active: !!row?.IsActive, isAdmin: roleCode === 'ADMIN', roleCode }
+  return { active: !!row?.IsActive, isAdmin: roleCode === 'ADMIN', roleCode, sifreZamani: Number(row?.SifreZamani ?? 0) }
 }
 
 async function requireAdminUser(pool: mssql.ConnectionPool, userName: string) {
@@ -1738,7 +1748,8 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const throttleKey = loginThrottleKey(req, userName)
-    if (isLoginThrottled(throttleKey)) {
+    const ipKey = `${req.ip ?? ''}|`
+    if (isLoginThrottled(throttleKey, LOGIN_MAX_FAILURES) || isLoginThrottled(ipKey, LOGIN_MAX_FAILURES_PER_IP)) {
       res.status(429).send('Çok fazla hatalı deneme. Lütfen 15 dakika sonra tekrar deneyin.')
       return
     }
@@ -1748,6 +1759,7 @@ app.post('/api/auth/login', async (req, res) => {
     const info = await verifyUser(pool, userName, password)
     if (!info) {
       recordLoginFailure(throttleKey)
+      recordLoginFailure(ipKey)
       res.status(401).send('Hatalı kullanıcı adı/şifre')
       return
     }
@@ -1824,6 +1836,10 @@ app.post('/api/users', async (req, res) => {
     const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
     if (!userName || !password) {
       res.status(400).send('Eksik alan')
+      return
+    }
+    if (password.length < EN_KISA_SIFRE) {
+      res.status(400).send(SIFRE_KISA)
       return
     }
 
@@ -1957,6 +1973,12 @@ app.put('/api/users/:userName', async (req, res) => {
     const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
     const isActiveRaw = req.body?.isActive
     const isActive = typeof isActiveRaw === 'boolean' ? isActiveRaw : true
+    // Boşsa şifre değişmez. Yeni şifre verilince kullanıcının bütün cihazlardaki oturumu kapanır.
+    const yeniSifre = typeof req.body?.password === 'string' ? req.body.password : ''
+    if (yeniSifre && yeniSifre.length < EN_KISA_SIFRE) {
+      res.status(400).send(SIFRE_KISA)
+      return
+    }
     const pozisyonlar = pozisyonListesi(req.body?.pozisyonlar)
     if (roleCode === 'TEMSILCI' && pozisyonlar.length === 0) {
       res.status(400).send('Temsilci için en az bir pozisyon seçin')
@@ -1976,6 +1998,16 @@ SET
   IsActive = @IsActive
 WHERE UserName = @UserName
 `)
+    if (yeniSifre) {
+      const salt = crypto.randomBytes(16)
+      await pool
+        .request()
+        .input('UserName', mssql.NVarChar(64), targetUserName)
+        .input('Salt', mssql.VarBinary(16), salt)
+        .input('Hash', mssql.VarBinary(32), await hashPassword(yeniSifre, salt))
+        .input('SifreZamani', mssql.BigInt, Date.now())
+        .query('UPDATE dbo.Users SET PasswordSalt = @Salt, PasswordHash = @Hash, SifreZamani = @SifreZamani WHERE UserName = @UserName')
+    }
 
     await upsertUserPermissions(pool, targetUserName, permissions, actor)
     await pozisyonlariYaz(pool, targetUserName, roleCode === 'TEMSILCI' ? pozisyonlar : [])

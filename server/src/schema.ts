@@ -21,6 +21,10 @@ BEGIN
   ALTER TABLE dbo.Users ADD IsAdmin BIT NOT NULL CONSTRAINT DF_Users_IsAdmin DEFAULT (0);
 END
 
+-- Şifrenin verildiği an (epoch ms); daha önce açılmış oturumlar geçersizdir.
+IF COL_LENGTH('dbo.Users', 'SifreZamani') IS NULL
+  ALTER TABLE dbo.Users ADD SifreZamani BIGINT NULL;
+
 IF COL_LENGTH('dbo.Users', 'RoleCode') IS NULL
 BEGIN
   ALTER TABLE dbo.Users ADD RoleCode NVARCHAR(32) NULL;

@@ -54,6 +54,23 @@ services:
       # Geri alınan belgelerin Netsis'ten silinmeden önceki satırları
       - ./netsis-yedek:/yedek
 
+  # Dış ağ için https kapısı; .env içinde SITE_ADRESI yazılınca kur.sh açar. Sertifikayı kendisi alır ve yeniler.
+  https:
+    <<: *ortak
+    profiles: [https]
+    image: caddy:2-alpine
+    environment:
+      SITE_ADRESI: ${SITE_ADRESI:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sertifika:/data
+    depends_on:
+      web:
+        condition: service_healthy
+
   web:
     <<: *ortak
     build: .
@@ -67,3 +84,6 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+volumes:
+  sertifika:

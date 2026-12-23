@@ -46,7 +46,18 @@ Gerekenler: Docker Engine ve Compose eklentisi (https://docs.docker.com/engine/i
 - **Eski SQL Server:** Netsis bağlantısı "SSL Handshake" ya da "pre-login" hatası verirse `.env` içinde `NETSIS_OPENSSL_CONF` satırını açıp `./kur.sh` çalıştırın.
 - **Yedek:** `DinoHesap` veritabanını, `.env` dosyasını ve `netsis-yedek` klasörünü yedekleyin.
 - **Günlükler:** `docker compose logs --tail 100 api` (ya da `aktarim`, `web`).
-- **Dış ağdan kullanım:** bağlantı şifresizdir (http). İnternete açmadan önce önüne HTTPS sağlayan bir sunucu koyun ya da VPN kullanın.
+- **Dış ağdan kullanım:** aşağıdaki bölüme bakın. `8090` bağlantı noktasını (http) internete açmayın.
+
+### Telefondan, dış ağdan giriş (https)
+Temsilciler ofis dışından girecekse:
+
+1. **Alan adı:** bir alt alan adını (örneğin `hesap.firmaniz.com`) A kaydıyla ofisin sabit dış IP adresine yönlendirin.
+2. **Modem:** dışarıdan gelen 80 ve 443'ü Ubuntu sunucusuna yönlendirin. Başka bağlantı noktası açmayın.
+3. **Ayar:** `.env` içinde `SITE_ADRESI=hesap.firmaniz.com` yazıp `./kur.sh` çalıştırın. Sertifika ücretsiz alınır (Let's Encrypt) ve kendiliğinden yenilenir. `SITE_ADRESI` boşaltılıp `./kur.sh` çalıştırılınca dış erişim kapanır.
+
+Sunucuda 80 ya da 443 doluysa `.env` içindeki `HTTP_PORT` ve `HTTPS_PORT` değerlerini değiştirin, modemde 80 ve 443'ü o numaralara yönlendirin. Ofis içi `http://sunucu:8090` adresi çalışmaya devam eder.
+
+Telefonda adresi açtıktan sonra tarayıcı menüsünden **Ana ekrana ekle** denirse uygulama kendi simgesiyle açılır. Telefon kaybolursa Yönetim > Kullanıcılar'da kullanıcıya yeni şifre verin ya da girişini kapatın; açık oturumu en geç 30 saniyede düşer.
 
 ## Kullanıcı rolleri
 - **Admin:** her şey; hesabı yeniden açma, aktarımı geri alma, ayarlar ve veri silme.

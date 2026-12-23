@@ -745,11 +745,13 @@ export async function updateUserAsAdmin(args: {
   isActive: boolean
   permissions: ScreenPermissions
   pozisyonlar: string[]
+  /** Boşsa şifre değişmez. */
+  password: string
 }): Promise<{ ok: boolean; message?: string }> {
   const res = await fetch(`/api/users/${encodeURIComponent(args.targetUserName)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-user': args.userName },
-    body: JSON.stringify({ roleCode: args.roleCode, isActive: args.isActive, permissions: args.permissions, pozisyonlar: args.pozisyonlar }),
+    body: JSON.stringify({ roleCode: args.roleCode, isActive: args.isActive, permissions: args.permissions, pozisyonlar: args.pozisyonlar, password: args.password }),
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')

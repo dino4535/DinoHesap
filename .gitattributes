@@ -6,4 +6,5 @@
 *.yml text eol=lf
 *.mjs text eol=lf
 Dockerfile text eol=lf
+Caddyfile text eol=lf
 .env.example text eol=lf

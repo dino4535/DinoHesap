@@ -1,0 +1,12 @@
+{
+	admin off
+}
+
+{$SITE_ADRESI} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:80 {
+		# Kurulum anahtarı dış ağdan kullanılamaz.
+		header_up -x-admin-secret
+	}
+}

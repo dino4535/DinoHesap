@@ -3521,7 +3521,7 @@ body.rapor-acik { overflow: hidden; }
 .yatan-secim .netsis-alan { width: 220px; }
 .yatan-secim input { flex: 1; max-width: 360px; }
 .yatan-hareketler { max-height: 330px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.yatan-hareketler tbody tr { cursor: default; }
+.yatan-hareketler tbody tr { cursor: pointer; }
 .yatan-aciklama { max-width: 340px; overflow-wrap: anywhere; }
 .yatan-secilen { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); }
 .yatan-secilen ul { display: flex; flex-direction: column; gap: 14px; list-style: none; }

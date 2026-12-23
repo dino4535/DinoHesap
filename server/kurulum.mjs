@@ -37,7 +37,7 @@ export async function ilkYonetici(api, anahtar, vazgec = () => process.exit(1)) 
   let ad = ''
   let sifre = ''
   while (!ad) ad = await k.sor('Kullanıcı adı: ')
-  while (sifre.length < 6) sifre = await k.sor('Şifre (en az 6 karakter): ', true)
+  while (sifre.length < 8) sifre = await k.sor('Şifre (en az 8 karakter): ', true)
   k.kapat()
   const y = await fetch(`${api}/api/users`, { method: 'POST', headers: h, body: JSON.stringify({ userName: ad, password: sifre, roleCode: 'ADMIN' }) })
   if (!y.ok) throw new Error(`Kullanıcı oluşturulamadı: ${await y.text()}`)
