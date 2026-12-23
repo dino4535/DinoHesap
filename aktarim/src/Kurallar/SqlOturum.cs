@@ -430,17 +430,25 @@ namespace DinoAktarim
                 ("DOVIZ_TURU", 0), ("DOVIZ_TUTAR", 0), ("RAPOR_KODU", " "), ("F9SC", " "), ("HAREKET_TURU", tur), ("MIKTAR", 0), ("KAPATILMIS_TUTAR", 0), ("ODEME_GUNU", odemeGunu), ("FIRMA_DOVIZ_TIPI", 0), ("FIRMA_DOVIZ_TUTARI", 0),
                 ("PLASIYER_KODU", plasiyer), ("ENT_REF_KEY", anahtar), ("RAPOR_KODU2", " "), ("DUZELTMETARIHI", DateTime.Now), ("PROJE_KODU", _s.Proje), ("ONAYTIPI", "A"), ("ONAYNUM", 0), ("BAGLANTI_NO", 0), ("S_YEDEK2", isaret));
 
-        void KasaYaz(string kasa, DateTime t, string fisNo, string tip, string aciklama, decimal tutar, string cari, string plasiyer, string anahtar, string isaret, string gecerli)
+        void KasaYaz(string kasa, DateTime t, string fisNo, string tip, string aciklama, decimal tutar, string cari, string plasiyer, string anahtar, string isaret, string gecerli, string yon = "G")
         {
             var simdi = DateTime.Now;
             object zaman = null;
             if (Sema("TBLKASA").TryGetValue("ZAMAN", out var z)) zaman = z.Tip.Contains("date") ? (object)simdi : z.Uzunluk >= 8 ? simdi.ToString("HH:mm:ss") : z.Uzunluk >= 5 ? simdi.ToString("HH:mm") : null;
-            Ekle("TBLKASA", ("KSMAS_KOD", kasa), ("TARIH", t), ("FISNO", fisNo), ("IO", "G"), ("TIP", tip), ("ACIKLAMA", Sigdir("TBLKASA", "ACIKLAMA", aciklama)), ("TUTAR", tutar), ("CARI_MUH", "C"), ("KOD", cari), ("DOVIZTUT", 0), ("KUR", 0),
+            Ekle("TBLKASA", ("KSMAS_KOD", kasa), ("TARIH", t), ("FISNO", fisNo), ("IO", yon), ("TIP", tip), ("ACIKLAMA", Sigdir("TBLKASA", "ACIKLAMA", aciklama)), ("TUTAR", tutar), ("CARI_MUH", "C"), ("KOD", cari), ("DOVIZTUT", 0), ("KUR", 0),
                 ("PLASIYER_KODU", plasiyer), ("KULL_ID", 17), ("SUBE_KODU", KasaSubesi), ("PROJE_KODU", _s.Proje), ("KAYITYAPANKUL", Kullanici), ("KAYITTARIHI", simdi), ("ONAYTIPI", "A"), ("ONAYNUM", 0), ("KAYNAK", "0"),
                 ("ENTEGREFKEY", anahtar), ("KRTSOZMASINCKEYNO", 0), ("TAKSIT", 0), ("GECERLI", gecerli), ("YEDEK2", isaret), ("ZAMAN", zaman));
         }
 
         // ---- tahsilat
+
+        /// <summary>Saniyeye dayanan Netsis anahtarı; aynı cari için kullanılmışsa sonraki saniyeye geçer (başka oturum aynı saniyede yazmış olabilir).</summary>
+        string YeniKasaAnahtari(string on, string isaret, string cari)
+        {
+            var an = DateTime.Now; if (an <= _sonAnahtar.AddSeconds(1)) an = _sonAnahtar.AddSeconds(1);
+            string anahtar; while (Sayi("SELECT COUNT(*) FROM TBLCAHAR WHERE CARI_KOD=@0 AND ENT_REF_KEY=@1", cari, anahtar = $"{on}{isaret}{an.Hour}:{an.Minute}:{an.Second}{cari}") > 0) an = an.AddSeconds(1);
+            _sonAnahtar = an; return anahtar;
+        }
 
         public void TahsilatYaz(NetsisTahsilat t, bool kaydet) => Butun(kaydet, () => TahsilatIsle(t));
 
@@ -449,10 +457,9 @@ namespace DinoAktarim
             if (Sayi("SELECT COUNT(*) FROM TBLKASA WHERE KSMAS_KOD=@0 AND FISNO=@1 AND KOD=@2 AND IO='G' AND TARIH>=@3 AND TARIH<@4", t.KasaKodu, t.FisNo, t.CariKod, t.Tarih.Date, t.Tarih.Date.AddDays(1)) > 0) throw new ZatenKayitliHatasi("Kasada kayıtlı");
             var gun = t.Tarih.Date; var isaret = Isaret(gun, _s.Sube);
             // Anahtar kasa, cari ve fiş satırlarını bağlar. Eski programda aynı saniyedeki tahsilatlar aynı anahtarı alabiliyordu.
-            var an = DateTime.Now; if (an <= _sonAnahtar.AddSeconds(1)) an = _sonAnahtar.AddSeconds(1); _sonAnahtar = an;
-            var anahtar = $"06CG{isaret}{an.Hour}:{an.Minute}:{an.Second}{t.CariKod}";
+            var anahtar = YeniKasaAnahtari("06CG", isaret, t.CariKod);
             var musteri = Metin("SELECT M_KOD FROM TBLCASABIT WHERE CARI_KOD=@0", t.CariKod); HesapAdi(musteri, "Cari " + t.CariKod, sakla: false);
-            KasaYaz(t.KasaKodu, gun, t.FisNo, "C", $"{t.FaturaNo} {t.CariAd} NTAH.", t.Tutar, t.CariKod, t.Plasiyer, anahtar, isaret, "H");
+            KasaYaz(t.KasaKodu, gun, t.FisNo, "C", $"{t.FaturaNo} {t.CariAd} NTAH.".TrimStart(), t.Tutar, t.CariKod, t.Plasiyer, anahtar, isaret, "H");
             CariHareket(KasaSubesi, t.CariKod, gun, gun, t.FisNo, t.Aciklama, 0, t.Tutar, "D", 0, t.Plasiyer, anahtar, isaret);
             FisYaz(KasaSubesi, gun, "KASA TAHSILATLARI", "T", "Kasa", t.FisNo, anahtar, "KB", false, isaret, new List<FisSatiri>
             {
@@ -461,7 +468,42 @@ namespace DinoAktarim
             });
         }
 
+        public HashSet<string> KasaCikislari(IEnumerable<string> nolar) => new HashSet<string>(
+            Parcali("SELECT ISNULL(FISNO,''), ISNULL(KOD,'') FROM TBLKASA WHERE IO='C' AND TIP='C' AND FISNO IN ({0})", nolar).Select(r => ((string)r[0]).Trim() + "|" + ((string)r[1]).Trim()), StringComparer.OrdinalIgnoreCase);
+
+        public void KasaCikisYaz(NetsisTahsilat t, bool kaydet) => Butun(kaydet, () => KasaCikisIsle(t));
+
+        /// <summary>
+        /// Kasadan cariye çıkış. IO, TIP, GECERLI ve fiş tipi (E: tediye) Netsis şema açıklamalarındandır; 06CC anahtarı ile KA hareket kodu
+        /// tahsilattaki 06CG ve KB kalıbından çıkarılmıştır, KasaCikisDogrula ile Netsis'in kendi kaydına karşı denetlenir.
+        /// </summary>
+        void KasaCikisIsle(NetsisTahsilat t)
+        {
+            if (KasaCikislari(new[] { t.FisNo }).Contains(t.FisNo + "|" + t.CariKod)) throw new ZatenKayitliHatasi("Kasada kayıtlı");
+            var gun = t.Tarih.Date; var isaret = Isaret(gun, _s.Sube);
+            var anahtar = YeniKasaAnahtari("06CC", isaret, t.CariKod);
+            var personel = Metin("SELECT M_KOD FROM TBLCASABIT WHERE CARI_KOD=@0", t.CariKod); HesapAdi(personel, "Cari " + t.CariKod, sakla: false);
+            KasaYaz(t.KasaKodu, gun, t.FisNo, "C", t.Aciklama, t.Tutar, t.CariKod, t.Plasiyer, anahtar, isaret, "H", "C");
+            CariHareket(KasaSubesi, t.CariKod, gun, gun, t.FisNo, t.Aciklama, t.Tutar, 0, "D", 0, t.Plasiyer, anahtar, isaret);
+            FisYaz(KasaSubesi, gun, "KASA ODEMELERI", "E", "Kasa", t.FisNo, anahtar, "KA", false, isaret, new List<FisSatiri>
+            {
+                new FisSatiri { Hesap = personel, Ba = "1", Tutar = t.Tutar, Aciklama = Kurallar.Kes(t.CariAd, 50) },
+                new FisSatiri { Hesap = KasaHesabi(t.KasaKodu), Ba = "2", Tutar = t.Tutar, Aciklama = t.Aciklama }
+            });
+        }
+
         // ---- silme
+
+        /// <summary>Bu programın yazdığı kasa hareketinin anahtarı; yoksa null. Başka programın kaydını döndürmez.</summary>
+        public string KasaAnahtari(string fisNo, string cari)
+        {
+            var l = Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE TIP='C' AND FISNO=@0 AND KOD=@1 AND KAYITYAPANKUL=@2 AND (ENTEGREFKEY LIKE '06CG%' OR ENTEGREFKEY LIKE '06CC%')" + (Sema("TBLKASA").ContainsKey("GECERLI") ? " AND GECERLI='H'" : ""), fisNo, cari, Kullanici).Select(r => ((string)r[0]).Trim()).Distinct().ToList();
+            if (l.Count > 1) throw new AktarimHatasi($"{fisNo} fişi kasada birden fazla. Netsis ekranından silin."); return l.FirstOrDefault();
+        }
+        /// <summary>Fatura bu programın işaretini taşıyor mu? Eski program da aynı kullanıcı adıyla yazdığı için ayrıca bakılır.</summary>
+        public bool BizimFatura(string no, string cari) => Sema("TBLFATUIRS").ContainsKey("EXTERNALAPPID")
+            ? Sayi("SELECT COUNT(*) FROM TBLFATUIRS WHERE FTIRSIP='1' AND FATIRS_NO=@0 AND CARI_KODU=@1 AND EXTERNALAPPID=@2", no, cari, UygulamaKimligi) > 0
+            : Sayi("SELECT COUNT(*) FROM TBLMUHFIS F JOIN TBLMUHMAS M ON M.SUBE_KODU=F.SUBE_KODU AND M.AY_KODU=F.AY_KODU AND M.MAS_FISNO=F.FISNO" + YilEsit("M", "F") + " WHERE F.ENTEGREFKEY=@0 AND M.MASACIK2=@1", "011" + no + cari, UygulamaKimligi) > 0;
 
         string YilEsit(string a, string b) => Sema("TBLMUHFIS").ContainsKey("YIL_KODU") && Sema("TBLMUHMAS").ContainsKey("YIL_KODU") ? $" AND {a}.YIL_KODU={b}.YIL_KODU" : "";
 

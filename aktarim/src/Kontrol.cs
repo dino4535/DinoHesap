@@ -16,6 +16,10 @@ namespace DinoAktarim
         public SatisDosyasi Dosya; public List<PozisyonIstegi> Pozisyonlar = new List<PozisyonIstegi>();
     }
 
+    public class AktarimIstegi : KontrolIstegi { /// <summary>Uyarılı belgeler de yazılsın mı? Kullanıcının açık isteğidir.</summary>
+        public bool Uyarililar; }
+    public class GeriAlIstegi { public string Sirket; public SubeAyari Sube; public List<BelgeAnahtari> Belgeler = new List<BelgeAnahtari>(); }
+
     public class KontrolSatiri { public string Tur, BelgeNo, CariKod, CariAd, Islem, OdemeTipi, Durum, Mesaj, Degisiklik; public decimal Tutar, Kasa; }
     public class PozisyonSonucu
     {
@@ -36,7 +40,16 @@ namespace DinoAktarim
             return on + tarih.ToString("yyMMdd") + Convert.ToHexString(h).Substring(0, 7);
         }
 
-        public static KontrolSonucu Calistir(KontrolIstegi i, INetsisOturum netsis, Ayarlar a)
+        /// <summary>Kontrol edilmiş günün satırları; aktarım aynı satırlarla sürer.</summary>
+        internal sealed class Gun
+        {
+            public KontrolSonucu Sonuc; public AktarimServisi Servis; public List<FaturaSatiri> Faturalar; public List<TahsilatSatiri> Tahsilatlar;
+            public List<(string poz, EkKayit e, TahsilatSatiri s)> Ekler; public Dictionary<EkKayit, KontrolSatiri> Aciklar = new Dictionary<EkKayit, KontrolSatiri>();
+        }
+
+        public static KontrolSonucu Calistir(KontrolIstegi i, INetsisOturum netsis, Ayarlar a) => Coz(i, netsis, a).Sonuc;
+
+        internal static Gun Coz(KontrolIstegi i, INetsisOturum netsis, Ayarlar a)
         {
             a.OdemeKodlari = i.OdemeKodlari ?? new Dictionary<OdemeTipi, string>(); i.Sube.BosHesaplariDoldur(); var sonuc = new KontrolSonucu { Sirket = i.Sirket };
             var degisim = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
@@ -62,6 +75,7 @@ namespace DinoAktarim
             }
             var sv = new AktarimServisi(netsis, a, i.Sube, i.Sirket); sv.Kontrol(f, t);
             if (sv.FiyatFarklari.Count > 0) sonuc.Uyarilar.Add("Stok kartındaki Satış Fiyatı 4 dosyadan farklı: " + string.Join("; ", sv.FiyatFarklari.Take(10).Select(x => $"{x.Key} Netsis {x.Value.netsis:N2}, dosya {x.Value.dosya:N2}")) + (sv.FiyatFarklari.Count > 10 ? $" ve {sv.FiyatFarklari.Count - 10} ürün daha" : ""));
+            var gun = new Gun { Sonuc = sonuc, Servis = sv, Faturalar = f, Tahsilatlar = t, Ekler = ek }; var cikislar = netsis.KasaCikislari(ek.Where(x => x.e.Tip == Acik).Select(x => FisNo(x.e, i.Tarih)).ToList());
             var acikCariler = netsis.Cariler(ek.Where(x => x.e.Tip == Acik && !string.IsNullOrWhiteSpace(x.e.CariKod)).Select(x => x.e.CariKod.Trim()).Distinct().ToList());
 
             foreach (var p in i.Pozisyonlar)
@@ -74,8 +88,8 @@ namespace DinoAktarim
                     if (s != null) { r.Satirlar.Add(Satir("duzeltme", s, s.Tutar, degisim, e, null)); continue; }
                     var y = new KontrolSatiri { Tur = "duzeltme", CariKod = e.CariKod?.Trim(), CariAd = e.CariAd, Tutar = Math.Abs(e.Tutar) }; r.Satirlar.Add(y);
                     if (e.Tip != Acik) { y.Islem = e.Tip == "HATALI_TAHSILAT" ? "Hatalı tahsilat" : "Diğer düzeltme"; y.Durum = Durum.Haric.ToString(); y.Mesaj = "Netsis'e yazılmaz"; continue; }
-                    y.BelgeNo = FisNo(e, i.Tarih); y.Islem = "Temsilci açığı (kasa çıkışı)"; y.Kasa = -y.Tutar;
-                    (y.Durum, y.Mesaj) = string.IsNullOrEmpty(y.CariKod) ? (Durum.Hata.ToString(), "Personel carisi seçilmemiş") : acikCariler.Contains(y.CariKod) ? (Durum.Hazir.ToString(), "") : (Durum.Hata.ToString(), "Cari Netsis'te yok");
+                    y.BelgeNo = FisNo(e, i.Tarih); y.Islem = "Temsilci açığı (kasa çıkışı)"; y.Kasa = -y.Tutar; gun.Aciklar[e] = y;
+                    (y.Durum, y.Mesaj) = string.IsNullOrEmpty(y.CariKod) ? (Durum.Hata.ToString(), "Personel carisi seçilmemiş") : cikislar.Contains(y.BelgeNo + "|" + y.CariKod) ? (Durum.Aktarilmis.ToString(), "Kasada kayıtlı") : acikCariler.Contains(y.CariKod) ? (Durum.Hazir.ToString(), "") : (Durum.Hata.ToString(), "Cari Netsis'te yok");
                 }
                 // Torba, müşteriden alınması gereken nakittir: temsilci açığı ve fazlası dışında kasaya girenlerin toplamı.
                 bool Temsilci(KontrolSatiri y) => y.Tur == "duzeltme" && (y.Kasa < 0 || (y.BelgeNo ?? "").StartsWith("TF"));
@@ -84,7 +98,7 @@ namespace DinoAktarim
                 if (!r.TorbaTutuyor) r.Sorunlar.Add($"Torba {p.Torba:N2}, kasaya yazılacak {r.KasayaYazilacak:N2}: {p.Torba - r.KasayaYazilacak:N2} fark var");
                 r.Durumlar = r.Satirlar.GroupBy(y => y.Durum).ToDictionary(g => g.Key, g => g.Count());
             }
-            return sonuc;
+            return gun;
         }
 
         static KontrolSatiri Satir(string tur, Satir s, decimal kasa, Dictionary<object, string> degisim, object kaynak, string odemeTipi) => new KontrolSatiri

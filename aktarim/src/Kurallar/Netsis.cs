@@ -79,6 +79,10 @@ namespace DinoAktarim
         void CariAc(YeniCari cari);
         FaturaSonucu FaturaIsle(NetsisFatura fatura, bool kaydet);
         void TahsilatYaz(NetsisTahsilat tahsilat, bool kaydet);
+        /// <summary>Verilen fiş numaralarıyla kasadan cariye yapılmış çıkışlar, "fiş|cari" biçiminde.</summary>
+        HashSet<string> KasaCikislari(IEnumerable<string> fisNolar);
+        /// <summary>Kasadan cariye çıkış: cari borçlanır (temsilci açığı).</summary>
+        void KasaCikisYaz(NetsisTahsilat cikis, bool kaydet);
         /// <summary>Aktarımdan önce topluca okunabilecek bilgileri okur.</summary>
         void Hazirla(IEnumerable<NetsisFatura> faturalar);
         /// <summary>Mükerrer kontrolünü kayıt işleminin içinde yapıyor mu? Yapıyorsa ayrıca sorulmaz.</summary>

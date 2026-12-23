@@ -17,12 +17,15 @@ namespace DinoAktarim
         static readonly Regex Degisken = new Regex("TARIH|TUTAR|ACIKLAMA|ACIK\\d|MASACIK|ISIM|UNVAN|^KOD$|CARI_KOD|CARIKOD|CKOD|HES_KOD|PLASIYER|PLA_KODU|KAYITYAPANKUL|DUZELTME|GUID|INC_?KEY|SIRA$|^BORC$|^ALACAK$|BAKIYE|AY_KODU|YIL_KODU|KULL_ID|ZAMAN|YEDEK2$|EXTERNAL|EVRAK|STOK_KODU|MIKTAR|GCMIK|STHAR_NF|STHAR_BF|_ISK|KDV$|TOPLAM|BRUT|XML|VKN|VERGI|SHA|UUID|ODEMEGUNU|ODEME_GUNU|ODEGUN|DOVTUT", RegexOptions.IgnoreCase);
         static readonly Regex Bicimli = new Regex("ENTEGREFKEY|ENT_REF_KEY|FISNO|BELGE_NO|FATIRS_?NO", RegexOptions.IgnoreCase);
 
-        public List<string> TahsilatDogrula(NetsisTahsilat t)
+        public List<string> TahsilatDogrula(NetsisTahsilat t) => KasaDogrula(t, "G", "tahsilat", () => TahsilatIsle(t));
+        public List<string> KasaCikisDogrula(NetsisTahsilat t) => KasaDogrula(t, "C", "kasa çıkışı", () => KasaCikisIsle(t));
+
+        List<string> KasaDogrula(NetsisTahsilat t, string yon, string ad, Action yaz)
         {
-            var l = Satirlar($"SELECT TOP ({OrnekSayisi}) ENTEGREFKEY FROM TBLKASA WHERE IO='G' AND TIP='C' AND CARI_MUH='C' AND KSMAS_KOD=@0 AND ISNULL(KAYITYAPANKUL,'') NOT LIKE 'DINOSOF%' AND ISNULL(ENTEGREFKEY,'')<>'' ORDER BY SIRA DESC", t.KasaKodu).Select(r => ((string)r[0]).Trim()).ToList(); var kaynak = $"{t.KasaKodu} kasasındaki";
-            if (l.Count < 3) { l = Satirlar($"SELECT TOP ({OrnekSayisi}) ENTEGREFKEY FROM TBLKASA WHERE IO='G' AND TIP='C' AND CARI_MUH='C' AND ISNULL(KAYITYAPANKUL,'') NOT LIKE 'DINOSOF%' AND ISNULL(ENTEGREFKEY,'')<>'' ORDER BY SIRA DESC").Select(r => ((string)r[0]).Trim()).ToList(); kaynak = "bütün kasalardaki"; }
-            if (l.Count == 0) return new List<string> { "Karşılaştırma yapılamadı: bu şirkette Netsis ekranından girilmiş cari tahsilat bulunamadı. Netsis'te bir kasa tahsilatı girip yeniden deneyin." };
-            return Dogrula($"Netsis'in {kaynak} son {l.Distinct().Count()} cari tahsilatı", l.Distinct().ToList(), null, () => { TahsilatIsle(t); return Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE FISNO=@0 AND KOD=@1 AND TIP='C' AND KAYITYAPANKUL=@2", t.FisNo, t.CariKod, Kullanici).Select(r => ((string)r[0]).Trim()).ToList(); }, null);
+            var l = Satirlar($"SELECT TOP ({OrnekSayisi}) ENTEGREFKEY FROM TBLKASA WHERE IO='{yon}' AND TIP='C' AND CARI_MUH='C' AND KSMAS_KOD=@0 AND ISNULL(KAYITYAPANKUL,'') NOT LIKE 'DINOSOF%' AND ISNULL(ENTEGREFKEY,'')<>'' ORDER BY SIRA DESC", t.KasaKodu).Select(r => ((string)r[0]).Trim()).ToList(); var kaynak = $"{t.KasaKodu} kasasındaki";
+            if (l.Count < 3) { l = Satirlar($"SELECT TOP ({OrnekSayisi}) ENTEGREFKEY FROM TBLKASA WHERE IO='{yon}' AND TIP='C' AND CARI_MUH='C' AND ISNULL(KAYITYAPANKUL,'') NOT LIKE 'DINOSOF%' AND ISNULL(ENTEGREFKEY,'')<>'' ORDER BY SIRA DESC").Select(r => ((string)r[0]).Trim()).ToList(); kaynak = "bütün kasalardaki"; }
+            if (l.Count == 0) return new List<string> { $"Karşılaştırma yapılamadı: bu şirkette Netsis ekranından girilmiş cariye {ad} bulunamadı. Netsis'te bir tane girip yeniden deneyin." };
+            return Dogrula($"Netsis'in {kaynak} son {l.Distinct().Count()} cari {ad} kaydı", l.Distinct().ToList(), null, () => { yaz(); return Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE IO=@3 AND FISNO=@0 AND KOD=@1 AND TIP='C' AND KAYITYAPANKUL=@2", t.FisNo, t.CariKod, Kullanici, yon).Select(r => ((string)r[0]).Trim()).ToList(); }, null);
         }
 
         public List<string> FaturaDogrula(NetsisFatura f)

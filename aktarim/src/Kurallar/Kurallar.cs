@@ -215,6 +215,9 @@ namespace DinoAktarim
 
         public static NetsisTahsilat Cevir(TahsilatSatiri s, SubeAyari sube)
         {
+            // Hesap kapatma düzeltmesi: bağlı faturası yoktur.
+            if (string.IsNullOrWhiteSpace(s.Kaynak.INVOICE_CODE))
+                return new NetsisTahsilat { FisNo = s.BelgeNo, KasaKodu = sube.Kasa, Proje = sube.Proje, CariKod = s.CariKod, CariAd = s.CariAd, FaturaNo = "", Plasiyer = s.Kaynak.POSITION?.CODE?.Trim(), Tarih = s.Tarih.Date, Tutar = s.Tutar, Aciklama = Kes(s.Tur, 50) };
             // INVOICE_CODE: yyyyMMdd_PLASIYER_FATURANO
             var p = (s.Kaynak.INVOICE_CODE ?? "").Split('_');
             var faturaNo = p.Length == 3 ? p[2] : s.Kaynak.INVOICE_CODE;
