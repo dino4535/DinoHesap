@@ -11,7 +11,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
 import { ensureSchema } from './schema.js'
+import { SAYFA as MANIM_SAYFA, manimDeposu } from './manimDepo.js'
 import { cariVeritabaniOku } from './netsis.js'
+import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
@@ -617,10 +619,25 @@ function isManimTokenExpiredResponse(status: number, bodyText: string) {
   return t.includes('jwtexpirederror') || t.includes('jwt expired') || t.includes('token expired')
 }
 
+/** Banka yoğunken (429, 5xx) ya da bağlantı koptuğunda kısa aralıkla iki kez daha dener. */
+async function manimIstek(url: string, headers: Record<string, string>) {
+  for (let deneme = 0; ; deneme++) {
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
+      if (deneme >= 2 || (res.status !== 429 && res.status < 500)) return res
+      await res.body?.cancel()
+    } catch (e) {
+      if (e instanceof Error && e.name === 'TimeoutError') throw new Error('Manim 20 saniyede cevap vermedi')
+      if (deneme >= 2) throw new Error('Manim ile bağlantı kurulamadı')
+    }
+    await new Promise((r) => setTimeout(r, 400 * (deneme + 1)))
+  }
+}
+
 async function manimFetchJson<T>(url: string): Promise<T> {
   const run = async () => {
     const headers = await manimRemoteHeaders()
-    const res = await fetch(url, { headers })
+    const res = await manimIstek(url, headers)
     const text = await res.text().catch(() => '')
     const parsed = (() => {
       try {
@@ -643,12 +660,18 @@ async function manimFetchJson<T>(url: string): Promise<T> {
   return first.parsed as T
 }
 
-async function manimFetchJsonWithFallback<T>(urls: string[]): Promise<T> {
-  const candidates = uniqueStrings(urls)
+/** Son çalışan adres; her istekte yanlış adres yeniden denenmesin. */
+let manimCalisanAdres = ''
+
+async function manimFetchJsonWithFallback<T>(endpoint: string): Promise<T> {
+  const adresler = manimBaseUrlCandidates()
+  const sirali = adresler.includes(manimCalisanAdres) ? uniqueStrings([manimCalisanAdres, ...adresler]) : adresler
   let last404Error = ''
-  for (const url of candidates) {
+  for (const adres of sirali) {
     try {
-      return await manimFetchJson<T>(url)
+      const r = await manimFetchJson<T>(combineManimUrl(adres, endpoint))
+      manimCalisanAdres = adres
+      return r
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e ?? '')
       const lower = msg.toLowerCase()
@@ -664,11 +687,9 @@ async function manimFetchJsonWithFallback<T>(urls: string[]): Promise<T> {
 
 type ManimRemoteAccount = { _id?: string; label?: string }
 
-async function loadManimAccountsRemote(): Promise<ManimAccount[]> {
-  if (!hasManimRemoteConfig()) return []
+async function manimHesaplariGetir(): Promise<ManimAccount[]> {
   const endpoint = `/bankAccount/where/${manimEncodeQuery({})}`
-  const urls = manimBaseUrlCandidates().map((base) => combineManimUrl(base, endpoint))
-  const list = await manimFetchJsonWithFallback<ManimRemoteAccount[]>(urls)
+  const list = await manimFetchJsonWithFallback<ManimRemoteAccount[]>(endpoint)
   return (Array.isArray(list) ? list : [])
     .map((a) => ({ id: String(a?._id ?? '').trim(), label: String(a?.label ?? '').trim() }))
     .filter((x) => x.id && x.label)
@@ -688,30 +709,15 @@ type ManimReceiptRaw = {
   bankAccount?: unknown
 }
 
-const manimReceiptCache = new Map<string, { expiresAt: number; receipts: ManimReceiptCandidate[] }>()
-
-async function loadManimReceiptsRemote(args: {
-  accountId: string
-  startIso: string
-  endIso: string
-}): Promise<ManimReceiptCandidate[]> {
-  if (!hasManimRemoteConfig()) return []
-
-  const cacheKey = `${args.accountId}|${args.startIso}|${args.endIso}`
-  const cached = manimReceiptCache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now()) return cached.receipts
-
+async function manimSayfaGetir(accountId: string, aralik: { startIso: string; endIso: string }, atla: number) {
   const queryObj = {
     query: {
-      bankAccount: args.accountId,
-      receiptDate: { $gte: args.startIso, $lte: args.endIso },
+      bankAccount: accountId,
+      receiptDate: { $gte: aralik.startIso, $lte: aralik.endIso },
     },
-    options: { limit: 1000, skip: 0, sort: { receiptDate: -1 } },
+    options: { limit: MANIM_SAYFA, skip: atla, sort: { receiptDate: -1 } },
   }
-
-  const endpoint = `/receipt/where/${manimEncodeQuery(queryObj)}`
-  const urls = manimBaseUrlCandidates().map((base) => combineManimUrl(base, endpoint))
-  const rows = await manimFetchJsonWithFallback<ManimReceiptRaw[]>(urls)
+  const rows = await manimFetchJsonWithFallback<ManimReceiptRaw[]>(`/receipt/where/${manimEncodeQuery(queryObj)}`)
 
   const receipts = (Array.isArray(rows) ? rows : [])
     .map((obj) => {
@@ -750,14 +756,22 @@ async function loadManimReceiptsRemote(args: {
         ...(receiptStatusCode ? { receiptStatusCode } : {}),
         ...(correspondentCode ? { correspondentCode } : {}),
         ...(correspondentLabel ? { correspondentLabel } : {}),
-        bankAccountId: args.accountId,
+        bankAccountId: accountId,
       }
       return candidate
     })
     .filter((x): x is ManimReceiptCandidate => !!x)
 
-  manimReceiptCache.set(cacheKey, { expiresAt: Date.now() + 2 * 60 * 1000, receipts })
-  return receipts
+  return { satirlar: receipts, alinan: Array.isArray(rows) ? rows.length : 0 }
+}
+
+const manimDepo = manimDeposu({ hesaplariGetir: manimHesaplariGetir, sayfaGetir: manimSayfaGetir })
+
+/** Hesapların aralıktaki hareketleri: Manim'den ya da (bağlantı tanımlı değilse) yerel dosyalardan. */
+async function manimHareketleri(hesaplar: ManimAccount[], startIso: string, endIso: string) {
+  if (hasManimRemoteConfig()) return manimDepo.hareketler(hesaplar, startIso, endIso)
+  const l = await Promise.all(hesaplar.map(async (h) => (await loadManimReceipts(h.id)).map((r) => ({ ...r, bankAccountId: r.bankAccountId ?? h.id, bankAccountLabel: r.bankAccountLabel ?? h.label }))))
+  return l.flat()
 }
 
 let poolPromise: Promise<mssql.ConnectionPool> | null = null
@@ -2784,7 +2798,7 @@ app.get('/api/manim/dekont', async (req, res) => {
       return
     }
 
-    const accounts = hasManimRemoteConfig() ? await loadManimAccountsRemote() : await loadManimAccounts()
+    const accounts = hasManimRemoteConfig() ? await manimDepo.hesaplar() : await loadManimAccounts()
     const matchedAccounts = accounts.filter((a) => {
       const lab = normalizeManimMatch(a.label)
       return matchers.some((m) => lab.includes(m))
@@ -2804,28 +2818,21 @@ app.get('/api/manim/dekont', async (req, res) => {
       ManimReceiptCandidate & { dayDiff: number; amountDiff: number; directionPenalty: number; timeScore: number }
     > = []
 
-    for (const acc of matchedAccounts) {
-      const receipts = hasManimRemoteConfig()
-        ? await loadManimReceiptsRemote({ accountId: acc.id, startIso, endIso })
-        : await loadManimReceipts(acc.id)
-      for (const r of receipts) {
-        const dt = new Date(r.receiptDate)
-        if (Number.isNaN(dt.getTime())) continue
-        const day = manimIsoDay(dt)
-        if (!targets.has(day)) continue
-        const amountDiff = manimAbsDiff(r.amount, amount)
-        const dayDiff = 0
-        const directionPenalty = (r.direction ?? '').toLowerCase() === 'in' ? 0 : 1
-        scored.push({
-          ...r,
-          bankAccountId: r.bankAccountId ?? acc.id,
-          bankAccountLabel: r.bankAccountLabel ?? acc.label,
-          dayDiff,
-          amountDiff,
-          directionPenalty,
-          timeScore: dt.getTime(),
-        })
-      }
+    for (const r of await manimHareketleri(matchedAccounts, startIso, endIso)) {
+      const dt = new Date(r.receiptDate)
+      if (Number.isNaN(dt.getTime())) continue
+      const day = manimIsoDay(dt)
+      if (!targets.has(day)) continue
+      const amountDiff = manimAbsDiff(r.amount, amount)
+      const dayDiff = 0
+      const directionPenalty = (r.direction ?? '').toLowerCase() === 'in' ? 0 : 1
+      scored.push({
+        ...r,
+        dayDiff,
+        amountDiff,
+        directionPenalty,
+        timeScore: dt.getTime(),
+      })
     }
 
     scored.sort((a, b) => {
@@ -2932,7 +2939,7 @@ app.get('/api/manim/receipts', async (req, res) => {
       return
     }
 
-    const accounts = hasManimRemoteConfig() ? await loadManimAccountsRemote() : await loadManimAccounts()
+    const accounts = hasManimRemoteConfig() ? await manimDepo.hesaplar() : await loadManimAccounts()
     const matchedAccounts = allBanks
       ? accounts
       : accounts.filter((a) => {
@@ -2973,51 +2980,39 @@ app.get('/api/manim/receipts', async (req, res) => {
       }
       startIso = manimIstanbulUtcRange(manimIsoDay(fromDay)).startIso
     }
-    if (untilNow) {
-      const candidateEndMs = new Date(endIso).getTime()
-      if (Number.isFinite(candidateEndMs)) {
-        endIso = new Date(Math.min(candidateEndMs, Date.now())).toISOString()
-      }
-    }
     const startMs = new Date(startIso).getTime()
-    const endMs = new Date(endIso).getTime()
+    // Bankaya hep gün sonu sorulur, "şu ana kadar" burada süzülür: aralık her istekte değişirse saklanan sonuç kullanılamaz.
+    const endMs = untilNow ? Math.min(new Date(endIso).getTime(), Date.now()) : new Date(endIso).getTime()
 
     const dedupe = new Map<string, ManimReceiptCandidate & { timeScore: number }>()
 
-    for (const acc of matchedAccounts) {
-      const receipts = hasManimRemoteConfig()
-        ? await loadManimReceiptsRemote({ accountId: acc.id, startIso, endIso })
-        : await loadManimReceipts(acc.id)
-      for (const r of receipts) {
-        const dt = new Date(r.receiptDate)
-        if (Number.isNaN(dt.getTime())) continue
-        const ts = dt.getTime()
-        if (Number.isFinite(startMs) && Number.isFinite(endMs) && (ts < startMs || ts > endMs)) continue
-        const day = manimIsoDay(dt)
-        if (!targets.has(day)) continue
-        if (onlyIncoming) {
-          const dir = String(r.direction ?? '')
-            .trim()
-            .toLocaleLowerCase('tr-TR')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-          if (['out', 'outgoing', 'cikis', 'giden', 'withdraw', 'debit', 'borc'].includes(dir)) continue
-        }
-        if (onlyPendingIncoming) {
-          const st = String((r as any).receiptStatusCode ?? '')
-            .trim()
-            .toUpperCase()
-          if (st === 'AKTARILDI' || st.includes('TRANSFER')) continue
-        }
-        const row: ManimReceiptCandidate & { timeScore: number } = {
-          ...r,
-          bankAccountId: r.bankAccountId ?? acc.id,
-          bankAccountLabel: r.bankAccountLabel ?? acc.label,
-          timeScore: ts,
-        }
-        const key = `${row.bankAccountId ?? ''}|${row.receiptNo}|${row.receiptDate}|${row.amount}`
-        if (!dedupe.has(key)) dedupe.set(key, row)
+    for (const r of await manimHareketleri(matchedAccounts, startIso, endIso)) {
+      const dt = new Date(r.receiptDate)
+      if (Number.isNaN(dt.getTime())) continue
+      const ts = dt.getTime()
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && (ts < startMs || ts > endMs)) continue
+      const day = manimIsoDay(dt)
+      if (!targets.has(day)) continue
+      if (onlyIncoming) {
+        const dir = String(r.direction ?? '')
+          .trim()
+          .toLocaleLowerCase('tr-TR')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+        if (['out', 'outgoing', 'cikis', 'giden', 'withdraw', 'debit', 'borc'].includes(dir)) continue
       }
+      if (onlyPendingIncoming) {
+        const st = String((r as any).receiptStatusCode ?? '')
+          .trim()
+          .toUpperCase()
+        if (st === 'AKTARILDI' || st.includes('TRANSFER')) continue
+      }
+      const row: ManimReceiptCandidate & { timeScore: number } = {
+        ...r,
+        timeScore: ts,
+      }
+      const key = `${row.bankAccountId ?? ''}|${row.receiptNo}|${row.receiptDate}|${row.amount}`
+      if (!dedupe.has(key)) dedupe.set(key, row)
     }
 
     const list = [...dedupe.values()]
@@ -5450,7 +5445,7 @@ app.get('/api/baglantilar', async (req, res) => {
       }
     }
     const baglantilar = await Promise.all([
-      dene('Manim', hasManimRemoteConfig(), async () => `${(await loadManimAccountsRemote()).length} banka hesabı`),
+      dene('Manim', hasManimRemoteConfig(), async () => `${(await manimDepo.hesaplar()).length} banka hesabı`),
       dene('ISMS', Boolean(env.ismsSqlServer && env.ismsSqlUser && env.ismsSqlPassword && env.ismsSqlDatabase), async () => {
         const r = await (await getIsmsPool())
           .request()
@@ -5848,6 +5843,7 @@ ORDER BY e.ChangedAt DESC
       report: {
         date: parsedDate.date.toISOString().slice(0, 10),
         depotCode,
+        satis: await gunSonuSatisi(pool, parsedDate.date, depotCode),
         completedMutabakatCount: (mutabakatRes.recordset ?? []).length,
         totalBankDeposit,
         bankTotals: bankTotalsRows,

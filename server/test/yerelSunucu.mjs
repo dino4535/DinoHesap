@@ -12,7 +12,7 @@ import { yerelDb } from './yerelDb.mjs'
 const kok = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const aktarimKok = path.resolve(kok, '../aktarim') // önce: dotnet build aktarim/src
 
-export async function sunucuAc(port) {
+export async function sunucuAc(port, ekOrtam = {}) {
   const [db, cari] = await Promise.all([yerelDb('HesapTestUc'), yerelDb('TEST_HesapNetsis')])
   // Netsis belgelerinden üretilen tablo yapısı ve İzmir (şube 4) için uydurma kartlar
   await cari.pool.request().batch(fs.readFileSync(path.join(aktarimKok, 'tests/netsis-sema.sql'), 'utf8'))
@@ -35,7 +35,7 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
       ...ortak, AKTARIM_URL: `http://localhost:${port + 1}`, AKTARIM_ANAHTAR: aktarimAnahtar,
       SQL_SERVER: 'yerel', SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: db.ad,
       CARI_SQL_SERVER: 'yerel', CARI_SQL_USER: 'yerel', CARI_SQL_PASSWORD: 'yerel', CARI_SQL_DATABASE: cari.ad,
-      AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port),
+      AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port), ...ekOrtam,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

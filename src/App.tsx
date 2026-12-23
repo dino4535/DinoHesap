@@ -6,7 +6,6 @@ import {
   fetchImportJobStatus,
   fetchImportFiles,
   fetchMutabakat,
-  fetchEndOfDayReport,
   fetchCashCountReceipts,
   fetchCashDeviceSettings,
   fetchMutabakatSettings,
@@ -34,7 +33,6 @@ import {
   type ImportResultFile,
   type CashCountReceipt,
   type DepotCashDeviceSetting,
-  type EndOfDayReport,
   type PositionRow,
   type PositionRepresentativeRow,
   type RoleCode,
@@ -44,6 +42,7 @@ import {
   type Cari,
 } from './data/api'
 import { CariSecici } from './components/CariSecici'
+import { GunSonuPage } from './components/GunSonuPage'
 import { NetsisPage } from './components/NetsisPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
 import { depotLabel } from './domain/depo'
@@ -211,21 +210,6 @@ function banknotesFromReceipt(value?: Record<string, number>) {
     5: Number(value?.['5'] ?? 0) || 0,
     1: Number(value?.['1'] ?? 0) || 0,
   } as Record<Banknote, number>
-}
-
-function allocationSummaryFromJson(value?: string) {
-  if (!value) return '-'
-  try {
-    const parsed = JSON.parse(value) as Array<{ type?: unknown; amount?: unknown }>
-    if (!Array.isArray(parsed)) return '-'
-    const rows = parsed
-      .map((x) => ({ type: String(x?.type ?? '').trim() as PaymentType, amount: Number(x?.amount ?? 0) || 0 }))
-      .filter((x) => x.amount > 0 && PAYMENT_TYPES.includes(x.type))
-    if (rows.length === 0) return '-'
-    return rows.map((x) => `${paymentTypeLabel(x.type)}: ${formatMoney(x.amount)}`).join(' / ')
-  } catch {
-    return '-'
-  }
 }
 
 function manimIstanbulDayKey(value?: string) {
@@ -619,11 +603,6 @@ export default function App() {
   )
   const totalTorba = useMemo(() => positions.reduce((sum, p) => sum + (Number(p.torbaTutari) || 0), 0), [positions])
   const nextPositionCode = useMemo(() => nextOpenPosition(positions, selectedPosition), [positions, selectedPosition])
-  const [endOfDayReport, setEndOfDayReport] = useState<EndOfDayReport | null>(null)
-  const [endOfDayLoading, setEndOfDayLoading] = useState(false)
-  const [endOfDayDate, setEndOfDayDate] = useState('')
-  const [endOfDayDepot, setEndOfDayDepot] = useState('')
-  const [endOfDayRefreshTick, setEndOfDayRefreshTick] = useState(0)
   const [mutabakatArchiveRows, setMutabakatArchiveRows] = useState<MutabakatArchiveRow[]>([])
   const [mutabakatArchiveLoading, setMutabakatArchiveLoading] = useState(false)
   const [mutabakatArchiveError, setMutabakatArchiveError] = useState('')
@@ -768,22 +747,6 @@ export default function App() {
     return totals
   }
 
-  const endOfDayDepotOptions = useMemo(() => {
-    const d = endOfDayDate.trim()
-    if (!d) return []
-    const seen = new Set<string>()
-    const depots: string[] = []
-    for (const f of importFiles) {
-      if ((f.fileDate ?? '').trim() !== d) continue
-      const depot = (f.depotCode ?? '').trim()
-      if (!depot || seen.has(depot)) continue
-      seen.add(depot)
-      depots.push(depot)
-    }
-    depots.sort((a, b) => depotLabel(a).localeCompare(depotLabel(b)))
-    return depots
-  }, [importFiles, endOfDayDate])
-
   useEffect(() => {
     if (!importFilesLoaded) return
     if (!selectedDate.trim()) {
@@ -798,28 +761,6 @@ export default function App() {
       setSelectedDepot(depotOptions[0])
     }
   }, [importFilesLoaded, selectedDate, depotOptions, selectedDepot])
-
-  useEffect(() => {
-    if (!selectedDate.trim()) {
-      if (endOfDayDate) setEndOfDayDate('')
-      return
-    }
-    setEndOfDayDate((prev) => prev || selectedDate)
-  }, [selectedDate, endOfDayDate])
-
-  useEffect(() => {
-    if (!endOfDayDate.trim()) {
-      if (endOfDayDepot) setEndOfDayDepot('')
-      return
-    }
-    if (endOfDayDepotOptions.length === 0) {
-      if (endOfDayDepot) setEndOfDayDepot('')
-      return
-    }
-    if (!endOfDayDepot || !endOfDayDepotOptions.includes(endOfDayDepot)) {
-      setEndOfDayDepot(endOfDayDepotOptions[0])
-    }
-  }, [endOfDayDate, endOfDayDepotOptions, endOfDayDepot])
 
   useEffect(() => {
     if (!currentUser) return
@@ -1649,6 +1590,15 @@ export default function App() {
 
   const [bayiLiveRefreshTick, setBayiLiveRefreshTick] = useState(0)
 
+  // Mutabakat açılır açılmaz bankalar önden sorulur; dekont, temsilci ve bayi adımları aynı sonucu bekletmeden kullanır.
+  const mutabakatTarihi = page === 'mutabakat' ? (selectedDataset.date ?? '') : ''
+  useEffect(() => {
+    if (!currentUser || !mutabakatTarihi) return
+    const bugun = istanbulTodayYmd()
+    fetchManimReceipts({ userName: currentUser.userName, date: bugun, fromDate: ymdShift(bayiAsOfFor(mutabakatTarihi) || bugun, -(MANIM_PENDING_LOOKBACK_DAYS - 1)), allBanks: true, untilNow: true, limit: 1 }).catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.userName, mutabakatTarihi])
+
   useEffect(() => {
     if (!currentUser) return
     const shouldFetch = page === 'bayi-havale-match' || (page === 'mutabakat' && mutabakatStep === 2)
@@ -2388,43 +2338,6 @@ export default function App() {
     return () => window.clearTimeout(handle)
   }, [currentUser, bankEnabled, bankName, selectedDataset.date, mutabakatSaved?.status])
 
-  useEffect(() => {
-    if (!currentUser) return
-    if (page !== 'end-of-day-report') return
-    const reportDate = endOfDayDate.trim()
-    if (!reportDate || !endOfDayDepot) {
-      setEndOfDayReport(null)
-      setEndOfDayLoading(false)
-      return
-    }
-
-    let alive = true
-    const load = () => {
-      setEndOfDayLoading(true)
-      fetchEndOfDayReport({ userName: currentUser.userName, date: reportDate, depot: endOfDayDepot })
-        .then((r) => {
-          if (!alive) return
-          if (!r.ok || !r.report) throw new Error(r.message || 'Gün sonu raporu alınamadı')
-          setEndOfDayReport(r.report)
-        })
-        .catch((e) => {
-          if (!alive) return
-          setStatus({ type: 'error', message: e instanceof Error ? e.message : 'Gün sonu raporu alınamadı' })
-          setEndOfDayReport(null)
-        })
-        .finally(() => {
-          if (!alive) return
-          setEndOfDayLoading(false)
-        })
-    }
-    load()
-    const timer = window.setInterval(load, 15_000)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [currentUser, page, endOfDayDate, endOfDayDepot, endOfDayRefreshTick])
-
   const filteredManimReceipts = useMemo(() => {
     const q = manimReceiptSearch.trim().toLocaleLowerCase('tr-TR')
     if (!q) return manimReceipts
@@ -3005,186 +2918,6 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
-  const printEndOfDayPdf = () => {
-    if (!endOfDayReport) {
-      setStatus({ type: 'error', message: 'PDF için önce gün sonu raporu yüklenmeli' })
-      return
-    }
-
-    const report = endOfDayReport
-    const money = (n: number | null | undefined) => formatMoney(Number(n) || 0)
-    const totalCash = report.cashOverall.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
-    const generatedAt = formatDateTimeTr(new Date().toISOString())
-
-    const bankRowsHtml =
-      report.bankTotals.length === 0
-        ? `<tr><td colspan="3" class="empty">Kayıt yok</td></tr>`
-        : report.bankTotals
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.bankName || '-')}</td><td class="num">${escapeHtml(String(Number(x.recordCount) || 0))}</td><td class="num">${escapeHtml(money(x.totalAmount))}</td></tr>`,
-            )
-            .join('')
-
-    const cashByPositionRows = report.cashByPosition.filter((x) => (Number(x.totalCash) || 0) > 0)
-    const cashByPositionRowsHtml =
-      cashByPositionRows.length === 0
-        ? `<tr><td colspan="10" class="empty">Kayıt yok</td></tr>`
-        : cashByPositionRows
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.representativeName || '-')}</td><td>${escapeHtml(x.positionCode || '-')}</td><td class="num">${Math.round((Number(x.denominationTotals['200'] ?? 0) || 0) / 200)}</td><td class="num">${Math.round((Number(x.denominationTotals['100'] ?? 0) || 0) / 100)}</td><td class="num">${Math.round((Number(x.denominationTotals['50'] ?? 0) || 0) / 50)}</td><td class="num">${Math.round((Number(x.denominationTotals['20'] ?? 0) || 0) / 20)}</td><td class="num">${Math.round((Number(x.denominationTotals['10'] ?? 0) || 0) / 10)}</td><td class="num">${Math.round((Number(x.denominationTotals['5'] ?? 0) || 0) / 5)}</td><td class="num">${escapeHtml(money(x.denominationTotals['1'] ?? 0))}</td><td class="num">${escapeHtml(money(x.totalCash))}</td></tr>`,
-            )
-            .join('')
-
-    const cashOverallRowsHtml =
-      report.cashOverall.length === 0
-        ? `<tr><td colspan="2" class="empty">Kayıt yok</td></tr>`
-        : report.cashOverall
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.denomination === '1' ? 'Nikel' : `${x.denomination} TL`)}</td><td class="num">${escapeHtml(money(x.amount))}</td></tr>`,
-            )
-            .join('')
-
-    const adjustmentsRowsHtml =
-      report.adjustments.length === 0
-        ? `<tr><td colspan="8" class="empty">Kayıt yok</td></tr>`
-        : report.adjustments
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.updatedAt ? formatDateTimeTr(x.updatedAt) : '-')}</td><td>${escapeHtml(x.updatedBy || '-')}</td><td>${escapeHtml(x.representativeName || '-')}</td><td>${escapeHtml(x.positionCode || '-')}</td><td>${escapeHtml(x.type || '-')}</td><td>${escapeHtml(x.cari || '-')}</td><td>${escapeHtml(x.description || '-')}</td><td class="num">${escapeHtml(money(x.amount))}</td></tr>`,
-            )
-            .join('')
-
-    const invoiceChangesRowsHtml =
-      report.invoiceAllocationChanges.length === 0
-        ? `<tr><td colspan="8" class="empty">Kayıt yok</td></tr>`
-        : report.invoiceAllocationChanges
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.changedAt ? formatDateTimeTr(x.changedAt) : '-')}</td><td>${escapeHtml(x.changedBy || '-')}</td><td>${escapeHtml(x.representativeName || '-')}</td><td>${escapeHtml(x.positionCode || '-')}</td><td>${escapeHtml(x.invoiceCode || '-')}</td><td>${escapeHtml(x.customerName || '-')}</td><td>${escapeHtml(allocationSummaryFromJson(x.fromJson))}</td><td>${escapeHtml(allocationSummaryFromJson(x.toJson))}</td></tr>`,
-            )
-            .join('')
-
-    const paymentChangesRowsHtml =
-      report.paymentAllocationChanges.length === 0
-        ? `<tr><td colspan="9" class="empty">Kayıt yok</td></tr>`
-        : report.paymentAllocationChanges
-            .map(
-              (x) =>
-                `<tr><td>${escapeHtml(x.changedAt ? formatDateTimeTr(x.changedAt) : '-')}</td><td>${escapeHtml(x.changedBy || '-')}</td><td>${escapeHtml(x.representativeName || '-')}</td><td>${escapeHtml(x.positionCode || '-')}</td><td>${escapeHtml(x.paymentKey || '-')}</td><td>${escapeHtml(x.invoiceCode || '-')}</td><td>${escapeHtml(x.customerName || '-')}</td><td>${escapeHtml(allocationSummaryFromJson(x.fromJson))}</td><td>${escapeHtml(allocationSummaryFromJson(x.toJson))}</td></tr>`,
-            )
-            .join('')
-
-    const html = `<!doctype html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Gün Sonu Raporu</title>
-  <style>
-    @page { size: A4 landscape; margin: 8mm; }
-    html, body { padding: 0; margin: 0; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #1a202c; font-size: 10px; line-height: 1.2; }
-    .page { padding: 8mm; box-sizing: border-box; }
-    .print-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
-    .print-btn { border: 1px solid #2d3748; background: #2d3748; color: #fff; padding: 8px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
-    .print-note { color: #718096; font-size: 12px; }
-    .header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 10px; }
-    .title { font-size: 18px; font-weight: 700; }
-    .sub { color: #4a5568; font-size: 11px; margin-top: 3px; }
-    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; }
-    .card .k { color: #718096; font-size: 11px; }
-    .card .v { font-size: 18px; font-weight: 700; margin-top: 4px; }
-    .section { margin-top: 12px; }
-    .section-title { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
-    table { width: 100%; border-collapse: collapse; font-size: 10px; }
-    th, td { border: 1px solid #e2e8f0; padding: 4px 6px; vertical-align: top; }
-    th { background: #f7fafc; text-align: left; }
-    td.num, th.num { text-align: right; white-space: nowrap; }
-    tfoot td { font-weight: 700; background: #f7fafc; }
-    .empty { text-align: center; color: #718096; }
-    @media print { .print-actions { display: none; } }
-  </style>
-</head>
-<body>
-  <div class="page">
-    <div class="print-actions">
-      <button class="print-btn" type="button" onclick="window.print()">Yazdır / PDF</button>
-      <div class="print-note">Otomatik pencere gelmezse bu butona basın.</div>
-    </div>
-    <div class="header">
-      <div>
-        <div class="title">Gün Sonu Raporu</div>
-        <div class="sub">Tarih: ${escapeHtml(formatDateTr(report.date))} | Depo: ${escapeHtml(depotLabel(report.depotCode) || report.depotCode || '-')}</div>
-        <div class="sub">Oluşturulma: ${escapeHtml(generatedAt)}</div>
-      </div>
-    </div>
-    <div class="summary">
-      <div class="card"><div class="k">Tamamlanan Mutabakat</div><div class="v">${escapeHtml(String(Number(report.completedMutabakatCount) || 0))}</div></div>
-      <div class="card"><div class="k">Toplam Yatan Tutar</div><div class="v">${escapeHtml(money(report.totalBankDeposit))}</div></div>
-      <div class="card"><div class="k">Toplam Nakit</div><div class="v">${escapeHtml(money(totalCash))}</div></div>
-    </div>
-    <div class="section">
-      <div class="section-title">Banka Bazlı Yatan Tutar</div>
-      <table>
-        <thead><tr><th>Banka</th><th class="num">Adet</th><th class="num">Toplam Tutar</th></tr></thead>
-        <tbody>${bankRowsHtml}</tbody>
-      </table>
-    </div>
-    <div class="section">
-      <div class="section-title">Nakit Dökümü (Temsilci/Pozisyon)</div>
-      <table>
-        <thead><tr><th>Temsilci</th><th>Pozisyon</th><th class="num">200</th><th class="num">100</th><th class="num">50</th><th class="num">20</th><th class="num">10</th><th class="num">5</th><th class="num">Nikel</th><th class="num">Toplam Nakit</th></tr></thead>
-        <tbody>${cashByPositionRowsHtml}</tbody>
-      </table>
-    </div>
-    <div class="section">
-      <div class="section-title">Nakit Dökümü (Toplu)</div>
-      <table>
-        <thead><tr><th>Tür</th><th class="num">Tutar</th></tr></thead>
-        <tbody>${cashOverallRowsHtml}</tbody>
-        <tfoot><tr><td class="num">Toplam</td><td class="num">${escapeHtml(money(totalCash))}</td></tr></tfoot>
-      </table>
-    </div>
-    <div class="section">
-      <div class="section-title">Düzeltme Kayıtları</div>
-      <table>
-        <thead><tr><th>Tarih</th><th>Güncelleyen</th><th>Temsilci</th><th>Pozisyon</th><th>Tip</th><th>Cari</th><th>Açıklama</th><th class="num">Tutar</th></tr></thead>
-        <tbody>${adjustmentsRowsHtml}</tbody>
-      </table>
-    </div>
-    <div class="section">
-      <div class="section-title">Fatura Tipi Değişiklikleri</div>
-      <table>
-        <thead><tr><th>Tarih</th><th>Kullanıcı</th><th>Temsilci</th><th>Pozisyon</th><th>Fatura</th><th>Müşteri</th><th>Eski Dağılım</th><th>Yeni Dağılım</th></tr></thead>
-        <tbody>${invoiceChangesRowsHtml}</tbody>
-      </table>
-    </div>
-    <div class="section">
-      <div class="section-title">Tahsilat Tipi Değişiklikleri</div>
-      <table>
-        <thead><tr><th>Tarih</th><th>Kullanıcı</th><th>Temsilci</th><th>Pozisyon</th><th>Tahsilat</th><th>Fatura</th><th>Müşteri</th><th>Eski Dağılım</th><th>Yeni Dağılım</th></tr></thead>
-        <tbody>${paymentChangesRowsHtml}</tbody>
-      </table>
-    </div>
-  </div>
-</body>
-</html>`
-
-    const blob = new Blob([html], { type: 'text/html' })
-    const url = URL.createObjectURL(blob)
-    const w = window.open(url, '_blank')
-    if (!w) {
-      setStatus({ type: 'error', message: 'Popup engellendi. Lütfen popup izni verin.' })
-      return
-    }
-    setStatus(null)
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  }
-
   const updateInvoiceAllocations = (invoiceCode: string, next: Allocation[]) => {
     if (!currentUser) return
     setStatus({ type: 'info', message: 'Kaydediliyor...' })
@@ -3375,7 +3108,7 @@ export default function App() {
                   : page === 'bayi-havale-match'
                     ? 'Bayi havale eşleme kontrol ekranı'
                   : page === 'end-of-day-report'
-                    ? 'Depo filtreli banka, nakit ve düzeltme raporları'
+                    ? 'Günün satışı, tahsilatı ve kapanan hesaplar'
                   : page === 'mutabakat'
                     ? 'Mutabakat akışı'
                     : page === 'user-admin'
@@ -3418,341 +3151,7 @@ export default function App() {
 
           <div className="app-container">
             {page === 'end-of-day-report' ? (
-        <>
-          <div className="filters">
-            <div className="filter-group">
-              <label>Tarih</label>
-              <select value={endOfDayDate} onChange={(e) => setEndOfDayDate(e.target.value)}>
-                <option value="">Tarih seçiniz</option>
-                {dateOptions.map((d) => (
-                  <option key={d} value={d}>
-                    {formatDateTr(d)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="filter-group" style={{ minWidth: 220 }}>
-              <label>Depo Filtresi</label>
-              <select value={endOfDayDepot} onChange={(e) => setEndOfDayDepot(e.target.value)} disabled={!endOfDayDate}>
-                <option value="">Depo seçiniz</option>
-                {endOfDayDepotOptions.map((d) => (
-                  <option key={d} value={d}>
-                    {depotLabel(d)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="filter-group">
-              <label>Durum</label>
-              <span className={`pill ${endOfDayLoading ? 'pill-muted' : 'pill-success'}`}>{endOfDayLoading ? 'Güncelleniyor' : 'Hazır'}</span>
-            </div>
-            <div className="filter-group">
-              <label>&nbsp;</label>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() => setEndOfDayRefreshTick((x) => x + 1)}
-                disabled={!endOfDayDate || !endOfDayDepot}
-              >
-                Yenile
-              </button>
-            </div>
-            <div className="filter-group">
-              <label>&nbsp;</label>
-              <button className="btn btn-secondary" type="button" onClick={printEndOfDayPdf} disabled={!endOfDayReport}>
-                PDF Çıktı Al
-              </button>
-            </div>
-          </div>
-
-          {!endOfDayDate ? (
-            <div className="empty-state">Rapor için önce tarih seçiniz.</div>
-          ) : !endOfDayDepot ? (
-            <div className="empty-state">Rapor için depo filtresi seçiniz.</div>
-          ) : endOfDayLoading && !endOfDayReport ? (
-            <div className="empty-state">Rapor yükleniyor...</div>
-          ) : !endOfDayReport ? (
-            <div className="empty-state">Rapor verisi bulunamadı.</div>
-          ) : (
-            <>
-              {(() => {
-                const totalCash = endOfDayReport.cashOverall.reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
-                return (
-              <div className="summary-cards">
-                <div className="card">
-                  <div className="card-title">Tamamlanan Mutabakat</div>
-                  <div className="card-code">{endOfDayReport.completedMutabakatCount}</div>
-                </div>
-                <div className="card total-card">
-                  <div className="card-title">Toplam Yatan Tutar</div>
-                  <div className="card-code">{formatMoney(endOfDayReport.totalBankDeposit)}</div>
-                </div>
-                <div className="card total-card">
-                  <div className="card-title">Toplam Nakit</div>
-                  <div className="card-code">{formatMoney(totalCash)}</div>
-                </div>
-              </div>
-                )
-              })()}
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Banka Bazlı Yatan Tutar</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Banka</th>
-                        <th className="td-num">Adet</th>
-                        <th className="td-num">Toplam Tutar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.bankTotals.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.bankTotals.map((x) => (
-                          <tr key={x.bankName}>
-                            <td>{x.bankName}</td>
-                            <td className="td-num">{x.recordCount}</td>
-                            <td className="td-num">{formatMoney(x.totalAmount)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Nakit Dökümü (Temsilci/Pozisyon)</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Temsilci</th>
-                        <th>Pozisyon</th>
-                        <th className="td-num">200</th>
-                        <th className="td-num">100</th>
-                        <th className="td-num">50</th>
-                        <th className="td-num">20</th>
-                        <th className="td-num">10</th>
-                        <th className="td-num">5</th>
-                        <th className="td-num">Nikel</th>
-                        <th className="td-num">Toplam Nakit</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.cashByPosition.filter((x) => (Number(x.totalCash) || 0) > 0).length === 0 ? (
-                        <tr>
-                          <td colSpan={10} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.cashByPosition
-                          .filter((x) => (Number(x.totalCash) || 0) > 0)
-                          .map((x) => (
-                            <tr key={`${x.positionCode}|${x.representativeName}`}>
-                              <td>{x.representativeName || '-'}</td>
-                              <td>{x.positionCode || '-'}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['200'] ?? 0) || 0) / 200)}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['100'] ?? 0) || 0) / 100)}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['50'] ?? 0) || 0) / 50)}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['20'] ?? 0) || 0) / 20)}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['10'] ?? 0) || 0) / 10)}</td>
-                              <td className="td-num">{Math.round((Number(x.denominationTotals['5'] ?? 0) || 0) / 5)}</td>
-                              <td className="td-num">{formatMoney(x.denominationTotals['1'] ?? 0)}</td>
-                              <td className="td-num">{formatMoney(x.totalCash)}</td>
-                            </tr>
-                          ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Nakit Dökümü (Toplu)</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Tür</th>
-                        <th className="td-num">Tutar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.cashOverall.length === 0 ? (
-                        <tr>
-                          <td colSpan={2} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.cashOverall.map((x) => (
-                          <tr key={x.denomination}>
-                            <td>{x.denomination === '1' ? 'Nikel' : `${x.denomination} TL`}</td>
-                            <td className="td-num">{formatMoney(x.amount)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td>Toplam</td>
-                        <td className="td-num">{formatMoney(endOfDayReport.cashOverall.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Düzeltme Kayıtları</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Tarih</th>
-                        <th>Güncelleyen</th>
-                        <th>Temsilci</th>
-                        <th>Pozisyon</th>
-                        <th>Tip</th>
-                        <th>Cari</th>
-                        <th>Açıklama</th>
-                        <th className="td-num">Tutar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.adjustments.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.adjustments.map((x, idx) => (
-                          <tr key={`${x.positionCode}|${x.updatedAt ?? ''}|${idx}`}>
-                            <td>{x.updatedAt ? formatDateTimeTr(x.updatedAt) : '-'}</td>
-                            <td>{x.updatedBy || '-'}</td>
-                            <td>{x.representativeName || '-'}</td>
-                            <td>{x.positionCode || '-'}</td>
-                            <td>{x.type || '-'}</td>
-                            <td>{x.cari || '-'}</td>
-                            <td>{x.description || '-'}</td>
-                            <td className="td-num">{formatMoney(x.amount)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Fatura Tipi Değişiklikleri</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Tarih</th>
-                        <th>Kullanıcı</th>
-                        <th>Temsilci</th>
-                        <th>Pozisyon</th>
-                        <th>Fatura</th>
-                        <th>Müşteri</th>
-                        <th>Eski Dağılım</th>
-                        <th>Yeni Dağılım</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.invoiceAllocationChanges.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.invoiceAllocationChanges.map((x, idx) => (
-                          <tr key={`${x.invoiceCode ?? ''}|${x.changedAt ?? ''}|${idx}`}>
-                            <td>{x.changedAt ? formatDateTimeTr(x.changedAt) : '-'}</td>
-                            <td>{x.changedBy || '-'}</td>
-                            <td>{x.representativeName || '-'}</td>
-                            <td>{x.positionCode || '-'}</td>
-                            <td>{x.invoiceCode || '-'}</td>
-                            <td>{x.customerName || '-'}</td>
-                            <td>{allocationSummaryFromJson(x.fromJson)}</td>
-                            <td>{allocationSummaryFromJson(x.toJson)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="table-section">
-                <div className="table-header">
-                  <span className="table-title">Tahsilat Tipi Değişiklikleri</span>
-                </div>
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Tarih</th>
-                        <th>Kullanıcı</th>
-                        <th>Temsilci</th>
-                        <th>Pozisyon</th>
-                        <th>Tahsilat</th>
-                        <th>Fatura</th>
-                        <th>Müşteri</th>
-                        <th>Eski Dağılım</th>
-                        <th>Yeni Dağılım</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endOfDayReport.paymentAllocationChanges.length === 0 ? (
-                        <tr>
-                          <td colSpan={9} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            Kayıt yok
-                          </td>
-                        </tr>
-                      ) : (
-                        endOfDayReport.paymentAllocationChanges.map((x, idx) => (
-                          <tr key={`${x.paymentKey ?? ''}|${x.changedAt ?? ''}|${idx}`}>
-                            <td>{x.changedAt ? formatDateTimeTr(x.changedAt) : '-'}</td>
-                            <td>{x.changedBy || '-'}</td>
-                            <td>{x.representativeName || '-'}</td>
-                            <td>{x.positionCode || '-'}</td>
-                            <td>{x.paymentKey || '-'}</td>
-                            <td>{x.invoiceCode || '-'}</td>
-                            <td>{x.customerName || '-'}</td>
-                            <td>{allocationSummaryFromJson(x.fromJson)}</td>
-                            <td>{allocationSummaryFromJson(x.toJson)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
-          )}
-        </>
+        <GunSonuPage userName={currentUser.userName} tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
       ) : page === 'netsis' ? (
         <NetsisPage
           yonetici={currentUser.roleCode === 'ADMIN'}
@@ -5886,9 +5285,10 @@ export default function App() {
               <div className="help-section">
                 <div className="help-title">Gün Sonu Raporu</div>
                 <ul className="help-list">
-                  <li>Tarih seçin, ardından depo filtresi seçin.</li>
-                  <li>“Yenile” ile güncel raporu tekrar yükleyin.</li>
-                  <li>Özet bölümünde tamamlanan mutabakat sayısı ve toplam yatan tutar görünür.</li>
+                  <li>Satış, iskonto ve ödeme şekli günün bütün faturalarından gelir; iptal faturalar toplama girmez, ayrıca yazılır.</li>
+                  <li>Ödeme tipini hesap kapatırken değiştirdiyseniz rapor yeni tipi kullanır.</li>
+                  <li>Hesap rakamları yalnızca kapanan pozisyonları içerir. Açık pozisyon varsa raporun başında "Geçici rapor" yazar.</li>
+                  <li>"Yazdır / PDF" ile A4 çıktı alın; pencerede hedef olarak "PDF olarak kaydet" seçilebilir.</li>
                 </ul>
               </div>
             ) : null}

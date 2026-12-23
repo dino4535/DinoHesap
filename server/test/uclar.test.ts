@@ -58,6 +58,17 @@ it('yükleme, düzeltme, kapatma, kilit ve yeniden açma birlikte çalışır', 
   expect(son.durum).toBe(200)
   expect(son.veri.record.adjustments[0]).toMatchObject({ cariKod: 'P002' })
 
+  // Gün sonu raporunun satış verisi: iptal ayrı işaretli, değişen ödeme tipi ve kapanan hesap içinde
+  const satis = (await iste('/api/reports/end-of-day?date=2026-12-21&depot=DIST2K')).veri.report.satis
+  expect(satis.pozisyonlar).toEqual([
+    expect.objectContaining({ kod: 'D2KDR01', miktar: 2, hesap: { torba: 250, girilen: 240, banka: 0, duzeltme: 10, fark: 0 } }),
+    expect.objectContaining({ kod: 'D2KDR02', miktar: 1, hesap: null }),
+  ])
+  expect(satis.faturalar.find((x: any) => x.kod === 'F2')).toMatchObject({ net: 100, iptal: false, odemeler: [{ kod: 'HAVALE', tutar: 100 }], dagilim: nakit })
+  expect(satis.faturalar.find((x: any) => x.kod === 'FX')).toMatchObject({ iptal: true, net: 500 })
+  expect(satis.urunler).toEqual([{ kod: 'URUN1', ad: 'Ürün 1', sira: 1, miktar: 3, tutar: 300 }])
+  expect(satis.tahsilatlar).toEqual([expect.objectContaining({ kod: 'VADETAH', tutar: 50 })])
+
   // Kapalı: ne ödeme tipi ne dosya değiştirir, ne de yeniden kaydedilir
   expect(await iste('/api/allocations/invoice', { invoiceCode: 'F1', allocations: nakit })).toMatchObject({ durum: 409, metin: 'Hesap kapandı, ödeme tipi değiştirilemez' })
   expect((await kaydet([], 1)).durum).toBe(409)

@@ -1,3 +1,5 @@
+import type { SatisVerisi } from '../domain/gunSonu'
+
 export interface ImportResultFile {
   fileName: string
   status?: 'pending' | 'running' | 'completed' | 'failed'
@@ -680,6 +682,7 @@ export interface EndOfDayAdjustmentRow {
 export interface EndOfDayReport {
   date: string
   depotCode: string
+  satis: SatisVerisi
   completedMutabakatCount: number
   totalBankDeposit: number
   bankTotals: EndOfDayBankTotalRow[]

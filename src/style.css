@@ -3454,3 +3454,93 @@ td.fark-var {
   .yonetim-baslik, .yonetim-satir, .yonetim-onay { flex-wrap: wrap; }
   .yonetim-cihaz, .yonetim-izinler { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Gün sonu raporu */
+.gunsonu { display: flex; flex-direction: column; gap: 18px; }
+.rapor { max-width: 1240px; padding: 36px 40px 40px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+.rapor > header { display: flex; justify-content: space-between; gap: 32px; padding-bottom: 20px; border-bottom: 2px solid var(--ink); }
+.rapor h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.4px; color: var(--ink); }
+.rapor > header p { margin-top: 4px; font-size: 15px; color: var(--text-2); }
+.rapor > header dl { display: grid; grid-template-columns: auto auto; align-content: end; gap: 3px 16px; font-size: 13px; }
+.rapor > header dt { color: var(--muted); }
+.rapor > header dd { color: var(--ink); font-weight: 500; }
+.rapor-gecici { margin-top: 16px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--warn-soft); color: #7c4a03; }
+.rapor section { margin-top: 30px; }
+.rapor h2 { margin-bottom: 10px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.rapor section > p { font-size: 13px; color: var(--muted); }
+.rapor-esitlik { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 22px; }
+.rapor-esitlik > div { display: flex; flex-direction: column; }
+.rapor-esitlik span { font-size: 13px; color: var(--muted); }
+.rapor-esitlik b { font-size: 22px; font-weight: 500; line-height: 1.3; color: var(--text-2); }
+.rapor-esitlik .net b { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.8px; color: var(--ink); }
+.rapor-esitlik i { padding-bottom: 3px; font-size: 20px; font-style: normal; color: var(--muted-2); }
+.rapor-sayilar { display: flex; flex-wrap: wrap; gap: 12px 40px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rapor-sayilar dt { font-size: 12px; color: var(--muted); }
+.rapor-sayilar dd { font-size: 16px; font-weight: 600; color: var(--ink); }
+.rapor-ucluk { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 40px; }
+.rapor-ucluk section > p { margin-top: 10px; }
+.rapor-serit { display: flex; gap: 2px; height: 10px; margin-bottom: 8px; }
+.rapor-serit span { min-width: 3px; }
+.rapor i.nakit, .rapor-serit .nakit { background: #15803d; }
+.rapor i.havale, .rapor-serit .havale { background: #4f46e5; }
+.rapor i.vadeli, .rapor-serit .vadeli { background: #d97706; }
+.rapor i.kart, .rapor-serit .kart { background: #0891b2; }
+.rapor th i { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 2px; }
+.rapor table { width: 100%; border-collapse: collapse; }
+.rapor :is(th, td) { padding: 7px 8px; border-bottom: 1px solid var(--line-soft); background: none; font-size: 13px; text-align: right; vertical-align: top; white-space: nowrap; }
+.rapor :is(th, td):first-child { padding-left: 0; text-align: left; }
+.rapor :is(th, td):last-child { padding-right: 0; }
+.rapor tbody th { font-weight: 500; color: var(--ink); }
+.rapor thead th { padding-top: 0; border-bottom: 1px solid var(--border-strong); font-size: 12px; font-weight: 500; color: var(--muted); vertical-align: bottom; white-space: normal; }
+.rapor tbody:has(+ tfoot) tr:last-child > * { border-bottom-color: var(--ink); }
+.rapor tfoot :is(th, td) { border-bottom: 0; font-weight: 600; color: var(--ink); }
+.rapor td.metin { text-align: left; white-space: normal; }
+.rapor thead th.metin { text-align: left; }
+.rapor td small { display: block; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.rapor td.pay { width: 60px; color: var(--muted); }
+.rapor .fark, .rapor tr.fark :is(th, td) { color: var(--bad); font-weight: 600; }
+.rapor tr.alt :is(th, td) { padding-top: 0; font-size: 12px; font-weight: 400; color: var(--muted); }
+.rapor tr.alt th { padding-left: 12px; }
+.rapor td.acik { color: #92400e; }
+.rapor-tablo { overflow-x: auto; }
+.rapor-tablo tbody tr:hover > * { background: var(--bg-subtle); }
+.rapor-tablo.dar { max-width: 460px; }
+.rapor > footer { display: none; }
+
+@media (max-width: 1150px) {
+  .rapor { padding: 24px; }
+  .rapor-ucluk { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 700px) {
+  .rapor > header { flex-direction: column; gap: 14px; }
+  .rapor-esitlik .net b { font-size: 26px; }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 11mm 10mm 13mm;
+    @bottom-right { content: 'Sayfa ' counter(page) ' / ' counter(pages); font: 7.5pt 'Segoe UI', sans-serif; color: #6b7280; }
+  }
+  html, body { background: #fff; }
+  .sidebar, .main-header, .gunsonu-secim, .toast-stack { display: none !important; }
+  .app-shell, .layout, .main { display: block; min-height: 0; margin: 0; padding: 0; background: none; overflow: visible; }
+  .rapor { max-width: none; padding: 0; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rapor section { margin-top: 7mm; }
+  .rapor h1 { font-size: 17pt; }
+  .rapor h2 { margin-bottom: 2mm; font-size: 11pt; break-after: avoid; }
+  .rapor :is(th, td) { padding: 1mm 1.4mm; font-size: 8pt; }
+  .rapor thead { display: table-header-group; }
+  .rapor tfoot { display: table-row-group; }
+  .rapor tr { break-inside: avoid; }
+  .rapor tbody:has(+ tfoot) tr:nth-last-child(-n + 2), .rapor thead tr { break-after: avoid; }
+  .rapor thead th, .rapor td small { font-size: 7pt; }
+  .rapor-esitlik b { font-size: 14pt; }
+  .rapor-esitlik .net b { font-size: 21pt; }
+  .rapor-ucluk { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 9mm; break-inside: avoid; }
+  .rapor-satis { break-inside: avoid; }
+  .rapor-tablo { overflow: visible; }
+  .rapor > footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14mm; margin-top: 14mm; break-inside: avoid; }
+  .rapor > footer div { display: flex; flex-direction: column; gap: 14mm; font-size: 9pt; font-weight: 600; }
+  .rapor > footer span:last-child { padding-top: 1.5mm; border-top: 1px solid #6b7280; font-size: 7.5pt; font-weight: 400; color: #6b7280; }
+}
