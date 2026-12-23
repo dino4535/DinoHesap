@@ -1,3 +1,7 @@
+export type BelgeTuru = 'fatura' | 'tahsilat' | 'duzeltme'
+export type SatirDurumu = 'Hazir' | 'Uyari' | 'Hata' | 'Aktarilmis' | 'Haric' | 'Iptal'
+export type Toplam = { adet: number; tutar: number; kasa: number }
+
 export type SubeAyari = {
   sube: number
   kasa: string
@@ -28,6 +32,7 @@ export type AktarimOzeti = {
   belirsiz: number
 }
 export type AktarimBelgesi = {
+  pozisyon?: string
   tur: 'fatura' | 'nakit' | 'tahsilat' | 'duzeltme'
   belgeNo: string
   cariKod: string
@@ -61,21 +66,38 @@ export type PozisyonDurumu = {
     sorunlar: string[]
     durumlar: Record<string, number>
     alinmayan: number
+    /** Tür ve duruma göre adet, tutar, kasa. */
+    turler: Partial<Record<BelgeTuru, Partial<Record<SatirDurumu, Toplam>>>>
   }
 }
 export type GunDurumu = { sirket: string; canli?: boolean; otomatikAktar?: boolean; uyarilar: string[]; pozisyonlar: PozisyonDurumu[] }
 export type KontrolSatiri = {
-  tur: 'fatura' | 'tahsilat' | 'duzeltme'
+  tur: BelgeTuru
+  pozisyon?: string
   belgeNo?: string
   cariKod?: string
   cariAd?: string
   islem?: string
   odemeTipi?: string
-  durum: 'Hazir' | 'Uyari' | 'Hata' | 'Aktarilmis' | 'Haric' | 'Iptal'
+  durum: SatirDurumu
   mesaj?: string
   degisiklik?: string
   tutar: number
   kasa: number
+}
+
+export type AktarimIsi = {
+  id: number
+  tur: 'AKTAR' | 'GERIAL'
+  sirket: string
+  pozisyon: string
+  durum: AktarimOzeti['durum']
+  toplam: number | null
+  mesaj: string | null
+  gerekce: string | null
+  kullanici: string
+  baslangic: string
+  bitis: string | null
 }
 
 async function iste<T>(yol: string, method = 'GET', govde?: unknown): Promise<T> {
@@ -89,6 +111,8 @@ export const netsisDurum = (date: string, depot: string) => iste<GunDurumu>(`dur
 export const netsisKontrol = (date: string, depot: string) => iste<GunDurumu>('kontrol', 'POST', { date, depot })
 export const netsisSatirlar = (date: string, depot: string, position: string) =>
   iste<{ satirlar: KontrolSatiri[]; belgeler: AktarimBelgesi[] }>(`satirlar?${gun(date, depot)}&position=${encodeURIComponent(position)}`)
+export const netsisGunBelgeleri = (date: string, depot: string) => iste<{ satirlar: KontrolSatiri[]; belgeler: AktarimBelgesi[] }>(`gun-belgeleri?${gun(date, depot)}`)
+export const netsisGecmis = (date: string, depot: string) => iste<{ isler: AktarimIsi[] }>(`gecmis?${gun(date, depot)}`).then((x) => x.isler)
 export const netsisAktar = (x: { date: string; depot: string; company: string; positions: string[]; includeWarnings: boolean; confirm?: string }) =>
   iste<GunDurumu & { baslamayan: Array<{ kod: string; neden: string }> }>('aktar', 'POST', x)
 export const netsisGeriAl = (x: { date: string; depot: string; position: string; company: string; reason: string; confirm?: string }) => iste<GunDurumu>('gerial', 'POST', x)

@@ -253,6 +253,18 @@ export async function temizMi(db: Db, g: Gun, pozisyon: string) {
   return p?.hesap === 'COMPLETED' && !!k?.guncel && k.torbaTutuyor && k.sorunlar.length === 0 && !k.durumlar.Hata && !k.durumlar.Uyari
 }
 
+/** Belgelerin türe ve duruma göre dökümü. */
+function turOzeti(satirlar: KontrolSatiri[]) {
+  const o: Record<string, Record<string, { adet: number; tutar: number; kasa: number }>> = {}
+  for (const s of satirlar) {
+    const d = ((o[s.tur] ??= {})[s.durum] ??= { adet: 0, tutar: 0, kasa: 0 })
+    d.adet++
+    d.tutar = Math.round((d.tutar + s.tutar) * 100) / 100
+    d.kasa = Math.round((d.kasa + s.kasa) * 100) / 100
+  }
+  return o
+}
+
 /** Sayfadaki pozisyon listesi. */
 export async function gunDurumu(db: Db, g: Gun) {
   const ayar = await ayarOku(db)
@@ -269,10 +281,16 @@ export async function gunDurumu(db: Db, g: Gun) {
     if (guncel) s.uyarilar.forEach((u) => uyarilar.add(u))
     return {
       ...ozet,
-      kontrol: { guncel, zaman: new Date(k.Zaman).toISOString(), kullanici: String(k.Kullanici), kasayaYazilacak: s.kasayaYazilacak, kasaNet: s.kasaNet, torbaTutuyor: s.torbaTutuyor, sorunlar: s.sorunlar, durumlar: s.durumlar, alinmayan: s.alinmayan },
+      kontrol: { guncel, zaman: new Date(k.Zaman).toISOString(), kullanici: String(k.Kullanici), kasayaYazilacak: s.kasayaYazilacak, kasaNet: s.kasaNet, torbaTutuyor: s.torbaTutuyor, sorunlar: s.sorunlar, durumlar: s.durumlar, alinmayan: s.alinmayan, turler: turOzeti(s.satirlar) },
     }
   })
   return { sirket: ayar.sirket, otomatikAktar: ayar.otomatikAktar === true, uyarilar: Array.from(uyarilar), pozisyonlar }
+}
+
+/** Günün bütün belgeleri, pozisyonlarıyla. */
+export async function gunSatirlari(db: Db, g: Gun) {
+  const r = await istek(db, g).query('SELECT PositionCode, SonucJson FROM dbo.NetsisKontrol WHERE FileDate = @Tarih AND DepotCode = @Depo ORDER BY PositionCode')
+  return (r.recordset ?? []).flatMap((x) => (JSON.parse(x.SonucJson) as SakliSonuc).satirlar.map((s) => ({ ...s, pozisyon: String(x.PositionCode) })))
 }
 
 export async function pozisyonSatirlari(db: Db, g: Gun, pozisyon: string): Promise<KontrolSatiri[] | null> {

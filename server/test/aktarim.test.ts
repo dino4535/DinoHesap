@@ -141,6 +141,10 @@ it('sunucunun haberi olmadan yazılmış belge yeniden denemede bizim sayılır'
   await kapat(28, 'D2KDR01', 150)
   await aktar(28, ['D2KDR01'])
   await bitsin(28, 'D2KDR01')
+  const gecmis = (await iste('/api/netsis/gecmis?date=2026-12-28&depot=DIST2K', undefined, 'yonetici')).veri.isler
+  expect(gecmis).toEqual([expect.objectContaining({ tur: 'AKTAR', pozisyon: 'D2KDR01', durum: 'TAMAM', toplam: 2, kullanici: expect.any(String) })])
+  const belgeler = (await iste('/api/netsis/gun-belgeleri?date=2026-12-28&depot=DIST2K', undefined, 'yonetici')).veri.belgeler
+  expect(belgeler.map((b: any) => [b.pozisyon, b.durum])).toEqual([['D2KDR01', 'YAZILDI'], ['D2KDR01', 'YAZILDI']])
   await s.db.pool.request().query("UPDATE dbo.NetsisAktarimBelge SET Durum='HATA' WHERE FileDate='2026-12-28'")
   await aktar(28, ['D2KDR01'])
   expect((await bitsin(28, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 2, kayitli: 0 })

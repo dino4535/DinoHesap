@@ -215,3 +215,21 @@ export async function aktarimBelgeleri(db: Db, g: Gun, pozisyon: string, sirket:
   AND (x.Durum IN ('YAZILIYOR', 'YAZILDI') OR x.AktarimId = (SELECT MAX(i.Id) FROM dbo.NetsisAktarim i WHERE i.FileDate = @Tarih AND i.DepotCode = @Depo AND i.PositionCode = @Pozisyon AND i.Sirket = @Sirket))`)
   return r.recordset as Array<{ tur: string; belgeNo: string; cariKod: string; cariAd: string | null; tutar: number; kasa: number; durum: BelgeDurumu; mesaj: string | null; zaman: Date }>
 }
+
+/** Günün bütün pozisyonlarında belgelerin son aktarım sonucu. */
+export async function gunAktarimBelgeleri(db: Db, g: Gun, sirket: string) {
+  const r = await db.request().input('Tarih', mssql.Date, g.tarih).input('Depo', mssql.NVarChar(32), g.depo).input('Sirket', mssql.NVarChar(64), sirket).query(`
+WITH son AS (SELECT PositionCode, MAX(Id) AS Id FROM dbo.NetsisAktarim WHERE FileDate = @Tarih AND DepotCode = @Depo AND Sirket = @Sirket GROUP BY PositionCode)
+SELECT x.PositionCode AS pozisyon, x.Tur AS tur, x.BelgeNo AS belgeNo, x.CariKod AS cariKod, x.CariAd AS cariAd, x.Tutar AS tutar, x.Kasa AS kasa, x.Durum AS durum, x.Mesaj AS mesaj
+FROM dbo.NetsisAktarimBelge x LEFT JOIN son ON son.PositionCode = x.PositionCode
+WHERE x.FileDate = @Tarih AND x.DepotCode = @Depo AND x.Sirket = @Sirket AND (x.Durum IN ('YAZILIYOR', 'YAZILDI') OR x.AktarimId = son.Id)`)
+  return r.recordset as Array<{ pozisyon: string; tur: string; belgeNo: string; cariKod: string; cariAd: string | null; tutar: number; kasa: number; durum: BelgeDurumu; mesaj: string | null }>
+}
+
+/** Günün aktarım ve geri alma işleri, en yenisi üstte; bütün şirketler. */
+export async function aktarimGecmisi(db: Db, g: Gun) {
+  const r = await db.request().input('Tarih', mssql.Date, g.tarih).input('Depo', mssql.NVarChar(32), g.depo).query(`
+SELECT TOP (300) Id AS id, Tur AS tur, Sirket AS sirket, PositionCode AS pozisyon, Durum AS durum, Toplam AS toplam, Mesaj AS mesaj, Gerekce AS gerekce, Kullanici AS kullanici, Baslangic AS baslangic, Bitis AS bitis
+FROM dbo.NetsisAktarim WHERE FileDate = @Tarih AND DepotCode = @Depo ORDER BY Id DESC`)
+  return r.recordset ?? []
+}

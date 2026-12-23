@@ -59,6 +59,15 @@ it('pozisyonları Netsis kartlarına göre kontrol eder, Netsis’e bir şey yaz
   const p = await kontrol()
   expect(p.D2KDR01.kontrol).toMatchObject({ guncel: true, kasayaYazilacak: 150, durumlar: { Hazir: 3, Haric: 1 } })
   expect(p.D2KDR03.kontrol.durumlar).toEqual({ Hazir: 1, Hata: 1 })
+  // Ekrandaki döküm: tür ve duruma göre adet, tutar, kasa
+  expect(p.D2KDR01.kontrol.turler).toEqual({
+    fatura: { Hazir: { adet: 2, tutar: 200, kasa: 100 } },
+    tahsilat: { Hazir: { adet: 1, tutar: 50, kasa: 50 }, Haric: { adet: 1, tutar: 50, kasa: 0 } },
+  })
+  const gun = (await iste(`/api/netsis/gun-belgeleri?${Q}`)).veri
+  expect(gun.satirlar).toHaveLength(7)
+  expect(gun.satirlar.filter((x: any) => x.pozisyon === 'D2KDR03').map((x: any) => x.durum).sort()).toEqual(['Hata', 'Hazir'])
+  expect((await iste(`/api/netsis/gun-belgeleri?${Q}`, undefined, 'sef')).durum).toBe(403)
   const satir = (await iste(`/api/netsis/satirlar?${Q}&position=D2KDR02`)).veri.satirlar[0]
   expect(satir).toMatchObject({ cariAd: 'ŞİRİN BÜFE YENI1', durum: 'Hazir', mesaj: 'Yeni cari açılacak', odemeTipi: 'Nakit' })
   expect(await say()).toBe(once)

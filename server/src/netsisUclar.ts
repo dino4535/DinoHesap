@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
-import { aktarimBaslat, aktarimBelgeleri, aktarimOzetleri, canliMi, digerSirketler, geriAlBaslat, isiCalistir, sahipsizleriIsaretle, yaridaKalanlariIsaretle } from './aktarim.js'
-import { ayarDenetle, ayarOku, ayarYaz, gunDurumu, gunVerisi, istekHazirla, kontrolEt, pozisyonSatirlari, servisCagir, ServisHatasi, temizMi } from './netsis.js'
+import { aktarimBaslat, aktarimBelgeleri, aktarimGecmisi, aktarimOzetleri, canliMi, digerSirketler, geriAlBaslat, gunAktarimBelgeleri, isiCalistir, sahipsizleriIsaretle, yaridaKalanlariIsaretle } from './aktarim.js'
+import { ayarDenetle, ayarOku, ayarYaz, gunDurumu, gunSatirlari, gunVerisi, istekHazirla, kontrolEt, pozisyonSatirlari, servisCagir, ServisHatasi, temizMi } from './netsis.js'
 
 type Bagimlilik = {
   havuz: () => Promise<mssql.ConnectionPool>
@@ -103,6 +103,11 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     if (!satirlar) throw new GirdiHatasi('Bu pozisyon henüz kontrol edilmedi')
     return { satirlar, belgeler: await aktarimBelgeleri(pool, g, pozisyon, (await ayarOku(pool)).sirket) }
   }))
+  app.get('/api/netsis/gun-belgeleri', uc(false, async (req, pool) => {
+    const g = gun(req.query)
+    return { satirlar: await gunSatirlari(pool, g), belgeler: await gunAktarimBelgeleri(pool, g, (await ayarOku(pool)).sirket) }
+  }))
+  app.get('/api/netsis/gecmis', uc(false, async (req, pool) => ({ isler: await aktarimGecmisi(pool, gun(req.query)) })))
 
   app.post('/api/netsis/aktar', uc(false, async (req, pool, kullanici) => {
     const g = gun(req.body ?? {})
