@@ -130,3 +130,14 @@ it('ad eşleştirme ekrandaki kuralla aynıdır', () => {
   const hayir = ['AYŞE YILMAZ', 'DEMİR ÇELİK LTD', '', 'FAYŞE DEMİRCİ']
   expect([...evet, ...hayir].map((m) => adGeciyor(m, 'Ayşe Demir'))).toEqual([true, true, true, true, false, false, false, false])
 })
+
+it('birden çok pozisyon verilen temsilci hepsini görür, başkasını göremez', async () => {
+  const yeni = { userName: 'ikili', password: 'deneme-1234', roleCode: 'TEMSILCI', pozisyonlar: ['D2KDR01', 'D2KDR02', 'D2KDR99'] }
+  expect(await iste('/api/users', yeni, 'yonetici')).toMatchObject({ durum: 200 })
+  await giris('ikili')
+  expect((await iste(`/api/positions?${Q}`, undefined, 'ikili')).veri.positions.map((p: any) => p.code)).toEqual(['D2KDR01', 'D2KDR02'])
+  for (const yol of ['/api/import-files', '/api/position-representatives', '/api/cari-ara?q=ay%C5%9Fe', '/api/manim/receipts?date=2026-12-21&allBanks=1&limit=5000'])
+    expect((await iste(yol, undefined, 'ikili')).durum, yol).toBe(200)
+  expect((await iste('/api/users/ikili', { roleCode: 'TEMSILCI', isActive: true, pozisyonlar: ['D2KDR01', 'D2KDR99'] }, 'yonetici', 'PUT')).durum).toBe(200)
+  expect((await iste(`/api/positions/D2KDR02?${Q}`, undefined, 'ikili')).durum).toBe(403)
+})

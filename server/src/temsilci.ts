@@ -15,10 +15,10 @@ export async function pozisyonlariOku(db: Db): Promise<Map<string, string[]>> {
   return m
 }
 
-/** Kodları ayrı parametre olarak bağlar (OPENJSON eski SQL Server'da yok). Boş liste hiçbir şeyle eşleşmez. */
+/** Kodları ayrı parametre olarak bağlar (OPENJSON eski SQL Server'da yok). Boş liste hiçbir şeyle eşleşmez. @P1 gibi adlar yereldeki ODBC sürücüsünün kendi adlarıyla çakışır. */
 function bagla(istek: mssql.Request, kodlar: string[]) {
-  kodlar.forEach((k, i) => istek.input(`P${i}`, mssql.NVarChar(64), k))
-  return kodlar.length > 0 ? kodlar.map((_, i) => `@P${i}`).join(', ') : 'NULL'
+  kodlar.forEach((k, i) => istek.input(`Poz${i}`, mssql.NVarChar(64), k))
+  return kodlar.length > 0 ? kodlar.map((_, i) => `@Poz${i}`).join(', ') : 'NULL'
 }
 
 export async function pozisyonlariYaz(db: Db, kullanici: string, pozisyonlar: string[]) {
@@ -26,7 +26,7 @@ export async function pozisyonlariYaz(db: Db, kullanici: string, pozisyonlar: st
   const l = Array.from(new Map(pozisyonlar.map((p) => [buyuk(p), p.trim().slice(0, 64)])).values()).filter(Boolean)
   bagla(istek, l)
   await istek.query(`DELETE FROM dbo.KullaniciPozisyon WHERE UserName = @Kullanici;
-${l.map((_, i) => `INSERT INTO dbo.KullaniciPozisyon (UserName, PositionCode) VALUES (@Kullanici, @P${i});`).join('\n')}`)
+${l.map((_, i) => `INSERT INTO dbo.KullaniciPozisyon (UserName, PositionCode) VALUES (@Kullanici, @Poz${i});`).join('\n')}`)
 }
 
 // Temsilcinin çağırabildiği uçlar. Burada olmayan her şey kapalıdır; yeni eklenen uç da kendiliğinden kapalı kalır.
