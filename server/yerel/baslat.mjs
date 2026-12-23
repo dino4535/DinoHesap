@@ -14,9 +14,11 @@ import mssql, { ORNEK, YEREL, baglantiHatasi } from './surucu.mjs'
 
 const sunucu = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const kok = path.resolve(sunucu, '..')
-const ayarDosyasi = path.join(kok, 'yerel-ayar.txt')
-const [WEB, API, AKTARIM] = [8090, 8091, 8092]
-const VERITABANI = /^\w+$/.test(process.env.DINO_VERITABANI ?? '') ? process.env.DINO_VERITABANI : 'DinoHesap'
+// DINO_DENEME: geliştirme sırasında açık uygulamaya dokunmadan ayrı port, veritabanı ve ayar dosyasıyla açar.
+const deneme = process.env.DINO_DENEME
+const ayarDosyasi = deneme || path.join(kok, 'yerel-ayar.txt')
+const [WEB, API, AKTARIM] = deneme ? [8190, 8191, 8192] : [8090, 8091, 8092]
+const VERITABANI = deneme ? 'DinoHesapDeneme' : 'DinoHesap'
 const adres = `http://localhost:${WEB}`
 const yaz = (x) => console.log(x)
 
@@ -33,10 +35,31 @@ NETSIS_SQL_SERVER=192.168.12.192
 NETSIS_SQL_USER=
 NETSIS_SQL_PASSWORD=
 NETSIS_SIRKET=TEST2026
+
+# Manim ve ISMS bilgileri eski Hesap Kapatma'nın bu ayar dosyasından okunur (yalnızca MANIM_ ve CARI2_ alanları).
+# Boş bırakılırsa bağlanmaz.
+ESKI_HESAP_KAPATMA_AYARI=
 `,
     )
   }
   return dotenv.parse(fs.readFileSync(ayarDosyasi))
+}
+
+/** Eski Hesap Kapatma ayarından yalnızca Manim ve ISMS alanları alınır; veritabanı ve yönetici bilgileri alınmaz. */
+function disBaglantilar(ayar) {
+  const izinli = (x) => Object.fromEntries(Object.entries(x).filter(([k, v]) => /^(MANIM|CARI2)_/.test(k) && v))
+  const yol = ayar.ESKI_HESAP_KAPATMA_AYARI
+  let eski = {}
+  if (yol && fs.existsSync(yol)) eski = izinli(dotenv.parse(fs.readFileSync(yol)))
+  else if (yol) yaz(`Uyarı: ESKI_HESAP_KAPATMA_AYARI dosyası bulunamadı: ${yol}`)
+  return { CARI2_SQL_ENCRYPT: 'false', ...eski, ...izinli(ayar) }
+}
+
+async function baglantilariYaz(anahtar) {
+  const r = await fetch(`http://127.0.0.1:${API}/api/baglantilar`, { headers: { 'x-admin-secret': anahtar } }).catch(() => null)
+  if (!r?.ok) return
+  yaz('\nBağlantılar:')
+  for (const b of (await r.json()).baglantilar) yaz(`  ${b.ad.padEnd(7)} ${b.durum === 'tamam' ? 'çalışıyor' : b.durum === 'yok' ? 'tanımlı değil' : 'ÇALIŞMIYOR'}${b.durum === 'yok' ? '' : `: ${b.mesaj}`}`)
 }
 
 const portAcik = (port) =>
@@ -45,7 +68,7 @@ const portAcik = (port) =>
     s.once('connect', () => (s.destroy(), tamam(true)))
     s.once('error', () => tamam(false))
   })
-const tarayici = () => process.env.DINO_TARAYICI !== '0' && spawn('explorer.exe', [adres], { stdio: 'ignore', detached: true }).unref()
+const tarayici = () => !deneme && spawn('explorer.exe', [adres], { stdio: 'ignore', detached: true }).unref()
 
 /** Sürücü bazı hataları nesne olarak verir; okunabilir metne çevirir. */
 function hataMetni(e) {
@@ -173,6 +196,7 @@ async function ana() {
     NETSIS_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', NETSIS_SQL_USER: ayar.NETSIS_SQL_USER ?? '', NETSIS_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '',
   })
   ac('Uygulama sunucusu', process.execPath, ['--import', 'tsx', '--import', './yerel/kanca.mjs', 'src/index.ts'], sunucu, {
+    ...disBaglantilar(ayar),
     HOST: '127.0.0.1', PORT: String(API), SQL_SERVER: YEREL, SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: VERITABANI,
     CARI_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', CARI_SQL_USER: ayar.NETSIS_SQL_USER ?? '', CARI_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '', CARI_SQL_DATABASE: sirket, CARI_SQL_ENCRYPT: 'false',
     AUTH_TOKEN_SECRET: fs.readFileSync(oturum, 'utf8'), ADMIN_SECRET: yonetici, AKTARIM_URL: `http://127.0.0.1:${AKTARIM}`, AKTARIM_ANAHTAR: aktarimAnahtar,
@@ -185,6 +209,7 @@ async function ana() {
   if (!ayar.NETSIS_SQL_USER || !ayar.NETSIS_SQL_PASSWORD) yaz(`Netsis bağlantısı tanımlı değil: cari arama ve Netsis kontrolü çalışmaz.\nTanımlamak için ${ayarDosyasi} dosyasına kullanıcı ve şifreyi yazıp uygulamayı yeniden açın.`)
   yaz('Kapatmak için bu pencereyi kapatın.')
   tarayici()
+  await baglantilariYaz(yonetici)
 }
 
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => kapat(0))

@@ -10,7 +10,9 @@ Tasarım ve aşamalar: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`. Aşama 1 
 - Veriler bu bilgisayardaki LocalDB'de (`(localdb)\DinoHesap` örneği) `DinoHesap` veritabanında kalıcı durur; uygulamaya başka bilgisayardan erişilemez.
 - Netsis kontrolü için `yerel-ayar.txt` dosyasına SQL kullanıcısını ve şifresini yazın. Yerelde yalnızca adı TEST ile başlayan şirketlere bağlanır.
 - Gerekenler: Node.js, .NET SDK 8 ya da üstü, SQL Server LocalDB, ODBC Driver 17.
-- Para sayma cihazı, Manim ve ISMS bağlantıları yerelde tanımlı değildir.
+- Manim ve ISMS bilgileri `yerel-ayar.txt` içindeki `ESKI_HESAP_KAPATMA_AYARI` dosyasından okunur (yalnızca `MANIM_` ve `CARI2_` alanları); istenirse aynı alanlar doğrudan `yerel-ayar.txt`'ye de yazılabilir.
+- Açılışta Manim, ISMS ve Netsis bağlantılarının durumu siyah pencereye yazılır.
+- Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 
 ## Kurulum (sunucu)
 1. SQL Server'da boş `DinoHesap` veritabanını ve ona yetkili bir kullanıcı oluşturun. Tablolar ilk açılışta kendiliğinden kurulur.

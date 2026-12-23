@@ -804,6 +804,8 @@ function getCariPool() {
         trustServerCertificate: env.cariSqlTrustServerCertificate,
       },
     }).connect()
+    // Bağlantı kurulamazsa sonraki istek yeniden denesin.
+    cariPoolPromise.catch(() => (cariPoolPromise = null))
   }
   return cariPoolPromise
 }
@@ -826,6 +828,8 @@ function getIsmsPool() {
         trustServerCertificate: env.ismsSqlTrustServerCertificate,
       },
     }).connect()
+    // Bağlantı kurulamazsa sonraki istek yeniden denesin.
+    ismsPoolPromise.catch(() => (ismsPoolPromise = null))
   }
   return ismsPoolPromise
 }
@@ -5380,6 +5384,48 @@ app.post('/api/mutabakat/reopen', async (req, res) => {
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
     res.status(500).send(msg)
+  }
+})
+
+/** Dış bağlantıların durumu; yalnızca okur. */
+app.get('/api/baglantilar', async (req, res) => {
+  try {
+    if (!(await isAdminAuthorized(req, await getPool()))) {
+      res.status(403).send('Yetkisiz')
+      return
+    }
+    const dene = async (ad: string, tanimli: boolean, is: () => Promise<string>) => {
+      if (!tanimli) return { ad, durum: 'yok' as const, mesaj: 'tanımlı değil' }
+      let zaman: NodeJS.Timeout | undefined
+      try {
+        const sure = new Promise<never>((_, red) => (zaman = setTimeout(() => red(new Error('20 saniyede cevap gelmedi')), 20_000)))
+        return { ad, durum: 'tamam' as const, mesaj: await Promise.race([is(), sure]) }
+      } catch (e) {
+        // Uzak sunucunun uzun cevabı ekrana dökülmesin.
+        return { ad, durum: 'hata' as const, mesaj: (e instanceof Error ? e.message : 'Bilinmeyen hata').replace(/\s+/g, ' ').slice(0, 200) }
+      } finally {
+        clearTimeout(zaman)
+      }
+    }
+    const baglantilar = await Promise.all([
+      dene('Manim', hasManimRemoteConfig(), async () => `${(await loadManimAccountsRemote()).length} banka hesabı`),
+      dene('ISMS', Boolean(env.ismsSqlServer && env.ismsSqlUser && env.ismsSqlPassword && env.ismsSqlDatabase), async () => {
+        const r = await (await getIsmsPool())
+          .request()
+          .input('Sema', mssql.NVarChar(128), env.ismsSqlSchema.trim() || 'dbo')
+          .input('Tablo', mssql.NVarChar(128), env.ismsSqlTable.trim() || 'Cari$')
+          .query('SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @Sema AND TABLE_NAME = @Tablo')
+        if (!Number(r.recordset?.[0]?.n)) throw new Error(`${env.ismsSqlTable} tablosu görünmüyor`)
+        return `${env.ismsSqlDatabase} veritabanı`
+      }),
+      dene('Netsis', Boolean(env.cariSqlServer && env.cariSqlUser && env.cariSqlPassword && env.cariSqlDatabase), async () => {
+        await (await getCariPool()).request().query('SELECT TOP 1 1 AS n FROM dbo.TBLCASABIT WITH (NOLOCK)')
+        return env.cariSqlDatabase
+      }),
+    ])
+    res.json({ ok: true, baglantilar })
+  } catch (e) {
+    res.status(500).send(e instanceof Error ? e.message : 'Bilinmeyen hata')
   }
 })
 
