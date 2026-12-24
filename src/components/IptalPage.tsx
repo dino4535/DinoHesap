@@ -46,7 +46,10 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
     const z = window.setTimeout(() => {
       iptalleriGetir({ bas, bit, depo, tur: '' })
         .then((satirlar) => gecerli && setVeri({ anahtar, satirlar, hata: '' }))
-        .catch((e: unknown) => gecerli && setVeri({ anahtar, satirlar: [], hata: hataMetni(e, 'İptal faturalar alınamadı') }))
+        .catch(
+          (e: unknown) =>
+            gecerli && setVeri({ anahtar, satirlar: [], hata: hataMetni(e, 'İptal faturalar alınamadı') }),
+        )
     }, 200)
     return () => {
       gecerli = false
@@ -55,7 +58,10 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
   }, [anahtar, bas, bit, depo, uyari])
 
   const depolar = useMemo(
-    () => [...new Set(dosyalar.map((f) => (f.depotCode ?? '').trim()).filter(Boolean))].sort((a, b) => depotLabel(a).localeCompare(depotLabel(b), 'tr')),
+    () =>
+      [...new Set(dosyalar.map((f) => (f.depotCode ?? '').trim()).filter(Boolean))].sort((a, b) =>
+        depotLabel(a).localeCompare(depotLabel(b), 'tr'),
+      ),
     [dosyalar],
   )
   const guncel = !uyari && veri?.anahtar === anahtar ? veri : null
@@ -65,7 +71,12 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
   const tur = secilenTur === 'BELIRSIZ' && ozet?.BELIRSIZ.adet === 0 ? '' : secilenTur
   const satirlar = useMemo(() => (liste ?? []).filter((x) => !tur || x.tur === tur), [liste, tur])
   const toplam = ozet?.[tur || 'HEPSI']
-  const turler: Array<IptalTuru | ''> = ['', 'E_FATURA', 'E_ARSIV', ...(tur === 'BELIRSIZ' || ozet?.BELIRSIZ.adet ? (['BELIRSIZ'] as const) : [])]
+  const turler: Array<IptalTuru | ''> = [
+    '',
+    'E_FATURA',
+    'E_ARSIV',
+    ...(tur === 'BELIRSIZ' || ozet?.BELIRSIZ.adet ? (['BELIRSIZ'] as const) : []),
+  ]
 
   const degistir = (is: () => void) => {
     is()
@@ -90,55 +101,95 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
       <div className="netsis-ust">
         <div className="netsis-alan">
           <label htmlFor="iptalBas">Başlangıç</label>
-          <input id="iptalBas" type="date" value={bas} onChange={(e) => degistir(() => setSecilen({ bas: e.target.value, bit }))} />
+          <input
+            id="iptalBas"
+            type="date"
+            value={bas}
+            onChange={(e) => degistir(() => setSecilen({ bas: e.target.value, bit }))}
+          />
         </div>
         <div className="netsis-alan">
           <label htmlFor="iptalBit">Bitiş</label>
-          <input id="iptalBit" type="date" value={bit} onChange={(e) => degistir(() => setSecilen({ bas, bit: e.target.value }))} />
+          <input
+            id="iptalBit"
+            type="date"
+            value={bit}
+            onChange={(e) => degistir(() => setSecilen({ bas, bit: e.target.value }))}
+          />
         </div>
         <div className="netsis-alan">
           <label htmlFor="iptalDepo">Depo</label>
           <select id="iptalDepo" value={depo} onChange={(e) => degistir(() => setDepo(e.target.value))}>
             <option value="">Bütün depolar</option>
-            {depolar.map((d) => <option key={d} value={d}>{depotLabel(d)}</option>)}
+            {depolar.map((d) => (
+              <option key={d} value={d}>
+                {depotLabel(d)}
+              </option>
+            ))}
           </select>
         </div>
         <div className="netsis-secenekler" role="group" aria-label="Fatura türü">
           {turler.map((t) => (
             <button key={t} type="button" aria-pressed={tur === t} onClick={() => degistir(() => setTur(t))}>
-              {t ? TUR_ADI[t] : 'Hepsi'}{ozet ? <span> {ozet[t || 'HEPSI'].adet}</span> : null}
+              {t ? TUR_ADI[t] : 'Hepsi'}
+              {ozet ? <span> {ozet[t || 'HEPSI'].adet}</span> : null}
             </button>
           ))}
         </div>
         <div className="netsis-ust-islem">
-          <button className="btn btn-primary" type="button" disabled={satirlar.length === 0 || indiriliyor} onClick={() => void excelAl()}>{indiriliyor ? 'Hazırlanıyor…' : "Excel'e aktar"}</button>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={satirlar.length === 0 || indiriliyor}
+            onClick={() => void excelAl()}
+          >
+            {indiriliyor ? 'Hazırlanıyor…' : "Excel'e aktar"}
+          </button>
         </div>
       </div>
 
-      {uyari ? <div className="netsis-bildirim uyari" role="status">{uyari}</div> : null}
-      {excelHatasi ? <div className="netsis-bildirim sorun" role="alert">{excelHatasi}</div> : null}
+      {uyari ? (
+        <div className="netsis-bildirim uyari" role="status">
+          {uyari}
+        </div>
+      ) : null}
+      {excelHatasi ? (
+        <div className="netsis-bildirim sorun" role="alert">
+          {excelHatasi}
+        </div>
+      ) : null}
       {guncel?.hata ? (
         <div className="netsis-bildirim sorun iptal-hata" role="alert">
           <span>{guncel.hata}</span>
-          <button className="btn btn-secondary" type="button" onClick={() => setYenile((n) => n + 1)}>Yeniden dene</button>
+          <button className="btn btn-secondary" type="button" onClick={() => setYenile((n) => n + 1)}>
+            Yeniden dene
+          </button>
         </div>
       ) : null}
-      {!uyari && !guncel ? <p className="netsis-bos" role="status">Faturalar alınıyor…</p> : null}
+      {!uyari && !guncel ? (
+        <p className="netsis-bos" role="status">
+          Faturalar alınıyor…
+        </p>
+      ) : null}
       {liste?.length === 0 ? <p className="netsis-bos">Bu tarihlerde iptal fatura yok.</p> : null}
 
       {ozet && toplam && liste && liste.length > 0 ? (
         <>
           <div className="netsis-panel">
             <dl className="netsis-rakamlar">
-              {(['E_FATURA', 'E_ARSIV', 'BELIRSIZ', 'HEPSI'] as const).filter((t) => t !== 'BELIRSIZ' || ozet.BELIRSIZ.adet > 0).map((t) => (
-                <div key={t}>
-                  <dt>{t === 'HEPSI' ? 'Toplam' : TUR_ADI[t]}</dt>
-                  <dd>{formatMoney(ozet[t].toplam)}</dd>
-                  <dd className="iptal-adet">{ozet[t].adet} fatura</dd>
-                </div>
-              ))}
+              {(['E_FATURA', 'E_ARSIV', 'BELIRSIZ', 'HEPSI'] as const)
+                .filter((t) => t !== 'BELIRSIZ' || ozet.BELIRSIZ.adet > 0)
+                .map((t) => (
+                  <div key={t}>
+                    <dt>{t === 'HEPSI' ? 'Toplam' : TUR_ADI[t]}</dt>
+                    <dd>{formatMoney(ozet[t].toplam)}</dd>
+                    <dd className="iptal-adet">{ozet[t].adet} fatura</dd>
+                  </div>
+                ))}
             </dl>
-            {ozet.BELIRSIZ.adet > 0 ? <p className="netsis-alt">Belirsiz: fatura numarasından e-Fatura mı e-Arşiv mi olduğu anlaşılamadı.</p> : null}
+            {ozet.BELIRSIZ.adet > 0 ? (
+              <p className="netsis-alt">Belirsiz: fatura numarasından e-Fatura mı e-Arşiv mi olduğu anlaşılamadı.</p>
+            ) : null}
           </div>
 
           <div className="netsis-panel netsis-liste">
@@ -148,29 +199,59 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
               <div className="netsis-kaydir">
                 <table className="netsis-tablo tel-kart">
                   <thead>
-                    <tr><th>Gün</th><th>Fatura no</th><th>Tür</th><th>Müşteri</th><th>Vergi no</th><th>Depo</th><th>Pozisyon</th><th className="td-num">Tutar</th></tr>
+                    <tr>
+                      <th>Gün</th>
+                      <th>Fatura no</th>
+                      <th>Tür</th>
+                      <th>Müşteri</th>
+                      <th>Vergi no</th>
+                      <th>Depo</th>
+                      <th>Pozisyon</th>
+                      <th className="td-num">Tutar</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {satirlar.slice(0, sinir).map((x) => (
                       <tr key={x.kod}>
-                        <td className="netsis-no" data-ad="Gün">{formatDateTr(x.tarih)}</td>
-                        <td className="netsis-no" data-ad="Fatura no">{x.faturaNo}</td>
-                        <td data-ad="Tür"><span className={`netsis-rozet ${ROZET[x.tur]}`}>{TUR_ADI[x.tur]}</span></td>
-                        <td className="k-ad">{x.unvan}<div className="netsis-alt">{x.cariKod}</div></td>
-                        <td className="netsis-no" data-ad="Vergi no">{x.vergiNo || '-'}</td>
+                        <td className="netsis-no" data-ad="Gün">
+                          {formatDateTr(x.tarih)}
+                        </td>
+                        <td className="netsis-no" data-ad="Fatura no">
+                          {x.faturaNo}
+                        </td>
+                        <td data-ad="Tür">
+                          <span className={`netsis-rozet ${ROZET[x.tur]}`}>{TUR_ADI[x.tur]}</span>
+                        </td>
+                        <td className="k-ad">
+                          {x.unvan}
+                          <div className="netsis-alt">{x.cariKod}</div>
+                        </td>
+                        <td className="netsis-no" data-ad="Vergi no">
+                          {x.vergiNo || '-'}
+                        </td>
                         <td data-ad="Depo">{depotLabel(x.depo) || '-'}</td>
-                        <td data-ad="Pozisyon">{x.pozisyon}{x.temsilci ? <span className="iptal-temsilci">{x.temsilci}</span> : null}</td>
+                        <td data-ad="Pozisyon">
+                          {x.pozisyon}
+                          {x.temsilci ? <span className="iptal-temsilci">{x.temsilci}</span> : null}
+                        </td>
                         <td className="td-num k-tutar">{formatMoney(x.toplam)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr><td colSpan={7}>Toplam, {toplam.adet} fatura</td><td className="td-num">{formatMoney(toplam.toplam)}</td></tr>
+                    <tr>
+                      <td colSpan={7}>Toplam, {toplam.adet} fatura</td>
+                      <td className="td-num">{formatMoney(toplam.toplam)}</td>
+                    </tr>
                   </tfoot>
                 </table>
               </div>
             )}
-            {satirlar.length > sinir ? <button className="btn btn-secondary netsis-devam" type="button" onClick={() => setSinir(sinir + SAYFA)}>Daha fazla göster ({satirlar.length - sinir} fatura daha)</button> : null}
+            {satirlar.length > sinir ? (
+              <button className="btn btn-secondary netsis-devam" type="button" onClick={() => setSinir(sinir + SAYFA)}>
+                Daha fazla göster ({satirlar.length - sinir} fatura daha)
+              </button>
+            ) : null}
           </div>
         </>
       ) : null}

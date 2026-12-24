@@ -50,16 +50,22 @@ export function suzgecOku(q: Record<string, unknown>): IptalSuzgeci {
   const bit = gunOku(q.bit)
   if (!bas || !bit) throw new SuzgecHatasi('Başlangıç ve bitiş tarihini seçin')
   if (bas > bit) throw new SuzgecHatasi('Başlangıç tarihi bitiş tarihinden sonra olamaz')
-  if ((bit.getTime() - bas.getTime()) / 86_400_000 >= EN_COK_GUN) throw new SuzgecHatasi(`En çok ${EN_COK_GUN} gün seçilebilir`)
+  if ((bit.getTime() - bas.getTime()) / 86_400_000 >= EN_COK_GUN)
+    throw new SuzgecHatasi(`En çok ${EN_COK_GUN} gün seçilebilir`)
   const depo = q.depot ?? ''
   if (typeof depo !== 'string' || depo.trim().length > 32) throw new SuzgecHatasi('Geçersiz depo')
   const tur = q.tur ?? ''
-  if (typeof tur !== 'string' || (tur !== '' && !Object.hasOwn(TUR_ADI, tur))) throw new SuzgecHatasi('Geçersiz fatura türü')
+  if (typeof tur !== 'string' || (tur !== '' && !Object.hasOwn(TUR_ADI, tur)))
+    throw new SuzgecHatasi('Geçersiz fatura türü')
   return { bas: q.bas as string, bit: q.bit as string, depo: depo.trim(), tur: tur as IptalTuru | '' }
 }
 
 export async function iptalFaturalar(db: Db, s: IptalSuzgeci): Promise<IptalFatura[]> {
-  const r = await db.request().input('Bas', mssql.Date, new Date(s.bas)).input('Bit', mssql.Date, new Date(s.bit)).input('Depo', mssql.NVarChar(32), s.depo).query(`
+  const r = await db
+    .request()
+    .input('Bas', mssql.Date, new Date(s.bas))
+    .input('Bit', mssql.Date, new Date(s.bit))
+    .input('Depo', mssql.NVarChar(32), s.depo).query(`
 SELECT CONVERT(CHAR(10), i.source_file_date, 23) AS tarih, ISNULL(i.source_depot_code, '') AS depo, i.position_code AS pozisyon, ISNULL(r.RepresentativeName, '') AS temsilci,
   i.legal_number AS faturaNo, i.invoice_code AS kod, CONVERT(CHAR(19), i.issue_date, 126) AS kesim,
   i.customer_code AS cariKod, ISNULL(c.registered_name, '') AS unvan, ISNULL(c.tax_number, '') AS vergiNo, i.sales_type AS satisTuru,
@@ -71,12 +77,24 @@ WHERE i.status = 'X' AND i.source_file_date BETWEEN @Bas AND @Bit AND (@Depo = '
 ORDER BY i.source_file_date, i.source_depot_code, i.legal_number, i.invoice_code`)
   const metin = (x: unknown) => String(x ?? '').trim()
   return (r.recordset ?? [])
-    .map((x): IptalFatura => ({
-      tarih: metin(x.tarih), depo: metin(x.depo), pozisyon: metin(x.pozisyon), temsilci: metin(x.temsilci),
-      tur: faturaTuru(x.faturaNo), faturaNo: metin(x.faturaNo), kod: metin(x.kod), kesim: metin(x.kesim),
-      cariKod: metin(x.cariKod), unvan: metin(x.unvan), vergiNo: metin(x.vergiNo), satisTuru: metin(x.satisTuru),
-      kdv: Number(x.kdv) || 0, toplam: Number(x.toplam) || 0,
-    }))
+    .map(
+      (x): IptalFatura => ({
+        tarih: metin(x.tarih),
+        depo: metin(x.depo),
+        pozisyon: metin(x.pozisyon),
+        temsilci: metin(x.temsilci),
+        tur: faturaTuru(x.faturaNo),
+        faturaNo: metin(x.faturaNo),
+        kod: metin(x.kod),
+        kesim: metin(x.kesim),
+        cariKod: metin(x.cariKod),
+        unvan: metin(x.unvan),
+        vergiNo: metin(x.vergiNo),
+        satisTuru: metin(x.satisTuru),
+        kdv: Number(x.kdv) || 0,
+        toplam: Number(x.toplam) || 0,
+      }),
+    )
     .filter((x) => !s.tur || x.tur === s.tur)
 }
 
@@ -85,7 +103,19 @@ const gunTr = (x: string) => x.split('-').reverse().join('.')
 const kurus = (l: IptalFatura[], alan: 'kdv' | 'toplam') => Math.round(l.reduce((a, x) => a + x[alan], 0) * 100) / 100
 
 function istanbulSaati(an: Date) {
-  const p = new Map(new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(an).map((x) => [x.type, x.value]))
+  const p = new Map(
+    new Intl.DateTimeFormat('tr-TR', {
+      timeZone: 'Europe/Istanbul',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(an)
+      .map((x) => [x.type, x.value]),
+  )
   return `${p.get('day')}.${p.get('month')}.${p.get('year')} ${p.get('hour')}:${p.get('minute')}`
 }
 
@@ -107,29 +137,69 @@ const LISTE: Array<Sutun & { deger: (x: IptalFatura) => string | number }> = [
 const SUTUNLAR: Sutun[] = LISTE.map(({ baslik, genislik, tur }) => ({ baslik, genislik, tur }))
 
 function listeSayfasi(ad: string, l: IptalFatura[]): Sayfa {
-  const toplam = SUTUNLAR.map((k) => ({ Gün: 'Toplam', 'Fatura no': `${l.length} fatura`, KDV: kurus(l, 'kdv'), 'Tutar (KDV dahil)': kurus(l, 'toplam') })[k.baslik] ?? null)
-  return { ad, sutunlar: SUTUNLAR, suz: true, satirlar: [...l.map((x) => ({ h: LISTE.map((k) => k.deger(x)) })), { h: toplam, kalin: true }] }
+  const toplam = SUTUNLAR.map(
+    (k) =>
+      ({
+        Gün: 'Toplam',
+        'Fatura no': `${l.length} fatura`,
+        KDV: kurus(l, 'kdv'),
+        'Tutar (KDV dahil)': kurus(l, 'toplam'),
+      })[k.baslik] ?? null,
+  )
+  return {
+    ad,
+    sutunlar: SUTUNLAR,
+    suz: true,
+    satirlar: [...l.map((x) => ({ h: LISTE.map((k) => k.deger(x)) })), { h: toplam, kalin: true }],
+  }
 }
 
 /** Excel'in sayfaları: özet ve her fatura türü için bir liste. */
 export function iptalKitabi(l: IptalFatura[], s: IptalSuzgeci, simdi: Date): Sayfa[] {
-  const turler = (Object.keys(TUR_ADI) as IptalTuru[]).filter((t) => (s.tur ? t === s.tur : t !== 'BELIRSIZ' || l.some((x) => x.tur === t)))
+  const turler = (Object.keys(TUR_ADI) as IptalTuru[]).filter((t) =>
+    s.tur ? t === s.tur : t !== 'BELIRSIZ' || l.some((x) => x.tur === t),
+  )
   const depolar = [...new Set(l.map((x) => x.depo))].sort((a, b) => depoAdi(a).localeCompare(depoAdi(b), 'tr'))
-  const satir = (ad: string, depo: string | null, x: IptalFatura[], kalin?: true): Satir => ({ h: [ad, depo, x.length, kurus(x, 'kdv'), kurus(x, 'toplam')], ...(kalin && { kalin }) })
+  const satir = (ad: string, depo: string | null, x: IptalFatura[], kalin?: true): Satir => ({
+    h: [ad, depo, x.length, kurus(x, 'kdv'), kurus(x, 'toplam')],
+    ...(kalin && { kalin }),
+  })
   const ozet: Sayfa = {
     ad: 'Özet',
-    ust: [['Tarih aralığı', `${gunTr(s.bas)} - ${gunTr(s.bit)}`], ['Depo', s.depo ? depoAdi(s.depo) : 'Bütün depolar'], ['Fatura türü', s.tur ? TUR_ADI[s.tur] : 'Hepsi'], ['Hazırlanma', istanbulSaati(simdi)]],
+    ust: [
+      ['Tarih aralığı', `${gunTr(s.bas)} - ${gunTr(s.bit)}`],
+      ['Depo', s.depo ? depoAdi(s.depo) : 'Bütün depolar'],
+      ['Fatura türü', s.tur ? TUR_ADI[s.tur] : 'Hepsi'],
+      ['Hazırlanma', istanbulSaati(simdi)],
+    ],
     sutunlar: [
-      { baslik: 'Tür', genislik: 20, tur: 'metin' }, { baslik: 'Depo', genislik: 26, tur: 'metin' }, { baslik: 'Fatura sayısı', genislik: 14, tur: 'adet' },
-      { baslik: 'KDV', genislik: 16, tur: 'tutar' }, { baslik: 'Tutar (KDV dahil)', genislik: 20, tur: 'tutar' },
+      { baslik: 'Tür', genislik: 20, tur: 'metin' },
+      { baslik: 'Depo', genislik: 26, tur: 'metin' },
+      { baslik: 'Fatura sayısı', genislik: 14, tur: 'adet' },
+      { baslik: 'KDV', genislik: 16, tur: 'tutar' },
+      { baslik: 'Tutar (KDV dahil)', genislik: 20, tur: 'tutar' },
     ],
     satirlar: [
       ...turler.flatMap((t) => {
         const x = l.filter((f) => f.tur === t)
-        return [...depolar.flatMap((d) => { const y = x.filter((f) => f.depo === d); return y.length > 0 ? [satir(TUR_ADI[t], depoAdi(d), y)] : [] }), satir(`${TUR_ADI[t]} toplamı`, null, x, true)]
+        return [
+          ...depolar.flatMap((d) => {
+            const y = x.filter((f) => f.depo === d)
+            return y.length > 0 ? [satir(TUR_ADI[t], depoAdi(d), y)] : []
+          }),
+          satir(`${TUR_ADI[t]} toplamı`, null, x, true),
+        ]
       }),
       satir('Genel toplam', null, l, true),
     ],
   }
-  return [ozet, ...turler.map((t) => listeSayfasi(TUR_ADI[t], l.filter((x) => x.tur === t)))]
+  return [
+    ozet,
+    ...turler.map((t) =>
+      listeSayfasi(
+        TUR_ADI[t],
+        l.filter((x) => x.tur === t),
+      ),
+    ),
+  ]
 }
