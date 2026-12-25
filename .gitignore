@@ -37,3 +37,6 @@ yerel-ayar.txt
 
 # Geri alınan belgelerin yedeği (gerçek muhasebe verisi)
 netsis-yedek
+
+# Veritabanı yedekleri (gerçek müşteri verisi)
+veritabani/yedek

@@ -14,6 +14,8 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Açılışta Manim, ISMS ve Netsis bağlantılarının durumu siyah pencereye yazılır.
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 - **Şifre unutulursa** `DinoHesap-Sifre-Yenile.bat` dosyasına çift tıklayın: kullanıcıyı seçip yeni şifreyi yazarsınız. Başka hiçbir veri değişmez, uygulama açıkken de çalışır (yalnızca bu bilgisayardaki kurulum için).
+- **Yedek ve veritabanı yapısı:** `DinoHesap-Yedekle.bat` dosyasına çift tıklayın (uygulama açık olabilir). `veritabani` klasörüne yapıyı (`yapi.sql`), Türkçe açıklamalı belgeyi (`yapi.md`) ve `yedek` alt klasörüne verilerle birlikte tam yedeği (`.bak`) yazar. Yedekler gerçek müşteri verisi içerir, git'e girmez.
+- **Yedekten dönme** (şimdiki veriler yedektekilerle değişir, önce yeni bir yedek alın): uygulamayı kapatın; SSMS ile `(localdb)\DinoHesap` sunucusuna bağlanıp Veritabanları > Geri Yükle > Aygıt bölümünden `.bak` dosyasını seçin, hedefe `DinoHesap` yazıp Seçenekler'de "Var olan veritabanının üzerine yaz"ı işaretleyin.
 
 ## Kurulum (Ubuntu, Docker)
 Gerekenler: Docker Engine ve Compose eklentisi (https://docs.docker.com/engine/install/ubuntu/). Sunucunun uygulama veritabanı, Netsis, ISMS (1433) ve Manim adreslerine ağdan erişebilmesi gerekir.
