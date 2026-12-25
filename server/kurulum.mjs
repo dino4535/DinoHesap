@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 const yaz = (x) => console.log(x)
 
 /** Konsoldan satır okur; gizli sorularda yazılanlar ekranda görünmez. */
-function konsol(vazgec) {
+export function konsol(vazgec, kapandi = 'Kullanıcı oluşturulmadan pencere kapatıldı.') {
   let sessiz = false
   const cikti = new Writable({ write: (x, _k, bitti) => (sessiz || process.stdout.write(x), bitti()) })
   const rl = readline.createInterface({ input: process.stdin, output: cikti, terminal: Boolean(process.stdin.isTTY) })
@@ -20,7 +20,7 @@ function konsol(vazgec) {
       const { value, done } = await satirlar.next()
       sessiz = false
       if (gizli) process.stdout.write('\n')
-      if (done) throw new Error('Kullanıcı oluşturulmadan pencere kapatıldı.')
+      if (done) throw new Error(kapandi)
       return value.trim()
     },
   }

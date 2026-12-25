@@ -13,6 +13,7 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Manim ve ISMS bilgileri `yerel-ayar.txt` içindeki `ESKI_HESAP_KAPATMA_AYARI` dosyasından okunur (yalnızca `MANIM_` ve `CARI2_` alanları); istenirse aynı alanlar doğrudan `yerel-ayar.txt`'ye de yazılabilir.
 - Açılışta Manim, ISMS ve Netsis bağlantılarının durumu siyah pencereye yazılır.
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
+- **Şifre unutulursa** `DinoHesap-Sifre-Yenile.bat` dosyasına çift tıklayın: kullanıcıyı seçip yeni şifreyi yazarsınız. Başka hiçbir veri değişmez, uygulama açıkken de çalışır (yalnızca bu bilgisayardaki kurulum için).
 
 ## Kurulum (Ubuntu, Docker)
 Gerekenler: Docker Engine ve Compose eklentisi (https://docs.docker.com/engine/install/ubuntu/). Sunucunun uygulama veritabanı, Netsis, ISMS (1433) ve Manim adreslerine ağdan erişebilmesi gerekir.
