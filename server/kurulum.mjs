@@ -51,12 +51,26 @@ export async function baglantilariYaz(api, anahtar) {
   for (const b of (await r.json()).baglantilar) yaz(`  ${b.ad.padEnd(7)} ${b.durum === 'tamam' ? 'çalışıyor' : b.durum === 'yok' ? 'tanımlı değil' : 'ÇALIŞMIYOR'}${b.durum === 'yok' ? '' : `: ${b.mesaj}`}`)
 }
 
+/** Netsis'e yazan servis ayrı bir kapta çalışır; eski SQL Server'ın şifreleme hatası yalnızca orada görülür. */
+async function eskiSunucuMu() {
+  const { AKTARIM_URL: adres, AKTARIM_ANAHTAR: anahtar, CARI_SQL_USER: kullanici, CARI_SQL_DATABASE: ad } = process.env
+  if (!adres || !kullanici || !ad) return false
+  const r = await fetch(`${adres}/veritabani?ad=${encodeURIComponent(ad)}`, { headers: { 'X-Aktarim-Anahtar': anahtar ?? '' }, signal: AbortSignal.timeout(60_000) }).catch(() => null)
+  if (!r || r.ok) return false
+  const hata = String((await r.json().catch(() => null))?.hata ?? `hata ${r.status}`)
+  yaz(`  Netsis aktarım servisi ÇALIŞMIYOR: ${hata.replace(/\s+/g, ' ').slice(0, 200)}`)
+  return /ssl|tls|handshake|pre-?login/i.test(hata)
+}
+/** kur.sh bu çıkış kodunu görünce eski sunucu ayarını önerir. */
+const ESKI_SUNUCU = 3
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const api = `http://127.0.0.1:${process.env.PORT || 3001}`
   const anahtar = process.env.ADMIN_SECRET ?? ''
   try {
     await ilkYonetici(api, anahtar)
     await baglantilariYaz(api, anahtar)
+    if (await eskiSunucuMu()) process.exit(ESKI_SUNUCU)
   } catch (e) {
     console.error(`\n${e instanceof Error ? e.message : e}`)
     process.exit(1)

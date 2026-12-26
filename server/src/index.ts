@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import fsSync from 'node:fs'
 import fs from 'node:fs/promises'
 import http from 'node:http'
+import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -780,6 +781,19 @@ async function manimHareketleri(hesaplar: ManimAccount[], startIso: string, endI
   return l.flat()
 }
 
+/** "sunucu,1433" yazımını sürücünün beklediği iki alana ayırır (Netsis servisi aynı yazımı doğrudan kabul eder). */
+const sqlAdresi = (ad: string, port?: number) => {
+  const m = /^([^,]+),\s*(\d+)$/.exec(ad.trim())
+  return m ? { server: m[1].trim(), port: Number(m[2]) } : { server: ad.trim(), port }
+}
+
+/** Sürücünün şifreleme ayarı. Node, TLS sunucu adı olarak IP kabul etmez; sertifika denetlenmiyorsa yerine sabit bir ad verilir. */
+const sqlSifreleme = (ad: string, encrypt: boolean, trustServerCertificate: boolean) => ({
+  encrypt,
+  trustServerCertificate,
+  ...(trustServerCertificate && net.isIP(sqlAdresi(ad).server.split('\\')[0]) ? { serverName: 'sqlserver' } : {}),
+})
+
 let poolPromise: Promise<mssql.ConnectionPool> | null = null
 let cariPoolPromise: Promise<mssql.ConnectionPool> | null = null
 let cariPoolAdi = ''
@@ -796,30 +810,22 @@ function getPool() {
       throw new Error('SQL bağlantı env değişkenleri eksik: SQL_SERVER, SQL_USER, SQL_PASSWORD, SQL_DATABASE')
     }
     poolPromise = new mssql.ConnectionPool({
-      server: env.sqlServer,
-      port: env.sqlPort,
+      ...sqlAdresi(env.sqlServer, env.sqlPort),
       user: env.sqlUser,
       password: env.sqlPassword,
       database: env.sqlDatabase,
-      options: {
-        encrypt: env.sqlEncrypt,
-        trustServerCertificate: env.sqlTrustServerCertificate,
-      },
+      options: sqlSifreleme(env.sqlServer, env.sqlEncrypt, env.sqlTrustServerCertificate),
     }).connect()
   }
   return poolPromise
 }
 
 const cariAyari = (database: string) => ({
-  server: env.cariSqlServer,
-  port: env.cariSqlPort,
+  ...sqlAdresi(env.cariSqlServer, env.cariSqlPort),
   user: env.cariSqlUser,
   password: env.cariSqlPassword,
   database,
-  options: {
-    encrypt: env.cariSqlEncrypt,
-    trustServerCertificate: env.cariSqlTrustServerCertificate,
-  },
+  options: sqlSifreleme(env.cariSqlServer, env.cariSqlEncrypt, env.cariSqlTrustServerCertificate),
 })
 
 /** Bakiye ve cari sorgularının veritabanı: yönetim ekranında yazılan, boşsa kurulumdaki. */
@@ -870,15 +876,11 @@ function getIsmsPool() {
       )
     }
     ismsPoolPromise = new mssql.ConnectionPool({
-      server: env.ismsSqlServer,
-      port: env.ismsSqlPort,
+      ...sqlAdresi(env.ismsSqlServer, env.ismsSqlPort),
       user: env.ismsSqlUser,
       password: env.ismsSqlPassword,
       database: env.ismsSqlDatabase,
-      options: {
-        encrypt: env.ismsSqlEncrypt,
-        trustServerCertificate: env.ismsSqlTrustServerCertificate,
-      },
+      options: sqlSifreleme(env.ismsSqlServer, env.ismsSqlEncrypt, env.ismsSqlTrustServerCertificate),
     }).connect()
     // Bağlantı kurulamazsa sonraki istek yeniden denesin.
     ismsPoolPromise.catch(() => (ismsPoolPromise = null))

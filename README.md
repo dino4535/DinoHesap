@@ -18,35 +18,30 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - **Yedekten dönme** (şimdiki veriler yedektekilerle değişir, önce yeni bir yedek alın): uygulamayı kapatın; SSMS ile `(localdb)\DinoHesap` sunucusuna bağlanıp Veritabanları > Geri Yükle > Aygıt bölümünden `.bak` dosyasını seçin, hedefe `DinoHesap` yazıp Seçenekler'de "Var olan veritabanının üzerine yaz"ı işaretleyin.
 
 ## Kurulum (Ubuntu, Docker)
-Gerekenler: Docker Engine ve Compose eklentisi (https://docs.docker.com/engine/install/ubuntu/). Sunucunun uygulama veritabanı, Netsis, ISMS (1433) ve Manim adreslerine ağdan erişebilmesi gerekir.
+Ubuntu 22.04 ya da üstü, internet bağlantısı ve erişilebilen bir SQL Server yeterlidir. Sunucuda tek komut:
 
-1. **Veritabanı.** SQL Server'da (SSMS ile) boş veritabanını ve kullanıcısını açın; tablolar ilk açılışta kendiliğinden kurulur:
-   ```sql
-   CREATE DATABASE DinoHesap COLLATE Turkish_CI_AS;
-   GO
-   CREATE LOGIN dinohesap WITH PASSWORD = 'buraya-güçlü-şifre';
-   GO
-   USE DinoHesap;
-   CREATE USER dinohesap FOR LOGIN dinohesap;
-   ALTER ROLE db_owner ADD MEMBER dinohesap;
-   ```
-2. **Dosyalar.** Proje klasöründe paketi oluşturup sunucuya kopyalayın (şifreler ve yerel ayarlar pakete girmez):
-   ```powershell
-   git archive -o DinoHesap.tar.gz --prefix=dinohesap/ main
-   scp DinoHesap.tar.gz kullanici@sunucu:
-   ```
-3. **Kurulum.** Sunucuda:
-   ```bash
-   tar xzf DinoHesap.tar.gz && cd dinohesap
-   ./kur.sh      # .env dosyasını ve gizli anahtarları oluşturur
-   nano .env     # veritabanı, Netsis, Manim ve ISMS bilgileri
-   ./kur.sh      # kurar, ilk yöneticiyi sorar, bağlantıları denetler
-   ```
-   Uygulama `http://sunucu:8090` adresinde açılır (`WEB_PORT` ile değişir) ve sunucu yeniden başlayınca kendiliğinden kalkar.
+```bash
+git clone https://github.com/dino4535/DinoHesap.git && cd DinoHesap && ./kur.sh
+```
 
-- **Güncelleme:** 2. adımı yineleyin, sunucuda `tar` ile üzerine açıp `./kur.sh` çalıştırın. `.env`, `netsis-yedek` ve veritabanı korunur.
-- **Bu bilgisayardaki verileri taşımak:** uygulamayı kapatın, `sqlcmd -S "(localdb)\DinoHesap" -Q "BACKUP DATABASE DinoHesap TO DISK='D:\DinoHesap.bak'"` ile yedek alın ve sunucudaki SQL Server'a `DinoHesap` adıyla geri yükleyin. Sonra 1. adımdaki kullanıcıyı bu veritabanında oluşturun. Kullanıcılar, ayarlar ve hesaplar birlikte gelir.
-- **Eski SQL Server:** Netsis bağlantısı "SSL Handshake" ya da "pre-login" hatası verirse `.env` içinde `NETSIS_OPENSSL_CONF` satırını açıp `./kur.sh` çalıştırın.
+Depo gizli olduğu için `git clone` GitHub kullanıcı adını ve **erişim anahtarını** sorar (GitHub şifresi kabul edilmez). Anahtar: GitHub > Settings > Developer settings > Fine-grained tokens; yalnızca bu depo, yalnızca **Contents: Read-only**. `git` yoksa: `sudo apt install git`.
+
+`kur.sh` sırayla:
+1. Docker yoksa Ubuntu'nun paketlerinden kurar (önce sorar).
+2. Ayarları sorar ve `.env` dosyasını oluşturur. SQL bilgileri yazıldığı anda denenir, yanlışsa yeniden sorulur:
+   - **Uygulamanın veritabanı:** SQL Server adresini ve bir SQL yöneticisini (ör. `sa`) yazarsınız; veritabanını, uygulamaya özel SQL kullanıcısını ve güçlü şifresini kendisi oluşturur. Yönetici şifresi kaydedilmez. İsterseniz hazır bir veritabanı da gösterilebilir.
+   - **Netsis, Manim, ISMS:** istenmeyen bölüm atlanır, sonra tanımlanabilir. Canlı şirkete yazma kapalı kalır.
+   - **Adres:** ofis içi bağlantı noktası (8090) ve istenirse dış ağ için alan adı.
+3. Gizli anahtarları üretir, uygulamayı kurup açar, ilk yöneticinin adını ve şifresini sorar, bağlantıları denetler.
+
+Uygulama `http://sunucu:8090` adresinde açılır ve sunucu yeniden başlayınca kendiliğinden kalkar. Kurulum yarıda kalırsa `./kur.sh` kaldığı yerden sürdürür.
+
+- **Ayarları değiştirmek:** `./kur.sh ayarlar`. Değişmeyecek bölümleri Enter ile geçin.
+- **SQL Server aynı Ubuntu'daysa** adres olarak `localhost` değil sunucunun ağ adresini yazın.
+- **SQL Server tarafında** TCP/IP ve karma oturum (SQL Server authentication) açık olmalı, güvenlik duvarı Ubuntu'nun adresine 1433 izni vermeli.
+- **Güncelleme:** `git pull && ./kur.sh`. `.env`, `netsis-yedek` ve veritabanı korunur.
+- **Bu bilgisayardaki verileri taşımak:** uygulamayı kapatın, `DinoHesap-Yedekle.bat` ile yedek alın ve `.bak` dosyasını kurulumdan **önce** yeni SQL Server'a `DinoHesap` adıyla geri yükleyin (SSMS). Kurulumda veritabanı adına `DinoHesap` yazın; veriler korunur, kullanıcının yetkisi kendiliğinden verilir. Kullanıcılar, ayarlar ve hesaplar birlikte gelir.
+- **Eski SQL Server:** Netsis servisi "SSL Handshake" ya da "pre-login" hatası verirse `kur.sh` eski şifreleme sürümüne izin vermeyi önerir (yalnızca Netsis bağlantısında; `.env` içinde `NETSIS_OPENSSL_CONF`).
 - **Yedek:** `DinoHesap` veritabanını, `.env` dosyasını ve `netsis-yedek` klasörünü yedekleyin.
 - **Günlükler:** `docker compose logs --tail 100 api` (ya da `aktarim`, `web`).
 - **Dış ağdan kullanım:** aşağıdaki bölüme bakın. `8090` bağlantı noktasını (http) internete açmayın.
@@ -56,7 +51,7 @@ Temsilciler ofis dışından girecekse:
 
 1. **Alan adı:** bir alt alan adını (örneğin `hesap.firmaniz.com`) A kaydıyla ofisin sabit dış IP adresine yönlendirin.
 2. **Modem:** dışarıdan gelen 80 ve 443'ü Ubuntu sunucusuna yönlendirin. Başka bağlantı noktası açmayın.
-3. **Ayar:** `.env` içinde `SITE_ADRESI=hesap.firmaniz.com` yazıp `./kur.sh` çalıştırın. Sertifika ücretsiz alınır (Let's Encrypt) ve kendiliğinden yenilenir. `SITE_ADRESI` boşaltılıp `./kur.sh` çalıştırılınca dış erişim kapanır.
+3. **Ayar:** `./kur.sh ayarlar` çalıştırıp son bölümde alan adını yazın. Sertifika ücretsiz alınır (Let's Encrypt) ve kendiliğinden yenilenir. Aynı yere `-` yazılınca dış erişim kapanır.
 
 Sunucuda 80 ya da 443 doluysa `.env` içindeki `HTTP_PORT` ve `HTTPS_PORT` değerlerini değiştirin, modemde 80 ve 443'ü o numaralara yönlendirin. Ofis içi `http://sunucu:8090` adresi çalışmaya devam eder.
 
