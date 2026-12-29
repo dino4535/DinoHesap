@@ -63,6 +63,9 @@ Telefonda adresi açtıktan sonra tarayıcı menüsünden **Ana ekrana ekle** de
 - **Şef:** hesap kapatma. Temsilcinin girdiği hesabı kapatamaz.
 - **Temsilci:** yalnızca Yönetim > Kullanıcılar'da kendisine verilen pozisyonları görür, hesabını girip onaya gönderir. İzinleri sunucuda beyaz listeyle sınırlıdır (`server/src/temsilci.ts`); yeni eklenen uçlar temsilciye kendiliğinden kapalıdır.
 
+## Fatura Kontrol
+Gün ve depo bazında rapor: satış dosyasındaki her fatura **e-Logo'da** ve **Netsis'te** var mı, e-Logo durumu ne. Sorunlular ayrı listelenir, Excel'e aktarılır. Netsis'ten ve e-Logo'dan **yalnızca okunur**. "e-Logo'yu tara" arka planda çalışır; biten her gün, uygulama açıksa ertesi sabah 06.00'dan sonra bir kez kendiliğinden taranır (kapatmak için `ELOGO_OTOMATIK=false`).
+
 ## Nakit Takibi ve İptal E-Faturalar
 - **Nakit Takibi** (Admin, Planlama/Muhasebe): kapanan hesapların nakdi gün ve temsilci bazında; seçilenler "Loomis'e gönderildi" işaretlenir. Gönderilmiş hesap, gönderim geri alınmadan açılamaz ve silinemez. **Loomis gönderimleri** sekmesindeki "Yazdır / PDF", hesap kapanışında sayılan banknotlarla teslim formunu basar.
 - **Netsis kasası ile karşılaştır:** depoda olması gereken nakit ile Netsis kasa bakiyesi gün gün. Depo için bir kez **başlangıç tutarı** girilir. Uygulama Netsis'e yazmaz; Loomis ve bankaya yatırma çıkışını muhasebe girer. Netsis kasa kartındaki devir bakiyeye dahildir. Her şubenin kasası ayrıdır; iki depoya aynı kasa seçilemez, şubelerin tutarları ekranda birleştirilmez.

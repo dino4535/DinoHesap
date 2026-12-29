@@ -102,6 +102,10 @@ export const BOLUMLER = [
     'dbo.IptalFaturaDurum': ['İptal e-Faturaya elle eklenen durum. Geçmiş silinmez, geçerli olan en son satırdır.', { Id: 'Sıra numarası', FaturaNo: 'Resmî fatura numarası', Durum: 'IADE_KESILDI: faturaya iade kesildi, GIB_IPTAL: GİB üzerinden iptal edildi, boş: durum kaldırıldı', Ekleyen: 'Ekleyen kullanıcı', Zaman: 'Ekleme zamanı (UTC)' }],
     'dbo.IptalFaturaElogo': ['Faturanın son e-Logo sorgusundaki iptal bilgisi.', { FaturaNo: 'Resmî fatura numarası', Iptal: '1: e-Logo’da iptal kaydı var, 0: yok', Ettn: 'Faturanın ETTN’si', Neden: '1: KEP, 2: noter, 3: GİB Portal', Aciklama: 'e-Logo’daki açıklama', IptalGunu: 'İptal günü', Sorgulayan: 'Sorgulayan kullanıcı', Zaman: 'Sorgu zamanı (UTC)' }],
   }],
+  ['Fatura Kontrol', {
+    'dbo.ElogoBelge': ['e-Logo’dan öğrenilen giden e-Fatura ve e-Arşiv belgeleri.', { Ettn: 'Belgenin ETTN’si', FaturaNo: 'Resmî fatura numarası', Tur: 'E_FATURA ya da E_ARSIV', Gun: 'Belge günü', Kod: 'e-Logo durum kodu (1300: tamamlandı)', Aciklama: 'Durum açıklaması', Iptal: '1 ise e-Logo’da iptal', Zaman: 'Son sorgu zamanı (UTC)' }],
+    'dbo.ElogoTarama': ['Hangi günün belgeleri e-Logo’dan ne zaman tarandı.', { Gun: 'Taranan gün', Belge: 'O günün e-Logo’daki belge sayısı', Zaman: 'Taramanın bittiği an (UTC)' }],
+  }],
   ['Ayar ve kayıt', {
     'dbo.AppSettings': ['Genel ayarlar (ör. mutabakatta izin verilen fark).', { SettingKey: 'Ayarın adı', SettingValue: 'Değeri' }],
     'dbo.DepotCashDeviceSettings': ['Deponun para sayma cihazı.', { DeviceIp: 'Cihazın adresi', DeviceUser: 'Cihaz kullanıcısı', DevicePassword: 'Cihaz şifresi (açık yazılı durur; yedeği paylaşmayın)' }],

@@ -66,7 +66,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const elogo = await ornekElogo([
     { ettn: 'ORNEK-1', no: 'D362026000000007', neden: 3, gun: '2026-12-28' },
     { ettn: 'ORNEK-2', no: 'D402026000000003', neden: 1, aciklama: 'Tutar hatası', gun: '2026-12-29' },
-  ])
+  ], Array.from({ length: 40 }, (_, i) => ({ ettn: `BELGE-${i}`, no: `${i % 4 ? 'D36' : 'I03'}2026${String(100 + i).padStart(9, '0')}`, gun: '2026-12-28', kod: i === 5 ? 1160 : i === 6 ? 50 : 1300, aciklama: i === 5 ? 'Şema kontrolünde hata' : i === 6 ? "GIB'e gönderildi" : 'Başarıyla tamamlandı', tur: i % 4 ? 'EINVOICE' : 'EARCHIVE' })))
   const s = await sunucuAc(Number(process.argv[2] ?? 3101), { ...(await ornekBanka()), ...elogo.ortam })
   // Yalnızca bu geçici veritabanında geçerli deneme kullanıcısı
   const r = await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ userName: 'deneme', password: 'deneme-1234', roleCode: 'ADMIN' }) })

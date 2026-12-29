@@ -10,6 +10,7 @@ namespace DinoAktarim
     public class EkKayit { public string Id, Tip, CariKod, CariAd; public decimal Tutar; }
     public class PozisyonIstegi { public string Kod; public List<EkKayit> Ekler = new List<EkKayit>(); /// <summary>Kaydedilmiş mutabakattaki torba; hesap kaydedilmemişse null.</summary>
         public decimal? Torba; }
+    public class FaturaSorgusu { public string Sirket; public List<string> Nolar; }
     public class KontrolIstegi
     {
         public string Sirket; public DateTime Tarih; public SubeAyari Sube; public Dictionary<OdemeTipi, string> OdemeKodlari = new Dictionary<OdemeTipi, string>();

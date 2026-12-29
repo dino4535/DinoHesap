@@ -4,6 +4,7 @@ import { elogodanSorgula, iptalDurumuYaz, iptalExceli, iptalleriGetir, type Duru
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
 import { DURUM_ADI, aralikHatasi, depoOzeti, durumSayilari, durumuUyan, elogoSonucu, faturaToplami, iptalKaydiOlmayan, varsayilanAralik } from '../domain/iptal'
+import { indir } from './indir'
 import { Modal } from './Modal'
 
 const SAYFA = 100
@@ -12,17 +13,6 @@ const hataMetni = (e: unknown, yoksa: string) => (e instanceof Error && e.messag
 const bugun = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function indir(ad: string, veri: Blob) {
-  const url = URL.createObjectURL(veri)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = ad
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 /** İptal edilen e-Faturalar, elle eklenen durumları ve e-Logo'daki iptal kayıtları. */

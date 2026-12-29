@@ -19,6 +19,7 @@ import { dekontlariHazirla, dekontlariOku } from './dekontlar.js'
 import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
 import { nakitUclari } from './nakitUclar.js'
+import { faturaKontrolUclari } from './faturaKontrolUclar.js'
 import { iptalUclari } from './iptalUclar.js'
 import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdlari, temsilciCarileri, temsilciEngeli, temsilciGunleri, temsilciIzi, type Temsilci } from './temsilci.js'
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
@@ -5948,6 +5949,7 @@ const rolSor = async (pool: mssql.ConnectionPool, userName: string) => {
 }
 nakitUclari(app, { havuz: havuzVeSema, rol: rolSor })
 iptalUclari(app, { havuz: havuzVeSema, rol: rolSor })
+faturaKontrolUclari(app, { havuz: havuzVeSema, rol: rolSor })
 
 const server = http.createServer(app)
 server.requestTimeout = env.httpRequestTimeoutMs

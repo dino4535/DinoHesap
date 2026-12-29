@@ -91,15 +91,43 @@ async function cagir(ayar: ElogoAyari, metot: string, icerik: string) {
 const parametreler = (l: string[]) =>
   `<tem:paramList>${l.map((x) => `<arr:string>${kacis(x)}</arr:string>`).join('')}</tem:paramList>`
 
-/** Belge listesinde yalnızca ETTN gelir; fatura numarası durum sorgusundan öğrenilir. */
-async function numaraSor(ayar: ElogoAyari, oturum: string, ettn: string) {
+type BelgeTuru = 'E_FATURA' | 'E_ARSIV'
+const TUR = { E_FATURA: 'EINVOICE', E_ARSIV: 'EARCHIVE' } as const
+
+/** Belge listesinde yalnızca ETTN gelir; fatura numarası da durum da buradan öğrenilir. */
+async function belgeSor(ayar: ElogoAyari, oturum: string, ettn: string, tur: BelgeTuru = 'E_FATURA') {
   const xml = await cagir(
     ayar,
     'GetDocumentStatus',
-    `${oturum}<tem:uuid>${kacis(ettn)}</tem:uuid>${parametreler(['DOCUMENTTYPE=EINVOICE'])}`,
+    `${oturum}<tem:uuid>${kacis(ettn)}</tem:uuid>${parametreler([`DOCUMENTTYPE=${TUR[tur]}`])}`,
   )
   const sonuc = etiketler(xml, 'GetDocumentStatusResult')[0] ?? ''
-  return { no: bilgiler(sonuc).get('ELEMENTID') ?? '', mesaj: etiket(sonuc, 'resultMsg') }
+  const durum = etiketler(xml, 'statusInfo')[0] ?? ''
+  const kod = etiket(durum, 'code')
+  return {
+    no: bilgiler(sonuc).get('ELEMENTID') ?? '',
+    mesaj: etiket(sonuc, 'resultMsg'),
+    kod: /^-?\d+$/.test(kod) ? Number(kod) : null,
+    aciklama: etiket(durum, 'description'),
+    iptal: etiket(durum, 'isCancel') === 'true',
+  }
+}
+
+async function oturumda<T>(ayar: ElogoAyari, is: (oturum: string) => Promise<T>): Promise<T> {
+  // Alan sırası servis tanımındaki gibi olmalı; sıra bozulursa servis alanı boş okur.
+  const giris = await cagir(
+    ayar,
+    'Login',
+    `<tem:login><efat:appStr></efat:appStr><efat:passWord>${kacis(ayar.sifre)}</efat:passWord><efat:source></efat:source><efat:userName>${kacis(ayar.kullanici)}</efat:userName><efat:version></efat:version></tem:login>`,
+  )
+  const id = etiket(giris, 'sessionID')
+  if (etiket(giris, 'LoginResult') !== 'true' || !id) throw new ElogoHatasi('e-Logo girişi kabul etmedi')
+  const oturum = `<tem:sessionID>${kacis(id)}</tem:sessionID>`
+  try {
+    return await is(oturum)
+  } finally {
+    await cagir(ayar, 'Logout', oturum).catch(() => undefined)
+  }
 }
 
 /** e-Logo tek sorguda en çok 30 günlük aralık kabul eder. */
@@ -128,25 +156,25 @@ async function sirayla<T, S>(l: T[], n: number, is: (x: T) => Promise<S>): Promi
   return sonuc
 }
 
-async function iptalListesi(ayar: ElogoAyari, oturum: string, aralik: { bas: string; bit: string }) {
-  const xml = await cagir(
-    ayar,
-    'GetDocumentList',
-    oturum +
-      parametreler([
-        'DOCUMENTTYPE=EINVOICE',
-        `BEGINDATE=${aralik.bas}`,
-        `ENDDATE=${aralik.bit}`,
-        'OPTYPE=1',
-        'DATEBY=2',
-        'KEPCANCELLED=1',
-      ]),
-  )
+async function belgeListesi(ayar: ElogoAyari, oturum: string, istek: string[]) {
+  const xml = await cagir(ayar, 'GetDocumentList', oturum + parametreler(istek))
   const sonuc = etiketler(xml, 'GetDocumentListResult')[0] ?? ''
   const mesaj = etiket(sonuc, 'resultMsg')
   if (etiket(sonuc, 'resultCode') !== '1' && !/bulunamad/i.test(mesaj))
     throw new ElogoHatasi(`e-Logo listeyi vermedi${mesaj ? `: ${mesaj}` : ''}`)
-  return etiketler(xml, 'Document').map((d) => {
+  return etiketler(xml, 'Document')
+}
+
+async function iptalListesi(ayar: ElogoAyari, oturum: string, aralik: { bas: string; bit: string }) {
+  const belgeler = await belgeListesi(ayar, oturum, [
+    'DOCUMENTTYPE=EINVOICE',
+    `BEGINDATE=${aralik.bas}`,
+    `ENDDATE=${aralik.bit}`,
+    'OPTYPE=1',
+    'DATEBY=2',
+    'KEPCANCELLED=1',
+  ])
+  return belgeler.map((d) => {
     const b = bilgiler(d)
     const neden = Number(b.get('KEPSTATUS'))
     return {
@@ -167,16 +195,7 @@ export async function elogoIptalleri(
   aralik: { bas: string; bit: string },
   bilinen: ReadonlyMap<string, string>,
 ): Promise<ElogoIptali[]> {
-  // Alan sırası servis tanımındaki gibi olmalı; sıra bozulursa servis alanı boş okur.
-  const giris = await cagir(
-    ayar,
-    'Login',
-    `<tem:login><efat:appStr></efat:appStr><efat:passWord>${kacis(ayar.sifre)}</efat:passWord><efat:source></efat:source><efat:userName>${kacis(ayar.kullanici)}</efat:userName><efat:version></efat:version></tem:login>`,
-  )
-  const id = etiket(giris, 'sessionID')
-  if (etiket(giris, 'LoginResult') !== 'true' || !id) throw new ElogoHatasi('e-Logo girişi kabul etmedi')
-  const oturum = `<tem:sessionID>${kacis(id)}</tem:sessionID>`
-  try {
+  return oturumda(ayar, async (oturum) => {
     const belgeler = (await sirayla(parcalar(aralik), 3, (p) => iptalListesi(ayar, oturum, p))).flat()
     const numaralar = new Map(bilinen)
     const okunamayan: string[] = []
@@ -184,7 +203,7 @@ export async function elogoIptalleri(
       belgeler.filter((x) => !numaralar.has(x.ettn.toLowerCase())),
       4,
       async (x) => {
-        const { no, mesaj } = await numaraSor(ayar, oturum, x.ettn)
+        const { no, mesaj } = await belgeSor(ayar, oturum, x.ettn)
         if (no) numaralar.set(x.ettn.toLowerCase(), no)
         else okunamayan.push(mesaj)
       },
@@ -195,7 +214,50 @@ export async function elogoIptalleri(
         `e-Logo'daki ${okunamayan.length} belgenin fatura numarası okunamadı (${okunamayan[0]}). Yeniden deneyin.`,
       )
     return belgeler.map((x) => ({ ...x, faturaNo: numaralar.get(x.ettn.toLowerCase())! }))
-  } finally {
-    await cagir(ayar, 'Logout', oturum).catch(() => undefined)
-  }
+  })
+}
+
+export type ElogoBelge = {
+  ettn: string
+  tur: BelgeTuru
+  faturaNo: string
+  kod: number | null
+  aciklama: string
+  iptal: boolean
+}
+
+/**
+ * Bir günün giden bütün e-Fatura ve e-Arşiv belgeleri. Her belge ayrı sorulur; öğrenildikçe yaz çağrılır, yarıda kalırsa öğrenilenler durur.
+ * bitmis: sonucu kesinleşmiş ETTN'ler (küçük harf), yeniden sorulmaz. Günün belge sayısını döner.
+ */
+export async function elogoGunu(
+  ayar: ElogoAyari,
+  gun: string,
+  bitmis: ReadonlySet<string>,
+  yaz: (b: ElogoBelge) => Promise<void>,
+  ilerleme: (yapilan: number, toplam: number) => void,
+): Promise<number> {
+  return oturumda(ayar, async (oturum) => {
+    const belgeler: Array<{ ettn: string; tur: BelgeTuru }> = []
+    for (const tur of ['E_FATURA', 'E_ARSIV'] as const)
+      for (const d of await belgeListesi(ayar, oturum, [
+        `DOCUMENTTYPE=${TUR[tur]}`,
+        `BEGINDATE=${gun}`,
+        `ENDDATE=${gun}`,
+        'OPTYPE=1',
+        'DATEBY=1',
+      ]))
+        belgeler.push({ ettn: etiket(d, 'documentUuid'), tur })
+    const sorulacak = belgeler.filter((x) => !bitmis.has(x.ettn.toLowerCase()))
+    let yapilan = belgeler.length - sorulacak.length
+    ilerleme(yapilan, belgeler.length)
+    await sirayla(sorulacak, 6, async (x) => {
+      // Yüzlerce isteğin birinde bağlantı kopabilir; bir kez daha denenir.
+      const b = await belgeSor(ayar, oturum, x.ettn, x.tur).catch(() => belgeSor(ayar, oturum, x.ettn, x.tur))
+      if (!b.no) throw new ElogoHatasi(`e-Logo'daki bir belge okunamadı${b.mesaj ? ` (${b.mesaj})` : ''}. Yeniden deneyin.`)
+      await yaz({ ...x, faturaNo: b.no, kod: b.kod, aciklama: b.aciklama, iptal: b.iptal })
+      ilerleme(++yapilan, belgeler.length)
+    })
+    return belgeler.length
+  })
 }

@@ -130,6 +130,14 @@ export function IconNakit(p: IconProps) {
 }
 
 /** İptal faturalar: üstü çizili belge */
+export function IconFaturaKontrol(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M9 13.5l2.2 2.2 4-4.4" />
+    </Svg>
+  )
+}
 export function IconIptal(p: IconProps) {
   return (
     <Svg {...p}>

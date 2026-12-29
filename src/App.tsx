@@ -47,6 +47,7 @@ import { OnayAdimi } from './components/OnayAdimi'
 import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
 import { NakitPage } from './components/NakitPage'
+import { FaturaKontrolPage } from './components/FaturaKontrolPage'
 import { IptalPage } from './components/IptalPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
 import { dekontEksigi, dekontToplami, type Dekont } from './domain/bankaEslesme'
@@ -65,7 +66,7 @@ import {
   summarizeQueue,
   type QueueStatus,
 } from './domain/workQueue'
-import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconIptal, IconNakit, IconNetsis } from './components/Icons'
+import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconFaturaKontrol, IconIptal, IconNakit, IconNetsis } from './components/Icons'
 import {
   transferAmount,
   type Allocation,
@@ -1033,7 +1034,7 @@ export default function App() {
     if (canMainPage) allowedPages.push('main')
     if (canMutabakatPage) allowedPages.push('mutabakat')
     if (canBayiHavaleMatchPage) allowedPages.push('bayi-havale-match')
-    if (canReportPage) allowedPages.push('end-of-day-report', 'iptal')
+    if (canReportPage) allowedPages.push('end-of-day-report', 'iptal', 'fatura-kontrol')
     if (canNakitPage) allowedPages.push('nakit')
     if (canPositionRepresentativePage) allowedPages.push('position-representative')
     if (canNetsisPage) allowedPages.push('netsis')
@@ -2467,6 +2468,8 @@ export default function App() {
         ? 'Gün Sonu Raporu'
       : page === 'nakit'
         ? 'Nakit Takibi'
+      : page === 'fatura-kontrol'
+        ? 'Fatura Kontrol'
       : page === 'iptal'
         ? 'İptal E-Faturalar'
       : page === 'netsis'
@@ -2544,6 +2547,19 @@ export default function App() {
               >
                 <span className="nav-icon"><IconReport /></span>
                 <span>Gün Sonu Raporu</span>
+              </button>
+            ) : null}
+            {canReportPage ? (
+              <button
+                className={`nav-item ${page === 'fatura-kontrol' ? 'active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setSelectedPosition(null)
+                  setPage('fatura-kontrol')
+                }}
+              >
+                <span className="nav-icon"><IconFaturaKontrol /></span>
+                <span>Fatura Kontrol</span>
               </button>
             ) : null}
             {canReportPage ? (
@@ -2663,6 +2679,8 @@ export default function App() {
                     ? 'Günün satışı, tahsilatı ve kapanan hesaplar'
                   : page === 'nakit'
                     ? "Depodaki nakit, Loomis gönderimleri ve Netsis kasası"
+                  : page === 'fatura-kontrol'
+                    ? "Dosyadaki faturalar e-Logo'da ve Netsis'te var mı"
                   : page === 'iptal'
                     ? 'İptal edilen e-Faturalar ve durumları'
                   : page === 'mutabakat'
@@ -2710,6 +2728,8 @@ export default function App() {
         <GunSonuPage userName={currentUser.userName} tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
       ) : page === 'nakit' ? (
         <NakitPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
+      ) : page === 'fatura-kontrol' ? (
+        <FaturaKontrolPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} tarayabilir={onaylayabilir(currentUser.roleCode)} />
       ) : page === 'iptal' ? (
         <IptalPage tarih={selectedDataset.date ?? ''} dosyalar={importFiles} durumEkleyebilir={onaylayabilir(currentUser.roleCode)} />
       ) : page === 'netsis' ? (

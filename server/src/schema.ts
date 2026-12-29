@@ -545,6 +545,29 @@ IF OBJECT_ID('dbo.IptalFaturaElogo', 'U') IS NULL
     Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_IptalFaturaElogo_Zaman DEFAULT (SYSUTCDATETIME())
   );
 
+-- Fatura Kontrol: e-Logo'dan öğrenilen giden belgeler ve hangi günün ne zaman tarandığı
+IF OBJECT_ID('dbo.ElogoBelge', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.ElogoBelge (
+    Ettn NVARCHAR(64) NOT NULL CONSTRAINT PK_ElogoBelge PRIMARY KEY,
+    FaturaNo NVARCHAR(64) NOT NULL,
+    Tur VARCHAR(10) NOT NULL,
+    Gun DATE NOT NULL,
+    Kod INT NULL,
+    Aciklama NVARCHAR(400) NULL,
+    Iptal BIT NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_ElogoBelge_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+  CREATE INDEX IX_ElogoBelge_FaturaNo ON dbo.ElogoBelge (FaturaNo) INCLUDE (Kod, Aciklama, Iptal, Zaman);
+END
+
+IF OBJECT_ID('dbo.ElogoTarama', 'U') IS NULL
+  CREATE TABLE dbo.ElogoTarama (
+    Gun DATE NOT NULL CONSTRAINT PK_ElogoTarama PRIMARY KEY,
+    Belge INT NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_ElogoTarama_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+
 IF OBJECT_ID('dist2k.DIM_POSITION', 'U') IS NULL
 BEGIN
   CREATE TABLE dist2k.DIM_POSITION (

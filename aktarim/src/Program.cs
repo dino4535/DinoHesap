@@ -51,6 +51,13 @@ namespace DinoAktarim
             app.MapGet("/tanimlar", (string sirket) => Calistir(sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kasalar = o.Kasalar(), odemeKodlari = o.OdemeKodlari().Select(x => new { kod = x.Key, ad = x.Value }) }));
             app.MapGet("/kasa", async (string sirket, string kasa, string bas, string bit) => KasaIstegiHatasi(kasa, bas, bit, out var ilk, out var son) is string hata ? Yanit(400, new { hata }) :
                 await Calistir(sirket, () => new SubeAyari { Sube = -1 }, (o, _) => o.KasaHareketleri(kasa, ilk, son)));
+            // Verilen Netsis belge numaralarından kayıtlı olanlar: "FATIRS_NO|CARI_KODU"
+            app.MapPost("/faturalar", async (HttpRequest r) =>
+            {
+                var i = await Oku<FaturaSorgusu>(r);
+                if (i?.Nolar == null) return Yanit(400, new { hata = "Eksik istek" });
+                return await Calistir(i.Sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kayitlar = o.Faturalar(i.Nolar) });
+            });
             app.MapPost("/kontrol", async (HttpRequest r) =>
             {
                 var i = await Oku<KontrolIstegi>(r);

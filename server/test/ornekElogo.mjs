@@ -10,8 +10,8 @@ const NS =
 const sonuc = (kod, mesaj, cikti = '<a:outputList i:nil="true"/>') =>
   `${cikti}<a:resultCode>${kod}</a:resultCode><a:resultMsg>${mesaj}</a:resultMsg>`
 
-/** iptaller: [{ ettn, no, neden, aciklama, gun }]. istekler: çağrılan metotlar sırayla. */
-export async function ornekElogo(iptaller) {
+/** iptaller: [{ ettn, no, neden, aciklama, gun }]; belgeler: günün giden belgeleri [{ ettn, no, gun, kod, aciklama, tur, iptal }]. istekler: çağrılan metotlar sırayla. */
+export async function ornekElogo(iptaller, belgeler = []) {
   const istekler = []
   const sunucu = http.createServer(async (req, res) => {
     let govde = ''
@@ -48,20 +48,22 @@ export async function ornekElogo(iptaller) {
         )
       const iptalSorgusu =
         param.DOCUMENTTYPE === 'EINVOICE' && param.OPTYPE === '1' && param.DATEBY === '2' && param.KEPCANCELLED === '1'
-      const l = iptalSorgusu ? iptaller.filter((x) => x.gun >= param.BEGINDATE && x.gun <= param.ENDDATE) : []
-      const belgeler = l.map(
+const gunluk = param.OPTYPE === '1' && param.DATEBY === '1' && !param.KEPCANCELLED
+      const kaynak = iptalSorgusu ? iptaller : gunluk ? belgeler.filter((x) => (x.tur ?? 'EINVOICE') === param.DOCUMENTTYPE) : []
+      const l = kaynak.filter((x) => x.gun >= param.BEGINDATE && x.gun <= param.ENDDATE)
+      const satirlar = l.map(
         (x) =>
           `<a:Document><a:docInfo xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ENVELOPEID=0c42b343</b:string><b:string>APPRESPRESULT=0</b:string><b:string>KepStatus=${x.neden}</b:string><b:string>KepStatusDesc=${x.aciklama ?? ''}</b:string><b:string>KepCanceledDate=${x.gun}T10:20:30</b:string></a:docInfo><a:documentId i:nil="true"/><a:documentJSon i:nil="true"/><a:documentUuid>${x.ettn}</a:documentUuid></a:Document>`,
       )
       return yaz(
-        `<GetDocumentListResponse xmlns="http://tempuri.org/"><GetDocumentListResult ${NS}>${sonuc(1, 'Başarılı')}</GetDocumentListResult><docList ${NS}>${belgeler.join('')}</docList></GetDocumentListResponse>`,
+        `<GetDocumentListResponse xmlns="http://tempuri.org/"><GetDocumentListResult ${NS}>${sonuc(1, 'Başarılı')}</GetDocumentListResult><docList ${NS}>${satirlar.join('')}</docList></GetDocumentListResponse>`,
       )
     }
     if (metot === 'GetDocumentStatus') {
-      const x = iptaller.find((y) => y.ettn === al('uuid'))
+      const x = [...iptaller, ...belgeler].find((y) => y.ettn === al('uuid') && (y.tur ?? 'EINVOICE') === param.DOCUMENTTYPE)
       const cikti = `<a:outputList xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ElementId=${x?.no}</b:string></a:outputList>`
       return yaz(
-        `<GetDocumentStatusResponse xmlns="http://tempuri.org/"><GetDocumentStatusResult ${NS}>${x?.no ? sonuc(1, 'Başarılı', cikti) : sonuc(-1, 'Belge bulunamadı')}</GetDocumentStatusResult><statusInfo ${NS}><a:code>1300</a:code><a:description>Başarıyla tamamlandı</a:description><a:isCancel>false</a:isCancel><a:status>1</a:status></statusInfo></GetDocumentStatusResponse>`,
+        `<GetDocumentStatusResponse xmlns="http://tempuri.org/"><GetDocumentStatusResult ${NS}>${x?.no ? sonuc(1, 'Başarılı', cikti) : sonuc(-1, 'Belge bulunamadı')}</GetDocumentStatusResult><statusInfo ${NS}><a:code>${x?.kod ?? 1300}</a:code><a:description>${x?.aciklama ?? ''}</a:description><a:isCancel>${!!x?.iptal}</a:isCancel><a:status>1</a:status></statusInfo></GetDocumentStatusResponse>`,
       )
     }
     return hata('Beklenmeyen', metot)
