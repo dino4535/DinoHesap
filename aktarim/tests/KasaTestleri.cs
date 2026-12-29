@@ -52,18 +52,30 @@ public class KasaTestleri : IDisposable
         Assert.Equal("YOK kasası Netsis'te tanımlı değil.", Assert.Throws<AktarimHatasi>(() => Oku("YOK")).Message); Assert.Throws<AktarimHatasi>(() => Oku("GAZ0%"));
     }
     [Fact]
-    public void Kasa_kartindaki_devir_bildirilir_bakiyeye_eklenmez()
+    public void Kasa_kartindaki_devir_bakiyeye_katilir_devirden_onceki_hareket_iki_kez_sayilmaz()
     {
-        Sql("UPDATE TBLKASAMAS SET KSSONDEV_D='20260101 10:00', KSSONDEV_T=500.5 WHERE KSMAS_KOD='GAZ01'"); var k = Oku(); Assert.Equal(("2026-01-01", 500.5m, 0m), (k.DevirTarihi, k.DevirTutari, k.Onceki));
+        Hareket("GAZ01", "20251231", "G", "9000"); Hareket("GAZ01", "20251231", "X", "1"); Hareket("GAZ01", "20260101", "G", "10"); Hareket("GAZ01", "20261209", "C", "4"); Hareket("GAZ01", "20261211", "G", "7");
+        Sql("UPDATE TBLKASAMAS SET KSSONDEV_D='20260101 10:00', KSSONDEV_T=500.5 WHERE KSMAS_KOD='GAZ01'"); var k = Oku(); Assert.Equal(("2026-01-01", 500.5m, 506.5m, 0), (k.DevirTarihi, k.DevirTutari, k.Onceki, k.DigerHareket)); Assert.Equal("2026-12-11:7.00/0.00", Gunler(k));
         k = Oku("GAZ02"); Assert.Equal((null, 0m), (k.DevirTarihi, k.DevirTutari)); Assert.Contains("\"devirTarihi\":null", JsonConvert.SerializeObject(k, Program.Json));
-        Sql("UPDATE TBLKASAMAS SET KSSONDEV_D='19000101'"); Assert.Null(Oku().DevirTarihi);
+        
+        // Tarihi boş devir en baştan geçerlidir: 500,5 + 9000 + 10 - 4
+        Sql("UPDATE TBLKASAMAS SET KSSONDEV_D='19000101'"); k = Oku(); Assert.Null(k.DevirTarihi); Assert.Equal(9506.5m, k.Onceki);
         Sql("ALTER TABLE TBLKASAMAS DROP COLUMN KSSONDEV_D, KSSONDEV_T"); k = Oku(); Assert.Equal((null, 0m), (k.DevirTarihi, k.DevirTutari));
+    }
+    [Theory]
+    [InlineData("20261211", 95)] // devir aralığın içinde: 11'inin başında 100, 10'undaki +5 geri alınır
+    [InlineData("20261220", 77)] // devir aralıktan sonra: 5, 7 ve 13'ündeki 11 geri alınır
+    [InlineData("20261213", 88)]
+    public void Devirden_onceki_gunler_geriye_dogru_hesaplanir(string devir, int onceki)
+    {
+        Hareket("GAZ01", "20261209", "G", "1000"); Hareket("GAZ01", "20261210", "G", "5"); Hareket("GAZ01", "20261211", "G", "7"); Hareket("GAZ01", "20261213", "G", "11"); Hareket("GAZ01", "20261221", "G", "3000"); Hareket("GAZ02", "20261210", "G", "9");
+        Sql($"UPDATE TBLKASAMAS SET KSSONDEV_D='{devir}', KSSONDEV_T=100 WHERE KSMAS_KOD='GAZ01'"); var k = Oku(); Assert.Equal(onceki, k.Onceki); Assert.Equal("2026-12-10:5.00/0.00 2026-12-11:7.00/0.00", Gunler(k));
     }
     [Fact]
     public void Cevap_sozlesmedeki_adlarla_yazilir()
     {
         Hareket("GAZ01", "20261211", "G", "12.5");
-        Assert.Equal("{\"kasaAdi\":\"GAZİ KASA\",\"onceki\":0.0,\"gunler\":[{\"tarih\":\"2026-12-11\",\"giris\":12.50,\"cikis\":0.00}],\"digerHareket\":0,\"devirTarihi\":null,\"devirTutari\":0.0}", JsonConvert.SerializeObject(Oku(), Program.Json));
+        Assert.Equal("{\"kasaAdi\":\"GAZİ KASA\",\"onceki\":0.00,\"gunler\":[{\"tarih\":\"2026-12-11\",\"giris\":12.50,\"cikis\":0.00}],\"digerHareket\":0,\"devirTarihi\":null,\"devirTutari\":0.0}", JsonConvert.SerializeObject(Oku(), Program.Json));
     }
 }
 

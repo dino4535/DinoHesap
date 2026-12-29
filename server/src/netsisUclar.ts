@@ -64,13 +64,38 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
   }
   const metin = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
 
+  /** Günün kontrolü sürüyor mu, son kontrol neden yapılamadı: arka plandaki kontrolün hatası da ekrana gelsin. */
+  const kontroller = new Map<string, { suren: number; hata: string | null }>()
+  const gunAnahtari = (g: Gun) => `${g.tarih.toISOString().slice(0, 10)}|${g.depo}`
+  const kontrolluIs = (g: Gun, kullanici: string, sonra?: (pool: mssql.ConnectionPool) => Promise<unknown>) => {
+    const k = kontroller.get(gunAnahtari(g)) ?? { suren: 0, hata: null }
+    kontroller.set(gunAnahtari(g), k)
+    k.suren++
+    return siraya(async () => {
+      let pool
+      try {
+        pool = await havuz()
+        await kontrolEt(pool, g, kullanici)
+        k.hata = null
+      } catch (e) {
+        k.hata = e instanceof Error ? e.message : 'Bilinmeyen hata'
+        throw e
+      } finally {
+        k.suren--
+      }
+      await sonra?.(pool)
+    })
+  }
+  const hatayiYaz = (ad: string) => (e: unknown) => console.error(`${ad}:`, e instanceof Error ? e.message : e)
+
   const suren = new Set<number>()
   const durum = async (pool: mssql.ConnectionPool, g: Gun) => {
     await sahipsizleriIsaretle(pool, Array.from(suren))
     const d = await gunDurumu(pool, g)
     const aktarimlar = await aktarimOzetleri(pool, g, d.sirket)
     const digerleri = await digerSirketler(pool, g, d.sirket)
-    return { ...d, canli: canliMi(d.sirket), pozisyonlar: d.pozisyonlar.map((p) => ({ ...p, aktarim: aktarimlar.get(p.kod) ?? null, digerSirketler: digerleri.get(p.kod) ?? [] })) }
+    const k = kontroller.get(gunAnahtari(g))
+    return { ...d, canli: canliMi(d.sirket), kontrolDurumu: { suruyor: (k?.suren ?? 0) > 0, hata: k?.hata ?? null }, pozisyonlar: d.pozisyonlar.map((p) => ({ ...p, aktarim: aktarimlar.get(p.kod) ?? null, digerSirketler: digerleri.get(p.kod) ?? [] })) }
   }
   const isleriKuyrugaKoy = (g: Gun, idler: number[], kullanici: string) => {
     for (const id of idler) {
@@ -84,7 +109,7 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
       })
     }
     // Yazılanlar listede "Netsis'te kayıtlı" görünsün diye gün yeniden kontrol edilir.
-    if (idler.length > 0) arkada('Aktarım sonrası kontrol', async () => kontrolEt(await havuz(), g, kullanici))
+    if (idler.length > 0) void kontrolluIs(g, kullanici).catch(hatayiYaz('Aktarım sonrası kontrol'))
   }
   const sirketSor = (ad: string) => servisCagir<Sirket>(`/sirket?ad=${encodeURIComponent(ad)}`)
   const veritabaniSor = (x: unknown) => {
@@ -103,7 +128,7 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
   app.get('/api/netsis/durum', uc(false, async (req, pool) => durum(pool, gun(req.query))))
   app.post('/api/netsis/kontrol', uc(false, async (req, pool, kullanici) => {
     const g = gun(req.body ?? {})
-    await siraya(() => kontrolEt(pool, g, kullanici))
+    await kontrolluIs(g, kullanici)
     return durum(pool, g)
   }))
   app.get('/api/netsis/satirlar', uc(false, async (req, pool) => {
@@ -193,14 +218,12 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     /** Kapanan pozisyonu kontrol eder; otomatik aktarım açıksa ve sonuç temizse aktarır. */
     arkadaKontrol(g: Gun & { pozisyon: string; kullanici: string }) {
       if (!process.env.AKTARIM_URL) return
-      arkada('Arka plan kontrolü', async () => {
-        const pool = await havuz()
-        await kontrolEt(pool, g, g.kullanici)
+      void kontrolluIs(g, g.kullanici, async (pool) => {
         const ayar = await ayarOku(pool)
         if (!ayar.otomatikAktar || !(await temizMi(pool, g, g.pozisyon))) return
         const r = await aktarimBaslat(pool, g, g.pozisyon, ayar, false, `otomatik (${g.kullanici})`.slice(0, 64))
         if ('id' in r) isleriKuyrugaKoy(g, [r.id], g.kullanici)
-      })
+      }).catch(hatayiYaz('Arka plan kontrolü'))
     },
   }
 }

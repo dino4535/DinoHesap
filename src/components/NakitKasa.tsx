@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { baslangicYaz, kasaGetir, type KasaGunu, type NakitBaslangici } from '../data/nakit'
 import { depotLabel } from '../domain/depo'
 import { formatDateTr, formatMoney } from '../domain/format'
-import { bugun, farkAciklamasi, hareketliMi, tutarCoz, tutarMetni, type Aralik } from '../domain/nakit'
+import { bugun, farkAciklamasi, hareketliMi, netsisAcilisi, tutarCoz, tutarMetni, type Aralik } from '../domain/nakit'
 import { uzunTarih } from '../domain/raporMetni'
 import { Hata, NakitPencere, Tutar } from './NakitParcalari'
 import { hataMetni, useNakitVerisi } from './NakitVeri'
@@ -10,7 +10,7 @@ import { hataMetni, useNakitVerisi } from './NakitVeri'
 const ALINAMADI = 'alınamadı'
 const gunAdi = (d: string) => new Intl.DateTimeFormat('tr-TR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 
-/** Depoda olması gereken nakit ile Netsis kasa bakiyesi, gün gün. Netsis'ten yalnızca okunur. */
+/** İki kasa gibi: depodaki nakit ile Netsis kasa bakiyesi her gün eşit olmalı. Netsis'ten yalnızca okunur. */
 export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void }) {
   const { veri, hata, yukleniyor, yenidenDene } = useNakitVerisi(kasaGetir, props.aralik, props.surum)
   const [acik, setAcik] = useState('')
@@ -28,6 +28,7 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
         <div>
           <h2>{depotLabel(veri.depo)} deposu ve Netsis kasası</h2>
           <p className="netsis-alt">Şirket: {veri.sirket || '-'}. Kasa: {[veri.kasa, netsis.durum === 'tamam' ? netsis.kasaAdi : ''].filter(Boolean).join(' ') || '-'}</p>
+          {netsis.durum === 'tamam' && netsis.devirTutari !== 0 ? <p className="netsis-alt">Netsis bakiyesine kasa kartındaki {netsis.devirTarihi ? `${formatDateTr(netsis.devirTarihi)} tarihli ` : ''}{formatMoney(netsis.devirTutari)} devir dahildir.</p> : null}
         </div>
         {son ? (
           <div>
@@ -35,7 +36,7 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
             <dl className="netsis-rakamlar">
               <div><dt>Depodaki nakit</dt><dd><Tutar n={son.depodaki} /></dd></div>
               <div><dt>Netsis kasa bakiyesi</dt><dd><Tutar n={son.netsisBakiye} yoksa={ALINAMADI} /></dd></div>
-              <div><dt>Fark</dt><dd><Fark gun={son} /></dd></div>
+              <div><dt>{son.fark === null || esitMi(son.fark) ? 'Sonuç' : 'Eşit değil, fark'}</dt><dd><Fark gun={son} /></dd></div>
             </dl>
           </div>
         ) : null}
@@ -43,11 +44,10 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
 
       {netsis.durum === 'hata' ? <Hata mesaj={`Netsis kasası alınamadı: ${netsis.mesaj.replace(/\.$/, '')}. Aşağıda yalnızca depodaki nakit var.`} onDene={yenidenDene} /> : null}
       {netsis.durum === 'tamam' && netsis.digerHareket > 0 ? <p className="netsis-bildirim uyari">Netsis kasasında giriş ya da çıkış olarak işaretlenmemiş {netsis.digerHareket} kayıt var. Bakiyeye katılmadı.</p> : null}
-      {netsis.durum === 'tamam' && netsis.devirTutari !== 0 ? <p className="netsis-bildirim uyari">Netsis kasa kartında {netsis.devirTarihi ? `${formatDateTr(netsis.devirTarihi)} tarihli ` : ''}{formatMoney(netsis.devirTutari)} devir var. Bakiyeye katılmadı.</p> : null}
 
       <div className={`nakit-baslangic ${baslangic ? '' : 'yok'}`}>
         <p>
-          {baslangic ? <>Başlangıç: {formatDateTr(baslangic.tarih)} günü başında <strong>{formatMoney(baslangic.tutar)}</strong></> : 'Başlangıç tutarı girilmemiş. Depodaki nakit, ilk kapanan hesaptan sıfırla başlar.'}
+          {baslangic ? <>Başlangıç: {formatDateTr(baslangic.tarih)} günü başında <strong>{formatMoney(baslangic.tutar)}</strong></> : 'Başlangıç girilmemiş: depo kasası sıfırdan, Netsis kasası kendi bakiyesinden başlıyor, bu yüzden eşit çıkmaz. İki kasayı aynı noktadan başlatmak için başlangıç girin.'}
         </p>
         <button className="btn btn-secondary" type="button" onClick={() => setDuzenle(true)}>{baslangicDugmesi}</button>
       </div>
@@ -96,13 +96,14 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
           </tbody>
         </table>
       </div>
-      <p className="netsis-alt nakit-dipnot">Fark = Netsis kasa bakiyesi − depodaki nakit. Nedenini görmek için güne basın.</p>
+      <p className="netsis-alt nakit-dipnot">İki kasa her gün sonunda eşit olmalı. Fark = Netsis kasa bakiyesi − depodaki nakit; nedenini görmek için güne basın.</p>
 
       {duzenle ? (
         <Baslangic
           depo={veri.depo}
           baslangic={baslangic}
           ilkGun={props.aralik.bas}
+          gunler={veri.gunler}
           dugme={baslangicDugmesi}
           onKapat={() => setDuzenle(false)}
           onYazildi={(mesaj) => {
@@ -115,19 +116,22 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
   )
 }
 
+const esitMi = (fark: number) => Math.abs(fark) < 0.005
+
 function Fark({ gun: g }: { gun: KasaGunu }) {
   // Başlangıçtan önceki günde Netsis okunmuş olsa da fark yoktur; okunamadıysa "alınamadı" denir.
   if (g.fark === null) return <Tutar n={null} yoksa={g.netsisBakiye === null ? ALINAMADI : '-'} />
-  return <span className={`nakit-fark ${Math.abs(g.fark) < 0.005 ? 'tamam' : 'sorun'}`}>{formatMoney(g.fark)}</span>
+  return <span className={`nakit-fark ${esitMi(g.fark) ? 'tamam' : 'sorun'}`}>{esitMi(g.fark) ? 'Eşit' : formatMoney(g.fark)}</span>
 }
 
-function Baslangic(props: { depo: string; baslangic: NakitBaslangici | null; ilkGun: string; dugme: string; onKapat: () => void; onYazildi: (mesaj: string) => void }) {
+function Baslangic(props: { depo: string; baslangic: NakitBaslangici | null; ilkGun: string; gunler: KasaGunu[]; dugme: string; onKapat: () => void; onYazildi: (mesaj: string) => void }) {
   const { baslangic } = props
   const [tarih, setTarih] = useState(baslangic?.tarih ?? props.ilkGun)
   const [metin, setMetin] = useState(baslangic ? tutarMetni(baslangic.tutar) : '')
   const [mesgul, setMesgul] = useState(false)
   const [hata, setHata] = useState('')
   const tutar = tutarCoz(metin)
+  const acilis = netsisAcilisi(props.gunler, tarih)
   const tarihHatasi = !tarih ? 'Tarihi seçin.' : tarih > bugun() ? 'Başlangıç ileri bir gün olamaz.' : ''
   const kaydet = async () => {
     if (tutar === null) return
@@ -156,6 +160,12 @@ function Baslangic(props: { depo: string; baslangic: NakitBaslangici | null; ilk
           <div className={metin && tutar === null ? 'field-error' : 'netsis-alt'} id="baslangicOkunan">{!metin ? 'Depoda para yoksa 0 yazın.' : tutar === null ? 'Tutar anlaşılmadı. Örnek: 12.500,00' : formatMoney(tutar)}</div>
         </div>
       </div>
+      {acilis !== null && acilis >= 0 ? (
+        <p className="nakit-acilis">
+          Netsis kasası bu güne <strong>{formatMoney(acilis)}</strong> ile başlıyor (devir dahil). <button className="netsis-baglanti" type="button" disabled={mesgul} onClick={() => setMetin(tutarMetni(acilis))}>Bu tutarı yaz</button>
+          <span>Depoda o sabah bu kadar para varsa kullanın. Saydığınız tutar başkaysa onu yazın; fark o zaman görünür.</span>
+        </p>
+      ) : null}
       {baslangic ? <p className="netsis-alt">Son giren: {baslangic.giren}</p> : null}
     </NakitPencere>
   )

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { nakitGetir, type NakitSatiri } from '../data/nakit'
 import { depotLabel } from '../domain/depo'
 import { formatDateTr, formatMoney } from '../domain/format'
-import { durumSayilari, gecerliSecim, gonderimOzeti, gunlereAyir, nakitDurumu, nakitSuz, nakitToplami, satirAnahtari, secimDeposu, secimiDegistir, topluSecim, type Aralik, type NakitSuzgeci } from '../domain/nakit'
+import { depolaraAyir, durumSayilari, gecerliSecim, gonderimOzeti, gunlereAyir, nakitDurumu, nakitSuz, nakitToplami, satirAnahtari, secimDeposu, secimiDegistir, topluSecim, type Aralik, type NakitSuzgeci } from '../domain/nakit'
 import { uzunTarih } from '../domain/raporMetni'
 import { NakitGonder } from './NakitGonder'
 import { Hata, SecimKutusu, Tutar } from './NakitParcalari'
@@ -11,6 +11,7 @@ import { Rozet } from './NetsisBelgeler'
 
 const SUZGECLER: Array<[NakitSuzgeci, string]> = [['hepsi', 'Hepsi'], ['depoda', 'Depoda'], ['gonderilen', 'Gönderilen'], ['kapanmayan', 'Kapanmayan']]
 const GUN_SINIRI = 31
+const SUTUN = 6
 const BOS: ReadonlySet<string> = new Set()
 const COK_DEPO = 'Birden çok depo var. Önce depo seçin ya da o depodan bir satır işaretleyin.'
 
@@ -29,7 +30,7 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
   const satirlar = useMemo(() => veri ?? [], [veri])
   const gorunen = useMemo(() => nakitSuz(satirlar, suzgec, ara), [satirlar, suzgec, ara])
   const gunler = useMemo(() => gunlereAyir(gorunen), [gorunen])
-  const gunToplami = useMemo(() => new Map(gunlereAyir(satirlar).map((g) => [g.tarih, nakitToplami(g.satirlar)])), [satirlar])
+  const gunToplami = useMemo(() => new Map(gunlereAyir(satirlar).map((g) => [g.anahtar, nakitToplami(g.satirlar)])), [satirlar])
   const sayilar = useMemo(() => durumSayilari(satirlar, ara), [satirlar, ara])
   const secilenler = useMemo(() => gecerliSecim(satirlar, secili), [satirlar, secili])
 
@@ -45,12 +46,10 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
   const butunDepolar = !props.aralik.depo
   const depo = secimDeposu(secilenler)
   const ozet = gonderimOzeti(secilenler)
-  const listelenen = nakitToplami(gorunen)
   const gorunmeyen = secilenler.length - gecerliSecim(gorunen, secili).length
   const sec = (l: NakitSatiri[], evet: boolean) => setSecim({ kapsam, anahtarlar: secimiDegistir(secili, l, evet) })
   const seciliDegil = () => setSecim({ kapsam, anahtarlar: BOS })
   const tumu = topluSecim(gorunen, secili, depo)
-  const sutun = butunDepolar ? 7 : 6
   const suzgecle = (is: () => void) => {
     is()
     setSinir(GUN_SINIRI)
@@ -77,7 +76,13 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
           neden={tumu.cokDepo ? COK_DEPO : 'Listede depoda nakit yok.'}
           onSec={(evet) => sec(tumu.satirlar, evet)}
         />
-        <p>Listelenen {listelenen.hesap} hesap: nakit <strong>{formatMoney(listelenen.nakit)}</strong>, depoda <strong>{formatMoney(listelenen.depoda)}</strong>, gönderilen <strong>{formatMoney(listelenen.gonderilen)}</strong></p>
+        <div className="nakit-depo-toplam">
+          {/* Şubelerin parası ayrıdır, tek toplamda birleştirilmez. */}
+          {depolaraAyir(gorunen).map((d) => {
+            const t = nakitToplami(d.kayitlar)
+            return <p key={d.depo}>{butunDepolar ? `${depotLabel(d.depo)}, ` : 'Listelenen '}{t.hesap} hesap: nakit <strong>{formatMoney(t.nakit)}</strong>, depoda <strong>{formatMoney(t.depoda)}</strong>, gönderilen <strong>{formatMoney(t.gonderilen)}</strong></p>
+          })}
+        </div>
       </div>
       {butunDepolar && (depo || tumu.cokDepo) ? (
         <p className="nakit-tek-depo" role="status">
@@ -91,34 +96,33 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
             <tr>
               <th className="netsis-secim-kutusu"><span className="netsis-gizli">Seç</span></th>
               <th>Pozisyon</th>
-              {butunDepolar ? <th>Depo</th> : null}
               <th>Temsilci</th>
               <th className="td-num">Nakit</th>
               <th className="td-num">Bankaya yatan</th>
               <th>Durum</th>
             </tr>
           </thead>
-          {gunler.length === 0 ? <tbody><tr><td colSpan={sutun} className="netsis-bos-satir">Bu süzgece uyan hesap yok.</td></tr></tbody> : null}
+          {gunler.length === 0 ? <tbody><tr><td colSpan={SUTUN} className="netsis-bos-satir">Bu süzgece uyan hesap yok.</td></tr></tbody> : null}
           {gunler.slice(0, sinir).map((g) => {
-            const t = gunToplami.get(g.tarih)!
+            const t = gunToplami.get(g.anahtar)!
             const gunSecimi = topluSecim(g.satirlar, secili, depo)
             return (
-              <tbody key={g.tarih}>
+              <tbody key={g.anahtar}>
                 <tr className="nakit-gun">
                   <td className="netsis-secim-kutusu">
                     {g.satirlar.some((s) => nakitDurumu(s) === 'depoda') ? (
                       <SecimKutusu
-                        ad={`${formatDateTr(g.tarih)} gününü seç`}
+                        ad={`${formatDateTr(g.tarih)} ${depotLabel(g.depo)} nakdini seç`}
                         durum={gunSecimi.durum}
                         kapali={gunSecimi.satirlar.length === 0}
-                        neden={gunSecimi.cokDepo ? COK_DEPO : `Bu günde ${depotLabel(depo)} deposunun seçilecek nakdi yok.`}
+                        neden={`Seçiminiz ${depotLabel(depo)} deposundan. Bir gönderim tek depodan yapılır.`}
                         onSec={(evet) => sec(gunSecimi.satirlar, evet)}
                       />
                     ) : null}
                   </td>
-                  <th scope="rowgroup" colSpan={sutun - 1}>
+                  <th scope="rowgroup" colSpan={SUTUN - 1}>
                     <div>
-                      <strong>{uzunTarih(g.tarih)}</strong>
+                      <strong>{butunDepolar ? `${depotLabel(g.depo)}, ` : ''}{uzunTarih(g.tarih)}</strong>
                       <span>Günün nakdi <b>{formatMoney(t.nakit)}</b></span>
                       <span>Depoda <b>{formatMoney(t.depoda)}</b></span>
                       <span>Gönderilen <b>{formatMoney(t.gonderilen)}</b></span>
@@ -144,7 +148,6 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
                         ) : null}
                       </td>
                       <td className="k-ad"><strong>{s.pozisyon}</strong></td>
-                      {butunDepolar ? <td data-ad="Depo">{depotLabel(s.depo)}</td> : null}
                       <td data-ad="Temsilci">{s.temsilci || '-'}</td>
                       <td className="td-num k-tutar"><Tutar n={s.nakit} /></td>
                       <td className={`td-num ${s.banka ? '' : 'k-gizli'}`} data-ad="Bankaya yatan">{s.nakit === null ? '-' : <Tutar n={s.banka} />}</td>

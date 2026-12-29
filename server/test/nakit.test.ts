@@ -198,9 +198,23 @@ INSERT dbo.Mutabakat (SourceFileDate, DepotCode, PositionCode, Mode, TorbaTutari
     expect(l.map((x) => x.id)).toEqual([ikinci, id])
     expect(l[1]).toEqual({
       id, depo: DEPO, tarih: gun(2), fisNo: '', aciklama: 'sabah', toplam: 100, gonderen: 'muhasebe', zaman: expect.stringMatching(/T.*Z$/),
-      iptal: { eden: 'yonetici', zaman: expect.stringMatching(/T.*Z$/), neden: 'Yanlış gün seçildi' }, satirlar: [{ tarih: gun(1), pozisyon: 'P1', temsilci: 'Ayşe Demir', tutar: 100 }],
+      iptal: { eden: 'yonetici', zaman: expect.stringMatching(/T.*Z$/), neden: 'Yanlış gün seçildi' }, satirlar: [{ tarih: gun(1), pozisyon: 'P1', temsilci: 'Ayşe Demir', tutar: 100, kupurler: null }],
     })
     expect(await gonderimler(pool, { bas: gun(1), bit: gun(28), depo: 'DIST2F' })).toEqual([])
+  })
+
+  it('gönderim, hesap kapanışında sayılan banknotlarla gelir; geri alınınca gelmez', async () => {
+    const banknot = (poz: string, json: string) => pool.request().input('j', json).query(`UPDATE dbo.Mutabakat SET CashJson = @j WHERE SourceFileDate = '${gun(1)}' AND PositionCode = '${poz}'`)
+    for (const p of ['P1', 'P2', 'P3', 'P4']) await hesap(1, p, { girilen: 212.5 })
+    await banknot('P1', '{"banknoteCounts":{"200":1,"100":0,"10":"1","1":2.5,"500":3,"5":-1,"20":"x"},"counterSelections":[{"receiptId":"1"}]}')
+    await banknot('P2', 'bozuk')
+    await banknot('P3', '{"counterSelections":[]}')
+    const { id } = await gonder(2, ['P1', 'P2', 'P3', 'P4'].map((p) => satir(1, p, 212.5)))
+    const oku = async () => (await gonderimler(pool, { bas: gun(1), bit: gun(28), depo: DEPO }))[0].satirlar.map((x) => x.kupurler)
+    expect(await oku()).toEqual([{ 200: 1, 100: 0, 50: 0, 20: 0, 10: 1, 5: 0, 1: 2.5 }, null, null, null])
+    // Geri alınan hesap yeniden sayılmış olabilir; eski gönderime yeni sayım yazılmaz
+    await gonderimGeriAl(pool, id, 'Yanlış gün seçildi', 'yonetici')
+    expect(await oku()).toEqual([null, null, null, null])
   })
 
   it('kasa karşılaştırması: açık ve aktarılmayan sayıları, Netsis sütunları, başlangıç', async () => {
@@ -245,6 +259,13 @@ INSERT dbo.Mutabakat (SourceFileDate, DepotCode, PositionCode, Mode, TorbaTutari
     expect(kapali.netsis).toEqual({ durum: 'hata', mesaj: 'Netsis kontrol servisine ulaşılamadı' })
     expect(kapali.gunler[0]).toMatchObject({ nakit: 200, depodaki: 250.5, ...bos })
     expect((await kasaKarsilastir(pool, a, async () => ({}) as never)).netsis.durum).toBe('hata')
+    // Önceden kaydedilmiş ortak kasa: başka şubenin parası bu deponunmuş gibi gösterilmez
+    await ayarYaz(pool, { ...VARSAYILAN_AYAR, sirket: 'TEST_A', depolar: { DIST2K: VARSAYILAN_AYAR.depolar.DIST2K, DIST2F: { ...VARSAYILAN_AYAR.depolar.DIST2F, kasa: 'gaz01' } } }, 'd')
+    const ortak = await kasaKarsilastir(pool, a, async () => {
+      throw new Error('sorulmamalı')
+    })
+    expect(ortak.netsis).toEqual({ durum: 'hata', mesaj: expect.stringMatching(/GAZ01.*DIST2F/) })
+    expect(ortak.gunler[0]).toMatchObject({ nakit: 200, ...bos })
     const kasasiz = await kasaKarsilastir(pool, { ...a, depo: 'DIST_BOS' }, async () => {
       throw new Error('sorulmamalı')
     })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { KasaGunu, LoomisGonderimi, NakitSatiri } from '../data/nakit'
 import { formatMoney } from './format'
-import { aralikHatasi, bugun, depoListesi, durumSayilari, farkAciklamasi, gecerliSecim, gonderimHatasi, gonderimOzeti, gunEkle, gunlereAyir, hareketliMi, loomisOzeti, nakitDurumu, nakitSuz, nakitToplami, satirAnahtari, secimDeposu, secimiDegistir, topluSecim, tutarCoz, tutarMetni, varsayilanAralik, yeniGonderim } from './nakit'
+import { aralikHatasi, bugun, depoListesi, depolaraAyir, durumSayilari, farkAciklamasi, gecerliSecim, gonderimHatasi, gonderimOzeti, gunEkle, gunlereAyir, hareketliMi, loomisOzeti, netsisAcilisi, nakitDurumu, nakitSuz, nakitToplami, satirAnahtari, secimDeposu, secimiDegistir, topluSecim, tutarCoz, tutarMetni, varsayilanAralik, yeniGonderim } from './nakit'
 
 const s = (x: Partial<NakitSatiri> = {}): NakitSatiri => ({ tarih: '2026-12-21', depo: 'DIST2F', pozisyon: 'M01', temsilci: 'Ayşe Demir', nakit: 100, banka: 0, loomis: null, ...x })
 const giden = { id: 1, tarih: '2026-12-22', fisNo: '77' }
@@ -42,9 +42,15 @@ describe('günlük nakit', () => {
     const t = nakitToplami([s({ nakit: 0.1 }), s({ nakit: 0.2 }), s({ nakit: 50, loomis: giden, banka: 5.05 }), s({ nakit: null })])
     expect(t).toEqual({ hesap: 4, nakit: 50.3, depoda: 0.3, gonderilen: 50, banka: 5.05, kapanmayan: 1 })
   })
-  it('en yeni gün üstte, gün içinde depo ve pozisyon sırasıyla', () => {
+  it('en yeni gün üstte; aynı günün depoları ayrı bölüm, tutarları birbirine karışmaz', () => {
     const g = gunlereAyir([s({ pozisyon: 'M10' }), s({ pozisyon: 'M2' }), s({ tarih: '2026-12-22' }), s({ depo: 'DIST2K', pozisyon: 'Z' })])
-    expect(g.map((x) => [x.tarih, x.satirlar.map((y) => y.pozisyon)])).toEqual([['2026-12-22', ['M01']], ['2026-12-21', ['Z', 'M2', 'M10']]])
+    expect(g.map((x) => [x.tarih, x.depo, x.satirlar.map((y) => y.pozisyon)])).toEqual([['2026-12-22', 'DIST2F', ['M01']], ['2026-12-21', 'DIST2K', ['Z']], ['2026-12-21', 'DIST2F', ['M2', 'M10']]])
+    expect(new Set(g.map((x) => x.anahtar)).size).toBe(3)
+  })
+  it('depolara ayrılınca her deponun yalnızca kendi kayıtları toplanır', () => {
+    const l = depolaraAyir([s({ nakit: 5 }), s({ depo: 'DIST2K', nakit: 70 }), s({ nakit: 6, tarih: '2026-12-22' })])
+    expect(l.map((x) => [x.depo, nakitToplami(x.kayitlar).nakit])).toEqual([['DIST2K', 70], ['DIST2F', 11]])
+    expect(depolaraAyir([])).toEqual([])
   })
   it('durum ve temsilci adıyla süzülür; sayılar aramaya uyar', () => {
     const l = [s(), s({ pozisyon: 'M02', temsilci: 'Işıl Kaya', loomis: giden }), s({ pozisyon: 'M03', nakit: null }), s({ pozisyon: 'M04', nakit: 0 })]
@@ -162,6 +168,12 @@ describe('farkın nedeni', () => {
   })
   it('kuruş artığı fark sayılmaz', () => {
     expect(farkAciklamasi(g({ nakit: 0.1, banka: 0.2, netsisGiris: 0.3, netsisCikis: 0.2, fark: 1e-10 }), '').oncekiFark).toBe(0)
+  })
+  it('günün başındaki Netsis bakiyesi depo kasasının başlangıcı olarak önerilir', () => {
+    const l = [g({ netsisGiris: 300.1, netsisCikis: 100, netsisBakiye: 1200.3 }), g({ tarih: '2026-12-22', netsisGiris: null, netsisCikis: null, netsisBakiye: null })]
+    expect(netsisAcilisi(l, '2026-12-21')).toBe(1000.2)
+    // Okunamayan ya da listede olmayan gün için tutar uydurulmaz
+    expect([netsisAcilisi(l, '2026-12-22'), netsisAcilisi(l, '2026-12-20')]).toEqual([null, null])
   })
   it('hareketsiz gün ayırt edilir', () => {
     expect([g(), g({ depodaki: 50, netsisBakiye: 50 }), g({ loomis: 1 }), g({ netsisCikis: 1 }), g({ acikHesap: 1 })].map(hareketliMi)).toEqual([false, false, true, true, true])

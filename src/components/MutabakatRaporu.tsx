@@ -1,11 +1,10 @@
-import { useEffect } from 'react'
 import type { MutabakatRecord } from '../data/api'
 import { dekontToplami } from '../domain/bankaEslesme'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatMoney } from '../domain/format'
 import type { GunSonuOzeti } from '../domain/gunSonu'
 import { DUZELTME, adet, uzunTarih } from '../domain/raporMetni'
-import { OdemeSekli, SatisOzeti, TahsilatOzeti, UrunTablosu } from './RaporParcalari'
+import { OdemeSekli, RaporPenceresi, SatisOzeti, TahsilatOzeti, UrunTablosu } from './RaporParcalari'
 
 export type TipDegisikligi = { tur: 'Fatura' | 'Tahsilat'; belge: string; bayiKodu: string; bayi: string; onceki: string; yeni: string }
 /** Bayi bakiyeleri raporla birlikte sorulur ve sonradan gelir. */
@@ -27,32 +26,8 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
   const nakit = Math.round((k.enteredAmount - yatan) * 100) / 100
   const kapatan = k.completedBy || k.updatedBy || '-'
 
-  useEffect(() => {
-    const tus = (e: KeyboardEvent) => e.key === 'Escape' && onKapat()
-    document.addEventListener('keydown', tus)
-    document.body.classList.add('rapor-acik')
-    return () => {
-      document.removeEventListener('keydown', tus)
-      document.body.classList.remove('rapor-acik')
-    }
-  }, [onKapat])
-
-  const yazdir = () => {
-    const eski = document.title
-    document.title = `Mutabakat-${k.sourceFileDate}-${k.positionCode}`
-    window.addEventListener('afterprint', () => (document.title = eski), { once: true })
-    window.print()
-  }
-
   return (
-    <div className="rapor-penceresi" role="dialog" aria-modal="true" aria-label={`${k.positionCode} mutabakat raporu`}>
-      {/* Bu rapor dikey basılır; gün sonu raporunun yatay sayfasını ezer. */}
-      <style>{'@media print { @page { size: A4 portrait; margin: 11mm 11mm 13mm; } }'}</style>
-      <div className="rapor-arac">
-        <strong>{k.positionCode} mutabakat raporu</strong>
-        <button className="btn btn-secondary" type="button" onClick={onKapat}>Kapat</button>
-        <button className="btn btn-primary" type="button" onClick={yazdir} disabled={bayiler?.durum === 'yukleniyor'}>{bayiler?.durum === 'yukleniyor' ? 'Bakiyeler bekleniyor…' : 'Yazdır / PDF'}</button>
-      </div>
+    <RaporPenceresi baslik={`${k.positionCode} mutabakat raporu`} dosyaAdi={`Mutabakat-${k.sourceFileDate}-${k.positionCode}`} bekleyen={bayiler?.durum === 'yukleniyor' ? 'Bakiyeler bekleniyor…' : ''} onKapat={onKapat}>
       <article className="rapor dikey">
         <header>
           <div>
@@ -178,6 +153,6 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
           <div><span>{k.onay ? 'Onaylayan' : 'Hesabı kapatan'}</span><span>{kapatan}, imza</span></div>
         </footer>
       </article>
-    </div>
+    </RaporPenceresi>
   )
 }

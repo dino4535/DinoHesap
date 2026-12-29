@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ImportFileRow } from '../data/api'
-import { iptalExceli, iptalleriGetir, type IptalFatura, type IptalTuru } from '../data/iptal'
+import { elogodanSorgula, iptalDurumuYaz, iptalExceli, iptalleriGetir, type DurumKaydi, type DurumSuzgeci, type ElogoKaydi, type IptalFatura, type IptalListesi, type ManuelDurum } from '../data/iptal'
 import { depotLabel } from '../domain/depo'
-import { formatDateTr, formatMoney } from '../domain/format'
-import { TUR_ADI, aralikHatasi, turOzeti, varsayilanAralik } from '../domain/iptal'
+import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
+import { DURUM_ADI, aralikHatasi, depoOzeti, durumSayilari, durumuUyan, elogoSonucu, faturaToplami, iptalKaydiOlmayan, varsayilanAralik } from '../domain/iptal'
+import { Modal } from './Modal'
 
 const SAYFA = 100
-const ROZET: Record<IptalTuru, string> = { E_FATURA: 'hazir', E_ARSIV: '', BELIRSIZ: 'uyari' }
+const SUZGECLER: Array<[DurumSuzgeci, string]> = [['', 'Hepsi'], ['YOK', 'Durum eklenmedi'], ['IADE_KESILDI', 'İade kesildi'], ['GIB_IPTAL', "GİB'den iptal"]]
 const hataMetni = (e: unknown, yoksa: string) => (e instanceof Error && e.message ? e.message : yoksa)
 const bugun = () => {
   const d = new Date()
@@ -24,17 +25,19 @@ function indir(ad: string, veri: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
-/** İptal edilen faturalar: tarih, depo ve türe göre liste ve Excel dosyası. */
-export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: ImportFileRow[] }) {
+/** İptal edilen e-Faturalar, elle eklenen durumları ve e-Logo'daki iptal kayıtları. */
+export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string; dosyalar: ImportFileRow[]; durumEkleyebilir: boolean }) {
   // Kullanıcı tarih seçene kadar aralık, uygulamada seçili günü izler.
   const [secilen, setSecilen] = useState<{ bas: string; bit: string } | null>(null)
   const [depo, setDepo] = useState('')
-  const [secilenTur, setTur] = useState<IptalTuru | ''>('')
+  const [durum, setDurum] = useState<DurumSuzgeci>('')
+  const [secili, setSecili] = useState<IptalFatura | null>(null)
   const [yenile, setYenile] = useState(0)
-  const [veri, setVeri] = useState<{ anahtar: string; satirlar: IptalFatura[]; hata: string } | null>(null)
+  const [veri, setVeri] = useState<(IptalListesi & { anahtar: string; hata: string }) | null>(null)
   const [sinir, setSinir] = useState(SAYFA)
   const [indiriliyor, setIndiriliyor] = useState(false)
-  const [excelHatasi, setExcelHatasi] = useState('')
+  const [islemHatasi, setIslemHatasi] = useState('')
+  const [sorguluyor, setSorguluyor] = useState(false)
 
   const { bas, bit } = secilen ?? varsayilanAralik(tarih, bugun())
   const uyari = aralikHatasi(bas, bit)
@@ -44,11 +47,11 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
     if (uyari) return
     let gecerli = true
     const z = window.setTimeout(() => {
-      iptalleriGetir({ bas, bit, depo, tur: '' })
-        .then((satirlar) => gecerli && setVeri({ anahtar, satirlar, hata: '' }))
+      iptalleriGetir({ bas, bit, depo, durum: '' })
+        .then((l) => gecerli && setVeri({ anahtar, satirlar: l.satirlar, taninmayan: l.taninmayan, hata: '' }))
         .catch(
           (e: unknown) =>
-            gecerli && setVeri({ anahtar, satirlar: [], hata: hataMetni(e, 'İptal faturalar alınamadı') }),
+            gecerli && setVeri({ anahtar, satirlar: [], taninmayan: 0, hata: hataMetni(e, 'İptal e-Faturalar alınamadı') }),
         )
     }, 200)
     return () => {
@@ -66,31 +69,38 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
   )
   const guncel = !uyari && veri?.anahtar === anahtar ? veri : null
   const liste = guncel && !guncel.hata ? guncel.satirlar : null
-  const ozet = useMemo(() => (liste ? turOzeti(liste) : null), [liste])
-  // Belirsiz düğmesi, belirsiz fatura kalmayınca seçimiyle birlikte kalkar.
-  const tur = secilenTur === 'BELIRSIZ' && ozet?.BELIRSIZ.adet === 0 ? '' : secilenTur
-  const satirlar = useMemo(() => (liste ?? []).filter((x) => !tur || x.tur === tur), [liste, tur])
-  const toplam = ozet?.[tur || 'HEPSI']
-  const turler: Array<IptalTuru | ''> = [
-    '',
-    'E_FATURA',
-    'E_ARSIV',
-    ...(tur === 'BELIRSIZ' || ozet?.BELIRSIZ.adet ? (['BELIRSIZ'] as const) : []),
-  ]
+  const sayilar = useMemo(() => durumSayilari(liste ?? []), [liste])
+  const satirlar = useMemo(() => durumuUyan(liste ?? [], durum), [liste, durum])
+  const toplam = useMemo(() => faturaToplami(satirlar), [satirlar])
+
+  const eksik = useMemo(() => iptalKaydiOlmayan(liste ?? []).length, [liste])
 
   const degistir = (is: () => void) => {
     is()
     setSinir(SAYFA)
-    setExcelHatasi('')
+    setIslemHatasi('')
+  }
+  const sorgula = async () => {
+    setSorguluyor(true)
+    setIslemHatasi('')
+    try {
+      const l = await elogodanSorgula({ bas, bit, depo })
+      // Sorgu sürerken tarih ya da depo değiştiyse gelen liste ekrandakinin yerine geçmez.
+      setVeri((v) => (v?.anahtar === anahtar ? { ...v, satirlar: l.satirlar, taninmayan: l.taninmayan } : v))
+    } catch (e) {
+      setIslemHatasi(hataMetni(e, "e-Logo'dan sorgulanamadı"))
+    } finally {
+      setSorguluyor(false)
+    }
   }
   const excelAl = async () => {
     setIndiriliyor(true)
-    setExcelHatasi('')
+    setIslemHatasi('')
     try {
-      const d = await iptalExceli({ bas, bit, depo, tur })
+      const d = await iptalExceli({ bas, bit, depo, durum })
       indir(d.ad, d.veri)
     } catch (e) {
-      setExcelHatasi(hataMetni(e, 'Excel dosyası alınamadı'))
+      setIslemHatasi(hataMetni(e, 'Excel dosyası alınamadı'))
     } finally {
       setIndiriliyor(false)
     }
@@ -128,15 +138,12 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
             ))}
           </select>
         </div>
-        <div className="netsis-secenekler" role="group" aria-label="Fatura türü">
-          {turler.map((t) => (
-            <button key={t} type="button" aria-pressed={tur === t} onClick={() => degistir(() => setTur(t))}>
-              {t ? TUR_ADI[t] : 'Hepsi'}
-              {ozet ? <span> {ozet[t || 'HEPSI'].adet}</span> : null}
-            </button>
-          ))}
-        </div>
         <div className="netsis-ust-islem">
+          {durumEkleyebilir ? (
+            <button className="btn btn-secondary" type="button" disabled={!liste?.length || sorguluyor} onClick={() => void sorgula()}>
+              {sorguluyor ? 'Sorgulanıyor…' : "e-Logo'dan sorgula"}
+            </button>
+          ) : null}
           <button
             className="btn btn-primary"
             type="button"
@@ -153,9 +160,9 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
           {uyari}
         </div>
       ) : null}
-      {excelHatasi ? (
+      {islemHatasi ? (
         <div className="netsis-bildirim sorun" role="alert">
-          {excelHatasi}
+          {islemHatasi}
         </div>
       ) : null}
       {guncel?.hata ? (
@@ -171,77 +178,111 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
           Faturalar alınıyor…
         </p>
       ) : null}
-      {liste?.length === 0 ? <p className="netsis-bos">Bu tarihlerde iptal fatura yok.</p> : null}
+      {guncel && guncel.taninmayan > 0 ? (
+        <div className="netsis-bildirim uyari" role="status">
+          {guncel.taninmayan} iptal faturanın numarası e-Fatura ya da e-Arşiv serilerine uymuyor, bu yüzden listede yok.
+        </div>
+      ) : null}
+      {eksik > 0 ? (
+        <div className="netsis-bildirim uyari" role="status">
+          {eksik} fatura satış dosyasında iptal, ama e-Logo'da iptal kaydı yok ve durumu eklenmemiş. Alıcıda hâlâ geçerli olabilir.
+        </div>
+      ) : null}
+      {liste?.length === 0 ? <p className="netsis-bos">Bu tarihlerde iptal e-Fatura yok.</p> : null}
 
-      {ozet && toplam && liste && liste.length > 0 ? (
+      {liste && liste.length > 0 ? (
         <>
           <div className="netsis-panel">
             <dl className="netsis-rakamlar">
-              {(['E_FATURA', 'E_ARSIV', 'BELIRSIZ', 'HEPSI'] as const)
-                .filter((t) => t !== 'BELIRSIZ' || ozet.BELIRSIZ.adet > 0)
-                .map((t) => (
-                  <div key={t}>
-                    <dt>{t === 'HEPSI' ? 'Toplam' : TUR_ADI[t]}</dt>
-                    <dd>{formatMoney(ozet[t].toplam)}</dd>
-                    <dd className="iptal-adet">{ozet[t].adet} fatura</dd>
-                  </div>
-                ))}
+              {depoOzeti(liste).map((d) => (
+                <div key={d.depo}>
+                  <dt>{depotLabel(d.depo) || 'Deposu yazmayan'}</dt>
+                  <dd>{formatMoney(d.toplam)}</dd>
+                  <dd className="iptal-adet">{d.adet} e-Fatura</dd>
+                </div>
+              ))}
             </dl>
-            {ozet.BELIRSIZ.adet > 0 ? (
-              <p className="netsis-alt">Belirsiz: fatura numarasından e-Fatura mı e-Arşiv mi olduğu anlaşılamadı.</p>
-            ) : null}
           </div>
 
           <div className="netsis-panel netsis-liste">
+            <div className="netsis-suzgec">
+              <div className="netsis-secenekler" role="group" aria-label="Fatura durumu">
+                {SUZGECLER.map(([k, ad]) => (
+                  <button key={k} type="button" aria-pressed={durum === k} onClick={() => degistir(() => setDurum(k))}>
+                    {ad} <span>{sayilar[k]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             {satirlar.length === 0 ? (
-              <p className="netsis-bos">Bu tarihlerde iptal {tur ? TUR_ADI[tur] : 'fatura'} yok.</p>
+              <p className="netsis-bos">Bu durumda iptal e-Fatura yok.</p>
             ) : (
               <div className="netsis-kaydir">
-                <table className="netsis-tablo tel-kart">
+                <table className="netsis-tablo tel-kart iptal-tablo">
                   <thead>
                     <tr>
-                      <th>Gün</th>
-                      <th>Fatura no</th>
-                      <th>Tür</th>
+                      <th>Fatura</th>
                       <th>Müşteri</th>
-                      <th>Vergi no</th>
-                      <th>Depo</th>
-                      <th>Pozisyon</th>
+                      <th>Depo, pozisyon</th>
                       <th className="td-num">Tutar</th>
+                      <th>Durum</th>
+                      <th>e-Logo durumu</th>
+                      {durumEkleyebilir ? (
+                        <th>
+                          <span className="netsis-gizli">İşlem</span>
+                        </th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
                     {satirlar.slice(0, sinir).map((x) => (
                       <tr key={x.kod}>
-                        <td className="netsis-no" data-ad="Gün">
-                          {formatDateTr(x.tarih)}
-                        </td>
-                        <td className="netsis-no" data-ad="Fatura no">
+                        <td className="netsis-no" data-ad="Fatura">
                           {x.faturaNo}
-                        </td>
-                        <td data-ad="Tür">
-                          <span className={`netsis-rozet ${ROZET[x.tur]}`}>{TUR_ADI[x.tur]}</span>
+                          <span className="iptal-temsilci">{formatDateTr(x.tarih)}</span>
                         </td>
                         <td className="k-ad">
                           {x.unvan}
-                          <div className="netsis-alt">{x.cariKod}</div>
+                          <div className="netsis-alt">
+                            {x.cariKod}
+                            {x.vergiNo ? `, vergi no ${x.vergiNo}` : ''}
+                          </div>
                         </td>
-                        <td className="netsis-no" data-ad="Vergi no">
-                          {x.vergiNo || '-'}
-                        </td>
-                        <td data-ad="Depo">{depotLabel(x.depo) || '-'}</td>
-                        <td data-ad="Pozisyon">
-                          {x.pozisyon}
+                        <td data-ad="Depo">
+                          {[depotLabel(x.depo), x.pozisyon].filter(Boolean).join(', ')}
                           {x.temsilci ? <span className="iptal-temsilci">{x.temsilci}</span> : null}
                         </td>
                         <td className="td-num k-tutar">{formatMoney(x.toplam)}</td>
+                        <td data-ad="Durum">
+                          {x.durum ? (
+                            <>
+                              <span className="netsis-rozet aktarilmis">{DURUM_ADI[x.durum.kod]}</span>
+                              <div className="netsis-alt">
+                                {x.durum.ekleyen}, {formatDateTimeTr(x.durum.zaman)}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="netsis-rozet uyari">Durum eklenmedi</span>
+                          )}
+                        </td>
+                        <td data-ad="e-Logo">
+                          <Elogo kayit={x.elogo} />
+                        </td>
+                        {durumEkleyebilir ? (
+                          <td className="netsis-islem k-islem">
+                            <button className="btn btn-secondary" type="button" onClick={() => setSecili(x)}>
+                              {x.durum ? 'Durumu değiştir' : 'Manuel durum ekle'}
+                            </button>
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td colSpan={7}>Toplam, {toplam.adet} fatura</td>
+                      <td colSpan={3}>Toplam, {toplam.adet} fatura</td>
                       <td className="td-num">{formatMoney(toplam.toplam)}</td>
+                      <td colSpan={durumEkleyebilir ? 3 : 2} />
                     </tr>
                   </tfoot>
                 </table>
@@ -255,6 +296,88 @@ export function IptalPage({ tarih, dosyalar }: { tarih: string; dosyalar: Import
           </div>
         </>
       ) : null}
+      {secili ? (
+        <DurumPenceresi
+          fatura={secili}
+          onKapat={() => setSecili(null)}
+          onYazildi={(yeni) => {
+            setSecili(null)
+            setVeri(
+              (v) => v && { ...v, satirlar: v.satirlar.map((x) => (x.faturaNo === secili.faturaNo ? { ...x, durum: yeni } : x)) },
+            )
+          }}
+        />
+      ) : null}
     </div>
+  )
+}
+
+function Elogo({ kayit: e }: { kayit: ElogoKaydi | null }) {
+  const s = elogoSonucu(e)
+  if (!e) return <span className="iptal-elogo">{s.metin}</span>
+  return (
+    <>
+      <span className={`netsis-rozet ${s.tur}`}>{s.metin}</span>
+      {e.aciklama ? <div className="netsis-alt">{e.aciklama}</div> : null}
+      <div className="netsis-alt">
+        {e.gun ? `İptal günü ${formatDateTr(e.gun)}` : `Sorgu ${formatDateTimeTr(e.zaman)}`}
+      </div>
+    </>
+  )
+}
+
+/** Seçenek düğmesine basınca kaydedilir, ayrıca onay istenmez; yanlış seçim değiştirilebilir ya da kaldırılabilir. */
+function DurumPenceresi(props: {
+  fatura: IptalFatura
+  onKapat: () => void
+  onYazildi: (durum: DurumKaydi | null) => void
+}) {
+  const { fatura: f, onKapat } = props
+  const [mesgul, setMesgul] = useState(false)
+  const [hata, setHata] = useState('')
+  useEffect(() => {
+    const tus = (e: KeyboardEvent) => e.key === 'Escape' && !mesgul && onKapat()
+    document.addEventListener('keydown', tus)
+    return () => document.removeEventListener('keydown', tus)
+  }, [mesgul, onKapat])
+  const yaz = async (durum: ManuelDurum | null) => {
+    setMesgul(true)
+    setHata('')
+    try {
+      props.onYazildi(await iptalDurumuYaz(f.faturaNo, durum))
+    } catch (e) {
+      setHata(hataMetni(e, 'Durum kaydedilemedi'))
+      setMesgul(false)
+    }
+  }
+  return (
+    <Modal title={f.durum ? 'Durumu değiştir' : 'Manuel durum ekle'} open onClose={() => !mesgul && onKapat()}>
+      <p className="netsis-ozet">
+        <strong>{f.faturaNo}</strong>, {f.unvan}, {formatMoney(f.toplam)}
+      </p>
+      <div className="iptal-durumlar">
+        {(Object.keys(DURUM_ADI) as ManuelDurum[]).map((k) => (
+          <button key={k} className="btn btn-secondary" type="button" aria-pressed={f.durum?.kod === k} disabled={mesgul || f.durum?.kod === k} onClick={() => void yaz(k)}>
+            {DURUM_ADI[k]}
+            {f.durum?.kod === k ? ' (seçili)' : ''}
+          </button>
+        ))}
+      </div>
+      {hata ? (
+        <div className="netsis-bildirim sorun" role="alert">
+          {hata}
+        </div>
+      ) : null}
+      <div className="netsis-dugmeler">
+        {f.durum ? (
+          <button className="btn btn-danger" type="button" disabled={mesgul} onClick={() => void yaz(null)}>
+            Durumu kaldır
+          </button>
+        ) : null}
+        <button className="btn btn-secondary" type="button" disabled={mesgul} onClick={onKapat}>
+          Vazgeç
+        </button>
+      </div>
+    </Modal>
   )
 }

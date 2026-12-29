@@ -519,6 +519,32 @@ BEGIN
   CREATE UNIQUE INDEX UX_LoomisSatir_Gecerli ON dbo.LoomisGonderimSatir (FileDate, DepotCode, PositionCode) WHERE Iptal = 0;
 END
 
+-- İptal e-Faturaya elle eklenen durum. Satır değiştirilmez: geçerli olan en son satırdır, Durum NULL ise kaldırılmıştır.
+IF OBJECT_ID('dbo.IptalFaturaDurum', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.IptalFaturaDurum (
+    Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_IptalFaturaDurum PRIMARY KEY,
+    FaturaNo NVARCHAR(64) NOT NULL,
+    Durum VARCHAR(20) NULL,
+    Ekleyen NVARCHAR(64) NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_IptalFaturaDurum_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+  CREATE INDEX IX_IptalFaturaDurum_FaturaNo ON dbo.IptalFaturaDurum (FaturaNo, Id);
+END
+
+-- Son e-Logo sorgusunun sonucu. Iptal = 0: sorgulandı, e-Logo'da iptal kaydı yok.
+IF OBJECT_ID('dbo.IptalFaturaElogo', 'U') IS NULL
+  CREATE TABLE dbo.IptalFaturaElogo (
+    FaturaNo NVARCHAR(64) NOT NULL CONSTRAINT PK_IptalFaturaElogo PRIMARY KEY,
+    Iptal BIT NOT NULL,
+    Ettn NVARCHAR(64) NULL,
+    Neden TINYINT NULL,
+    Aciklama NVARCHAR(400) NULL,
+    IptalGunu DATE NULL,
+    Sorgulayan NVARCHAR(64) NOT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_IptalFaturaElogo_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+
 IF OBJECT_ID('dist2k.DIM_POSITION', 'U') IS NULL
 BEGIN
   CREATE TABLE dist2k.DIM_POSITION (

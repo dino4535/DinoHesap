@@ -13,6 +13,10 @@ describe('pozisyonSonucu', () => {
   it('kontrol edilmemiş ya da eskimiş sonuç hazır sayılmaz', () => {
     expect([tur(null), tur({ guncel: false })]).toEqual(['yok', 'eski'])
   })
+  it('kapanan hesapta eksik olanın onay değil Netsis kontrolü olduğu söylenir', () => {
+    expect(pozisyonSonucu(p(null))).toMatchObject({ metin: 'Netsis kontrolü yapılmadı', ayrinti: expect.stringContaining('Hesap kapandı') })
+    expect(pozisyonSonucu(p(null, 'DRAFT')).ayrinti).toBeUndefined()
+  })
   it('hata ve torba farkı hesap açıkken de görünür', () => {
     expect([tur({ durumlar: { Hata: 1, Hazir: 5 } }, 'DRAFT'), tur({ torbaTutuyor: false }, 'DRAFT')]).toEqual(['sorun', 'sorun'])
   })

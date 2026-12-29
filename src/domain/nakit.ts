@@ -47,17 +47,20 @@ export function nakitToplami(l: NakitSatiri[]) {
   return { hesap: l.length, nakit, depoda: kurus(nakit - gonderilen), gonderilen, banka: topla(l, (s) => s.banka), kapanmayan: l.filter((s) => nakitDurumu(s) === 'kapanmadi').length }
 }
 
+/** Gün ve depo başına bir bölüm: her şubenin parası ayrıdır, aynı günde bile toplanmaz. */
 export function gunlereAyir(l: NakitSatiri[]) {
-  const gunler = new Map<string, NakitSatiri[]>()
+  const bolumler = new Map<string, NakitSatiri[]>()
   for (const s of l) {
-    const g = gunler.get(s.tarih)
-    if (g) g.push(s)
-    else gunler.set(s.tarih, [s])
+    const anahtar = `${s.tarih}|${s.depo}`
+    const b = bolumler.get(anahtar)
+    if (b) b.push(s)
+    else bolumler.set(anahtar, [s])
   }
-  return [...gunler]
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([tarih, satirlar]) => ({ tarih, satirlar: satirlar.sort((a, b) => depoSirasi(a.depo, b.depo) || a.pozisyon.localeCompare(b.pozisyon, 'tr', { numeric: true })) }))
+  return [...bolumler]
+    .map(([anahtar, satirlar]) => ({ anahtar, tarih: satirlar[0].tarih, depo: satirlar[0].depo, satirlar: satirlar.sort((a, b) => a.pozisyon.localeCompare(b.pozisyon, 'tr', { numeric: true })) }))
+    .sort((a, b) => b.tarih.localeCompare(a.tarih) || depoSirasi(a.depo, b.depo))
 }
+export const depolaraAyir = <T extends { depo: string }>(l: T[]) => [...new Set(l.map((x) => x.depo))].sort(depoSirasi).map((depo) => ({ depo, kayitlar: l.filter((x) => x.depo === depo) }))
 
 const SUZGEC_DURUMU: Record<Exclude<NakitSuzgeci, 'hepsi'>, NakitDurumu> = { depoda: 'depoda', gonderilen: 'gonderildi', kapanmayan: 'kapanmadi' }
 const arananlar = (l: NakitSatiri[], ara: string) => l.filter((s) => aranan(ara, s.pozisyon, s.temsilci))
@@ -127,6 +130,11 @@ export const tutarMetni = (n: number) => n.toFixed(2).replace('.', ',')
 
 /* Netsis kasası */
 
+/** Netsis kasasının o günün başındaki bakiyesi, devir dahil; o gün okunmadıysa null. */
+export function netsisAcilisi(gunler: KasaGunu[], tarih: string) {
+  const g = gunler.find((x) => x.tarih === tarih)
+  return g && g.netsisBakiye !== null && g.netsisGiris !== null && g.netsisCikis !== null ? kurus(g.netsisBakiye - g.netsisGiris + g.netsisCikis) : null
+}
 export const hareketliMi = (g: KasaGunu) => [g.nakit, g.banka, g.loomis, g.netsisGiris, g.netsisCikis, g.acikHesap].some((x) => !!x)
 
 /**

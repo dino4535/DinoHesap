@@ -1,6 +1,42 @@
+import { useEffect, type ReactNode } from 'react'
 import { formatMoney } from '../domain/format'
 import type { GunSonuOzeti, SatisToplami } from '../domain/gunSonu'
 import { adet, odemeTurleri, yuzde } from '../domain/raporMetni'
+
+/** Uygulamanın üstünde açılan, dikey A4 basılan rapor. Escape kapatır; bekleyen metni doluyken yazdırılamaz. */
+export function RaporPenceresi(props: { baslik: string; /** Kaydedilen PDF'in adı */ dosyaAdi: string; /** Her sayfanın sol altına basılır */ altBilgi?: string; bekleyen?: string; arac?: ReactNode; onKapat: () => void; children: ReactNode }) {
+  const { onKapat } = props
+  useEffect(() => {
+    const tus = (e: KeyboardEvent) => e.key === 'Escape' && onKapat()
+    document.addEventListener('keydown', tus)
+    document.body.classList.add('rapor-acik')
+    return () => {
+      document.removeEventListener('keydown', tus)
+      document.body.classList.remove('rapor-acik')
+    }
+  }, [onKapat])
+
+  const yazdir = () => {
+    const eski = document.title
+    document.title = props.dosyaAdi
+    window.addEventListener('afterprint', () => (document.title = eski), { once: true })
+    window.print()
+  }
+
+  return (
+    <div className="rapor-penceresi" role="dialog" aria-modal="true" aria-label={props.baslik}>
+      {/* Bu pencere dikey basılır; gün sonu raporunun yatay sayfasını ezer. */}
+      <style>{`@media print { @page { size: A4 portrait; margin: 11mm 11mm 13mm; @bottom-left { content: ${JSON.stringify(props.altBilgi ?? '')}; font: 7.5pt 'Segoe UI', sans-serif; color: #6b7280; } } }`}</style>
+      <div className="rapor-arac">
+        <strong>{props.baslik}</strong>
+        {props.arac}
+        <button className="btn btn-secondary" type="button" onClick={onKapat}>Kapat</button>
+        <button className="btn btn-primary" type="button" onClick={yazdir} disabled={!!props.bekleyen}>{props.bekleyen || 'Yazdır / PDF'}</button>
+      </div>
+      {props.children}
+    </div>
+  )
+}
 
 /** Gün sonu ve pozisyon mutabakat raporlarının ortak bölümleri. */
 export function SatisOzeti({ t }: { t: SatisToplami }) {

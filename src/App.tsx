@@ -2468,7 +2468,7 @@ export default function App() {
       : page === 'nakit'
         ? 'Nakit Takibi'
       : page === 'iptal'
-        ? 'İptal Faturalar'
+        ? 'İptal E-Faturalar'
       : page === 'netsis'
         ? 'Netsis Aktarımı'
       : page === 'position-representative'
@@ -2556,7 +2556,7 @@ export default function App() {
                 }}
               >
                 <span className="nav-icon"><IconIptal /></span>
-                <span>İptal Faturalar</span>
+                <span>İptal E-Faturalar</span>
               </button>
             ) : null}
             {canNakitPage ? (
@@ -2664,7 +2664,7 @@ export default function App() {
                   : page === 'nakit'
                     ? "Depodaki nakit, Loomis gönderimleri ve Netsis kasası"
                   : page === 'iptal'
-                    ? 'e-Fatura ve e-Arşiv iptalleri'
+                    ? 'İptal edilen e-Faturalar ve durumları'
                   : page === 'mutabakat'
                     ? 'Mutabakat akışı'
                     : page === 'user-admin'
@@ -2711,7 +2711,7 @@ export default function App() {
       ) : page === 'nakit' ? (
         <NakitPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
       ) : page === 'iptal' ? (
-        <IptalPage tarih={selectedDataset.date ?? ''} dosyalar={importFiles} />
+        <IptalPage tarih={selectedDataset.date ?? ''} dosyalar={importFiles} durumEkleyebilir={onaylayabilir(currentUser.roleCode)} />
       ) : page === 'netsis' ? (
         <NetsisPage
           yonetici={currentUser.roleCode === 'ADMIN'}

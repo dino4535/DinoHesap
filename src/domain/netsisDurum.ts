@@ -30,7 +30,7 @@ export function pozisyonSonucu(p: PozisyonDurumu): Sonuc {
       : { tur: 'uyari', metin: `${a.atlanan} uyarılı belge bekliyor`, ayrinti: yazilan }
   }
   const k = p.kontrol
-  if (!k) return { tur: 'yok', metin: 'Kontrol edilmedi' }
+  if (!k) return { tur: 'yok', metin: 'Netsis kontrolü yapılmadı', ayrinti: p.hesap === 'COMPLETED' ? 'Hesap kapandı, onay gerekmiyor. Kontrol yapılınca aktarılabilir.' : undefined }
   if (!k.guncel) return { tur: 'eski', metin: 'Veri değişti, yeniden kontrol edin' }
   const ayrinti = k.sorunlar.join(' ') || undefined
   if (!k.torbaTutuyor) return { tur: 'sorun', metin: 'Torba tutmuyor', ayrinti }

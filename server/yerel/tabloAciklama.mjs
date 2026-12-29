@@ -98,6 +98,10 @@ export const BOLUMLER = [
     'dbo.LoomisGonderim': ['Loomis’e teslim edilen nakit. Geri alınan gönderim silinmez.', { Id: 'Gönderim numarası', Tarih: 'Teslim günü', FisNo: 'Loomis fiş numarası', Aciklama: 'Açıklama', Toplam: 'Toplam tutar', Gonderen: 'Kaydeden kullanıcı', Iptal: '1 ise geri alındı', IptalEden: 'Geri alan', IptalZamani: 'Geri alma zamanı (UTC)', IptalNedeni: 'Geri alma nedeni' }],
     'dbo.LoomisGonderimSatir': ['Gönderimin içindeki pozisyon günleri.', { GonderimId: 'Bağlı olduğu gönderim', Tutar: 'Pozisyonun o günkü nakdi', Iptal: '1 ise gönderim geri alındı' }],
   }],
+  ['İptal e-Faturalar', {
+    'dbo.IptalFaturaDurum': ['İptal e-Faturaya elle eklenen durum. Geçmiş silinmez, geçerli olan en son satırdır.', { Id: 'Sıra numarası', FaturaNo: 'Resmî fatura numarası', Durum: 'IADE_KESILDI: faturaya iade kesildi, GIB_IPTAL: GİB üzerinden iptal edildi, boş: durum kaldırıldı', Ekleyen: 'Ekleyen kullanıcı', Zaman: 'Ekleme zamanı (UTC)' }],
+    'dbo.IptalFaturaElogo': ['Faturanın son e-Logo sorgusundaki iptal bilgisi.', { FaturaNo: 'Resmî fatura numarası', Iptal: '1: e-Logo’da iptal kaydı var, 0: yok', Ettn: 'Faturanın ETTN’si', Neden: '1: KEP, 2: noter, 3: GİB Portal', Aciklama: 'e-Logo’daki açıklama', IptalGunu: 'İptal günü', Sorgulayan: 'Sorgulayan kullanıcı', Zaman: 'Sorgu zamanı (UTC)' }],
+  }],
   ['Ayar ve kayıt', {
     'dbo.AppSettings': ['Genel ayarlar (ör. mutabakatta izin verilen fark).', { SettingKey: 'Ayarın adı', SettingValue: 'Değeri' }],
     'dbo.DepotCashDeviceSettings': ['Deponun para sayma cihazı.', { DeviceIp: 'Cihazın adresi', DeviceUser: 'Cihaz kullanıcısı', DevicePassword: 'Cihaz şifresi (açık yazılı durur; yedeği paylaşmayın)' }],

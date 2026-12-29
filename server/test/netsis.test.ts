@@ -131,7 +131,32 @@ it('kapanan hesap arka planda kontrol edilir; düzeltmeler kasaya doğru yönde 
   expect(p).toMatchObject({ hesap: 'COMPLETED', torba: 290, kontrol: { guncel: true, kasayaYazilacak: 290, kasaNet: 280, torbaTutuyor: true, sorunlar: [] } })
 })
 
+it('arka plan kontrolü yapılamazsa nedeni ekrana gelir, düzelince silinir', async () => {
+  const ayarla = (odemeKodlari: object) => iste('/api/netsis/ayar', { ayar: { ...VARSAYILAN_AYAR, sirket: s.netsis.ad, odemeKodlari } }, 'yonetici', 'PUT')
+  const bekle = async (oldu: (d: any) => boolean) => {
+    for (let i = 0; i < 60; i++) {
+      const d = (await iste(`/api/netsis/durum?${Q}`)).veri
+      if (oldu(d)) return d
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    throw new Error('beklenen durum gelmedi')
+  }
+  const iki = { ...hesap, positionCode: 'D2KDR02' }
+  expect((await ayarla({ Nakit: 'YOKKOD' })).durum).toBe(200)
+  await iste('/api/mutabakat', { ...iki, mode: 'NAKIT', torbaTutari: 100, enteredAmount: 100, adjustments: [], cashJson: { banknoteCounts: {} } }, 'yonetici')
+  expect((await iste('/api/mutabakat/complete', iki, 'yonetici')).durum).toBe(200)
+  const d = await bekle((x) => !!x.kontrolDurumu.hata)
+  expect(d.kontrolDurumu).toEqual({ suruyor: false, hata: expect.stringContaining('YOKKOD') })
+  // Başka günün hatası bu güne karışmaz
+  expect((await iste('/api/netsis/durum?date=2026-12-22&depot=DIST2K')).veri.kontrolDurumu).toEqual({ suruyor: false, hata: null })
+  expect((await ayarla({})).durum).toBe(200)
+  expect((await iste('/api/netsis/kontrol', GUN)).veri.kontrolDurumu).toEqual({ suruyor: false, hata: null })
+})
+
 it('eksik ayar anlaşılır hatayla reddedilir', () => {
   expect(() => ayarDenetle({ sirket: 'TEST2026', depolar: { DIST2K: { sube: 'x', kasa: '' } } })).toThrow('DIST2K: şube ve kasa kodu zorunlu')
+  // Her şubenin kasası ayrıdır
+  const { DIST2F, DIST2K } = VARSAYILAN_AYAR.depolar
+  expect(() => ayarDenetle({ ...VARSAYILAN_AYAR, depolar: { DIST2F, DIST2K: { ...DIST2K, kasa: ' man01 ' } } })).toThrow('man01 kasası hem DIST2F hem DIST2K için seçilmiş')
   expect(ayarDenetle({ ...VARSAYILAN_AYAR, odemeKodlari: { Nakit: ' NKT ', Havale: '' } })).toMatchObject({ odemeKodlari: { Nakit: 'NKT' }, depolar: { DIST2K: { sube: 4, kasaSubesi: 0 } } })
 })

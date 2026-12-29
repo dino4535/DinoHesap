@@ -1,8 +1,9 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import { loomisGeriAl, loomisGetir, type LoomisGonderimi } from '../data/nakit'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
-import { loomisOzeti, type Aralik } from '../domain/nakit'
+import { depolaraAyir, loomisOzeti, type Aralik } from '../domain/nakit'
+import { LoomisFormu } from './LoomisFormu'
 import { Hata, NakitPencere } from './NakitParcalari'
 import { hataMetni, useNakitVerisi } from './NakitVeri'
 import { Rozet } from './NetsisBelgeler'
@@ -14,8 +15,9 @@ export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (
   const { veri, hata, yukleniyor, yenidenDene } = useNakitVerisi(loomisGetir, props.aralik, props.surum)
   const [acik, setAcik] = useState<number | null>(null)
   const [geri, setGeri] = useState<LoomisGonderimi | null>(null)
+  const [form, setForm] = useState<LoomisGonderimi | null>(null)
+  const formuKapat = useCallback(() => setForm(null), [])
   if (!veri) return hata ? <Hata mesaj={hata} onDene={yenidenDene} /> : <p className="netsis-bos">Yükleniyor…</p>
-  const ozet = loomisOzeti(veri)
 
   return (
     <>
@@ -24,9 +26,13 @@ export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (
         <p className="netsis-bos">Bu tarihlerde Loomis'e gönderim yok. Göndermek için Günlük nakit sekmesinden seçin.</p>
       ) : (
         <>
-          <p className="nakit-toplu">
-            <span><strong>{ozet.adet} gönderim, {formatMoney(ozet.toplam)}</strong>{ozet.geriAlinan > 0 ? `. Geri alınan ${ozet.geriAlinan} gönderim toplama girmez` : ''}. Gönderim tarihine göre listelenir.</span>
-          </p>
+          <div className="nakit-toplu nakit-depo-toplam">
+            {/* Her şube Loomis'e kendi nakdini gönderir; toplamlar birleştirilmez. */}
+            {depolaraAyir(veri).map((d) => {
+              const ozet = loomisOzeti(d.kayitlar)
+              return <p key={d.depo}>{depotLabel(d.depo)}: <strong>{ozet.adet} gönderim, {formatMoney(ozet.toplam)}</strong>{ozet.geriAlinan > 0 ? `. Geri alınan ${ozet.geriAlinan} gönderim toplama girmez.` : ''}</p>
+            })}
+          </div>
           <div className="netsis-kaydir" aria-busy={yukleniyor}>
             <table className="netsis-tablo tel-kart nakit-loomis">
               <thead>
@@ -52,7 +58,10 @@ export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (
                             <div className="netsis-alt">Neden: {g.iptal.neden}</div>
                           </>
                         ) : (
-                          <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setGeri(g)}>Gönderimi geri al</button>
+                          <>
+                            <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setForm(g)}>Yazdır / PDF</button>
+                            <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setGeri(g)}>Gönderimi geri al</button>
+                          </>
                         )}
                       </td>
                     </tr>
@@ -75,6 +84,7 @@ export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (
           </div>
         </>
       )}
+      {form ? <LoomisFormu gonderim={form} onKapat={formuKapat} /> : null}
       {geri ? (
         <GeriAl
           gonderim={geri}

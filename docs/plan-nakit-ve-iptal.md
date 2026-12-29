@@ -4,6 +4,8 @@
 
 ## Kararlar (kullanıcı, 24.12.2026)
 - `D` serisi e-Fatura; `I`, `S`, `M` serileri (İzmir, Salihli, Manisa) e-Arşiv. Beş gerçek dosyada 3.814 müşterinin hiçbiri iki seriyi birden kullanmıyor. Başka biçimdeki numara "Belirsiz" görünür, tahmin edilmez.
+- (29.12.2026) İptal ekranında **yalnızca e-Faturalar** tutulur. Durum elle eklenir: iade kesildi ya da GİB üzerinden iptal edildi. 
+- **e-Logo sorgusu** (`server/src/elogo.ts`): satış dosyasında ETTN olmadığı için faturadan değil, e-Logo'nun iptal listesinden gidilir. `GetDocumentList` (`EINVOICE`, `OPTYPE=1`, `DATEBY=2`, `KEPCANCELLED=1`) ETTN ve nedeni verir (1 KEP, 2 noter, 3 GİB Portal), `GetDocumentStatus` ETTN'nin fatura numarasını (`ElementId`) verir. Listede olmayan fatura "İptal kaydı yok" sayılır. Servis tek sorguda en çok 30 gün verir (belgede yazmıyor, 29.12.2026'da görüldü); uzun aralık parçalanır.
 - Temsilcinin o günkü nakdinin **tamamı** gönderilir; kısmi gönderim yok.
 - Loomis'e giden paranın Netsis kasasından çıkışını **muhasebe** girer. Uygulama Netsis'e bir şey yazmaz, yalnızca okur ve karşılaştırır.
 - Nakit Takibi ekranını yalnızca **Admin ve Planlama/Muhasebe** görür ve kullanır. İptal Faturalar, Gün Sonu Raporu'nu görebilen herkese açıktır (temsilciye kapalı).
@@ -18,7 +20,8 @@
 - **Nakit** (pozisyon, gün) = `Mutabakat.EnteredAmount − ISNULL(BankDepositAmount, 0)`; yalnızca `Status = 'COMPLETED'` hesaplarda. **Banka** = `ISNULL(BankDepositAmount, 0)`.
 - **Başlangıç** (depo): `NakitBaslangic(Tarih, Tutar)`; o günün **başında** depoda bulunan nakit. Yoksa 0'dan ve ilk kapanan hesaptan başlanır, ekranda söylenir.
 - **Depodaki nakit** (gün sonu) = başlangıç tutarı + başlangıç gününden o güne kadarki nakitler − gönderim tarihi başlangıç günü ile o gün arasında olan geçerli Loomis gönderimleri. Gönderilen para başlangıçtan önceki bir günün nakdi olsa da düşülür (başlangıç tutarının içindedir).
-- **Netsis kasa bakiyesi** (gün sonu) = o güne kadarki `TBLKASA` girişleri (`IO='G'`) − çıkışları (`IO='C'`), deponun kasa kodunda (`NetsisAyar.depolar[depo].kasa`), `NetsisAyar.sirket` veritabanında.
+- **Netsis kasa bakiyesi** (gün sonu) = o güne kadarki `TBLKASA` girişleri (`IO='G'`) − çıkışları (`IO='C'`) + kasa kartındaki devir (`TBLKASAMAS.KSSONDEV_T`), deponun kasa kodunda (`NetsisAyar.depolar[depo].kasa`), `NetsisAyar.sirket` veritabanında. Devir, `KSSONDEV_D` gününün başındaki bakiyedir: ondan önceki hareketler devrin içinde sayılır, önceki günlerin bakiyesi geriye doğru hesaplanır (kullanıcı, 29.12.2026).
+- **Şubeler karışmaz** (kullanıcı, 29.12.2026): her deponun Netsis kasası ayrıdır, iki depoya aynı kasa kaydedilemez; Loomis'e her şube kendi nakdini gönderir, ekranda şubelerin tutarları tek toplamda birleştirilmez.
 - **Fark** = Netsis kasa bakiyesi − depodaki nakit.
 - Farkın nedeni iki parçada gösterilir. **Giriş farkı** = Netsis girişi − (nakit + banka): bütün torba kasaya girdiği için bankaya yatan da Netsis'te önce kasaya girer; fark aktarılmayan hesaptan doğar. **Çıkış farkı** = Netsis çıkışı − (banka + Loomis): muhasebenin henüz girmediği banka yatırma ve Loomis çıkışından doğar.
 
@@ -39,7 +42,9 @@ Hata cevabı düz metin (Türkçe), başarılı cevap `{ ok: true, ... }`. Tarih
 | `POST /api/nakit/loomis/:id/geri-al` | `{ neden }`, en az 5 karakter |
 | `GET /api/nakit/baslangic`, `PUT /api/nakit/baslangic` | `{ depo, tarih, tutar }` |
 | `GET /api/nakit/kasa?bas&bit&depot` | depo zorunlu, en çok 92 gün. Netsis'e ulaşılamazsa 200 döner, `netsis.durum = 'hata'` ve depo tarafı yine dolu |
-| `GET /api/iptal-faturalar?bas&bit&depot&tur` | en çok 366 gün |
+| `GET /api/iptal-faturalar?bas&bit&depot&durum` | en çok 366 gün; `durum`: `YOK`, `IADE_KESILDI`, `GIB_IPTAL` |
+| `POST /api/iptal-faturalar/durum` | `{ faturaNo, durum }`; `durum: null` kaldırır. Yalnızca Admin ve Planlama/Muhasebe |
+| `POST /api/iptal-faturalar/elogo` | `{ bas, bit, depot }`; sorar, `IptalFaturaElogo` tablosuna yazar, güncel listeyi döner. Yalnızca Admin ve Planlama/Muhasebe |
 | `GET /api/iptal-faturalar/excel?...` | aynı süzgeç, `.xlsx` |
 | C# `GET /kasa?sirket&kasa&bas&bit` | `{ kasaAdi, onceki, gunler: [{ tarih, giris, cikis }], digerHareket, devirTarihi, devirTutari }` |
 

@@ -50,7 +50,8 @@ export function NetsisPage(props: {
   }, [oku])
 
   // Aktarım sürerken liste kendiliğinden yenilenir; bittikten sonra arkadan gelen kontrol için birkaç kez daha bakılır.
-  const suren = !!gun?.pozisyonlar.some(suruyorMu)
+  const kontrolSuruyor = gun?.kontrolDurumu?.suruyor === true
+  const suren = kontrolSuruyor || !!gun?.pozisyonlar.some(suruyorMu)
   useEffect(() => {
     if (!suren && takip <= 0) return
     const z = window.setTimeout(() => {
@@ -128,13 +129,16 @@ export function NetsisPage(props: {
         <div className="netsis-ust-islem">
           {sonKontrol ? <span className="netsis-alt">Son kontrol<br />{formatDateTimeTr(sonKontrol)}</span> : null}
           <button className="btn btn-primary" type="button" onClick={kontrol} disabled={!anahtar || kontrolde || suren}>
-            {kontrolde ? 'Kontrol ediliyor…' : 'Netsis ile kontrol et'}
+            {kontrolde || kontrolSuruyor ? 'Kontrol ediliyor…' : 'Netsis ile kontrol et'}
           </button>
         </div>
       </div>
 
       {gun?.canli ? <div className="netsis-canli">Canlı şirket: {gun.sirket}. Aktarılan belgeler gerçek muhasebeye yazılır.</div> : null}
       {hata ? <div className="netsis-bildirim sorun" role="alert">{hata}</div> : null}
+      {gun?.kontrolDurumu?.hata && !hata && !kontrolde && !kontrolSuruyor ? (
+        <div className="netsis-bildirim sorun" role="alert"><strong>Netsis kontrolü yapılamadı, bu yüzden aktarım bekliyor.</strong> {gun.kontrolDurumu.hata}</div>
+      ) : null}
       {bilgi ? <div className="netsis-bildirim uyari">{bilgi}</div> : null}
       {gun?.uyarilar.map((u) => (
         <div key={u} className="netsis-bildirim uyari">{u}</div>

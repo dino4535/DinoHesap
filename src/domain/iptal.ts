@@ -1,6 +1,7 @@
-import type { IptalFatura, IptalTuru } from '../data/iptal'
+import type { DurumSuzgeci, ElogoKaydi, IptalFatura, ManuelDurum } from '../data/iptal'
+import { depotLabel } from './depo'
 
-export const TUR_ADI: Record<IptalTuru, string> = { E_FATURA: 'e-Fatura', E_ARSIV: 'e-Arşiv', BELIRSIZ: 'Belirsiz' }
+export const DURUM_ADI: Record<ManuelDurum, string> = { IADE_KESILDI: 'Faturaya iade kesildi', GIB_IPTAL: 'GİB üzerinden iptal edildi' }
 const EN_COK_GUN = 366
 
 /** Seçili günün ayı, o güne kadar; gün seçili değilse bugünün ayı. */
@@ -18,10 +19,25 @@ export function aralikHatasi(bas: string, bit: string) {
   return ''
 }
 
-export type TurToplami = { adet: number; toplam: number }
+export const faturaToplami = (l: IptalFatura[]) => ({ adet: l.length, toplam: Math.round(l.reduce((a, x) => a + x.toplam, 0) * 100) / 100 })
 
-export function turOzeti(satirlar: IptalFatura[]): Record<IptalTuru | 'HEPSI', TurToplami> {
-  const topla = (l: IptalFatura[]) => ({ adet: l.length, toplam: Math.round(l.reduce((a, x) => a + x.toplam, 0) * 100) / 100 })
-  const tur = (t: IptalTuru) => topla(satirlar.filter((x) => x.tur === t))
-  return { E_FATURA: tur('E_FATURA'), E_ARSIV: tur('E_ARSIV'), BELIRSIZ: tur('BELIRSIZ'), HEPSI: topla(satirlar) }
+export function depoOzeti(satirlar: IptalFatura[]) {
+  return [...new Set(satirlar.map((x) => x.depo))]
+    .sort((a, b) => depotLabel(a).localeCompare(depotLabel(b), 'tr'))
+    .map((depo) => ({ depo, ...faturaToplami(satirlar.filter((x) => x.depo === depo)) }))
+}
+
+const ELOGO_NEDENI = { 1: 'KEP ile iptal edildi', 2: 'Noter ile iptal edildi', 3: "GİB Portal'dan iptal edildi" }
+export function elogoSonucu(e: ElogoKaydi | null): { tur: '' | 'sorun' | 'aktarilmis'; metin: string } {
+  if (!e) return { tur: '', metin: 'Sorgulanmadı' }
+  if (!e.iptal) return { tur: 'sorun', metin: 'İptal kaydı yok' }
+  return { tur: 'aktarilmis', metin: e.neden ? ELOGO_NEDENI[e.neden] : 'İptal edildi' }
+}
+/** Bizde iptal, e-Logo'da geçerli duran ve elle durum eklenmemiş faturalar: işlem bekleyenler bunlardır. */
+export const iptalKaydiOlmayan = (l: IptalFatura[]) => l.filter((x) => x.elogo && !x.elogo.iptal && !x.durum)
+
+export const durumuUyan = (l: IptalFatura[], durum: DurumSuzgeci) => l.filter((x) => !durum || (x.durum?.kod ?? 'YOK') === durum)
+export function durumSayilari(l: IptalFatura[]): Record<DurumSuzgeci, number> {
+  const say = (d: DurumSuzgeci) => durumuUyan(l, d).length
+  return { '': l.length, YOK: say('YOK'), IADE_KESILDI: say('IADE_KESILDI'), GIB_IPTAL: say('GIB_IPTAL') }
 }

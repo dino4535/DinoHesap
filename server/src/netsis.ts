@@ -40,6 +40,12 @@ const tam = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : 
 export const VERITABANI_ADI = /^[\p{L}\p{N}_]{1,64}$/u
 export const ADSIZ = 'Veritabanı adını yazın: yalnızca harf, rakam ve alt çizgi, örneğin TEST2026'
 
+/** Aynı Netsis kasası seçilmiş öbür depolar. Her şubenin kasası ayrıdır; ortaksa paraları karışır. */
+export function kasayiPaylasanlar(depolar: Record<string, SubeAyari>, depo: string) {
+  const kasa = (d: string) => depolar[d].kasa.trim().toUpperCase()
+  return Object.keys(depolar).filter((d) => d !== depo && kasa(d) === kasa(depo))
+}
+
 /** Ekrandan gelen ayarı denetler; eksik ya da hatalıysa Türkçe hata fırlatır. */
 export function ayarDenetle(x: unknown): NetsisAyar {
   const a = (x && typeof x === 'object' ? x : {}) as Partial<Record<keyof NetsisAyar, unknown>>
@@ -56,6 +62,10 @@ export function ayarDenetle(x: unknown): NetsisAyar {
       satisHesabi: yazi(v.satisHesabi), kdvHesabi: yazi(v.kdvHesabi), ozelMatrahHesabi: yazi(v.ozelMatrahHesabi), cariHesapOneki: yazi(v.cariHesapOneki),
     }
     if (!depolar[kod].satisHesabi || !depolar[kod].kdvHesabi || !depolar[kod].ozelMatrahHesabi) throw new Error(`${kod}: satış, KDV ve özel matrah hesapları zorunlu`)
+  }
+  for (const kod of Object.keys(depolar)) {
+    const [ortak] = kasayiPaylasanlar(depolar, kod)
+    if (ortak) throw new Error(`${depolar[ortak].kasa} kasası hem ${kod} hem ${ortak} için seçilmiş. Her şubenin kasası ayrı olmalı.`)
   }
   const kodlar = (a.odemeKodlari ?? {}) as Record<string, unknown>
   return { sirket, ...(cariVeritabani ? { cariVeritabani } : {}), depolar, otomatikAktar: a.otomatikAktar === true, odemeKodlari: Object.fromEntries(ODEME_TIPLERI.map((t) => [t, yazi(kodlar[t], 8)]).filter(([, k]) => k)) }

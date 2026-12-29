@@ -1,6 +1,6 @@
 import mssql from 'mssql'
 import { KILIT_SQL } from './kilit.js'
-import { ServisHatasi, ayarOku, servisCagir } from './netsis.js'
+import { ServisHatasi, ayarOku, kasayiPaylasanlar, servisCagir } from './netsis.js'
 import type { Db } from './ortak.js'
 
 /** Kullanıcıya olduğu gibi gösterilen hata. */
@@ -214,25 +214,42 @@ SELECT @once AS once;`)
   })
 }
 
-/** Gönderim tarihine göre, geri alınanlar dahil, en yenisi üstte. */
+const KUPURLER = ['200', '100', '50', '20', '10', '5', '1']
+/** Hesap kapanışında sayılan banknot adetleri; "1" bozuk paradır, TL tutarı girilir. Sayım yoksa null. */
+function kupurOku(json: unknown): Record<string, number> | null {
+  let sayim: unknown
+  try {
+    sayim = JSON.parse(String(json ?? ''))?.banknoteCounts
+  } catch {
+    return null
+  }
+  if (!sayim || typeof sayim !== 'object') return null
+  return Object.fromEntries(KUPURLER.map((k) => {
+    const n = Number((sayim as Record<string, unknown>)[k])
+    return [k, n > 0 && Number.isFinite(n) ? n : 0]
+  }))
+}
+
+/** Gönderim tarihine göre, geri alınanlar dahil, en yenisi üstte. Banknotlar yalnızca geçerli gönderimde gelir: hesabı kilitli, sayımı değişemez. */
 export async function gonderimler(db: Db, a: Aralik) {
   const r = await aralikBagla(db, a).query(`
 SELECT g.Id, g.DepotCode, ${gunu('g.Tarih')} AS Gun, g.FisNo, g.Aciklama, g.Toplam, g.Gonderen, g.Zaman, g.Iptal, g.IptalEden, g.IptalZamani, g.IptalNedeni,
-  ${gunu('s.FileDate')} AS SatirGunu, s.PositionCode, s.Tutar, ISNULL(t.RepresentativeName, '') AS Temsilci
+  ${gunu('s.FileDate')} AS SatirGunu, s.PositionCode, s.Tutar, ISNULL(t.RepresentativeName, '') AS Temsilci, m.CashJson
 FROM dbo.LoomisGonderim g JOIN dbo.LoomisGonderimSatir s ON s.GonderimId = g.Id
 LEFT JOIN dbo.PositionRepresentativeMap t ON t.PositionCode = s.PositionCode
+LEFT JOIN dbo.Mutabakat m ON s.Iptal = 0 AND m.SourceFileDate = s.FileDate AND m.DepotCode = s.DepotCode AND m.PositionCode = s.PositionCode
 WHERE g.Tarih BETWEEN @Bas AND @Bit AND (@Depo IS NULL OR g.DepotCode = @Depo) ORDER BY g.Tarih DESC, g.Id DESC, s.FileDate, s.PositionCode`)
   const cevir = (x: Record<string, unknown>) => ({
     id: Number(x.Id), depo: String(x.DepotCode), tarih: String(x.Gun), fisNo: String(x.FisNo ?? ''), aciklama: String(x.Aciklama ?? ''), toplam: Number(x.Toplam),
     gonderen: String(x.Gonderen), zaman: new Date(x.Zaman as Date).toISOString(),
     iptal: x.Iptal ? { eden: String(x.IptalEden ?? ''), zaman: new Date(x.IptalZamani as Date).toISOString(), neden: String(x.IptalNedeni ?? '') } : null,
-    satirlar: [] as Array<{ tarih: string; pozisyon: string; temsilci: string; tutar: number }>,
+    satirlar: [] as Array<{ tarih: string; pozisyon: string; temsilci: string; tutar: number; kupurler: Record<string, number> | null }>,
   })
   const out = new Map<number, ReturnType<typeof cevir>>()
   for (const x of r.recordset) {
     const g = out.get(x.Id) ?? cevir(x)
     out.set(g.id, g)
-    g.satirlar.push({ tarih: String(x.SatirGunu), pozisyon: String(x.PositionCode), temsilci: String(x.Temsilci), tutar: Number(x.Tutar) })
+    g.satirlar.push({ tarih: String(x.SatirGunu), pozisyon: String(x.PositionCode), temsilci: String(x.Temsilci), tutar: Number(x.Tutar), kupurler: kupurOku(x.CashJson) })
   }
   return [...out.values()]
 }
@@ -253,7 +270,7 @@ WHEN NOT MATCHED THEN INSERT (DepotCode, Tarih, Tutar, Giren) VALUES (@Depo, @Ta
 
 // ---- Netsis kasasıyla karşılaştırma
 
-/** Netsis servisinin cevabı: onceki, bas gününden önceki bakiye; gunler yalnızca hareketi olan günler. */
+/** Netsis servisinin cevabı: onceki, bas gününden önceki bakiye (kasa kartındaki devir dahil); gunler yalnızca hareketi olan günler. */
 export type NetsisKasasi = { kasaAdi: string; onceki: number; gunler: Array<{ tarih: string; giris: number; cikis: number }>; digerHareket: number; devirTarihi: string | null; devirTutari: number }
 const netsisKasasi = (x: { sirket: string; kasa: string; bas: string; bit: string }) => servisCagir<NetsisKasasi>(`/kasa?${new URLSearchParams(x)}`, undefined, 45)
 
@@ -307,6 +324,8 @@ export async function kasaKarsilastir(db: Db, a: Aralik, netsisSor = netsisKasas
   const kasa = ayar.depolar[a.depo]?.kasa ?? ''
   const sor = async (): Promise<NetsisKasasi | { hata: string }> => {
     if (!kasa) return { hata: `${a.depo} deposunun Netsis kasası tanımlı değil. Netsis ayarlarından tanımlayın.` }
+    const ortak = kasayiPaylasanlar(ayar.depolar, a.depo)
+    if (ortak.length > 0) return { hata: `${kasa} kasası ${ortak.join(', ')} için de seçilmiş, şubelerin parası karışır. Netsis ayarlarından her şubeye kendi kasasını seçin.` }
     try {
       const n = await netsisSor({ sirket: ayar.sirket, kasa, bas: a.bas, bit: a.bit })
       // Eksik cevap sıfır bakiye gibi görünmesin.

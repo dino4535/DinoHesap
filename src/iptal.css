@@ -1,8 +1,9 @@
-/* İptal Faturalar. Genel görünüm netsis-* sınıflarından gelir. */
-.iptal .netsis-secenekler { align-self: end; }
-.iptal .netsis-secenekler button { min-height: 34px; }
+/* İptal E-Faturalar. Genel görünüm netsis-* sınıflarından gelir. */
 .iptal .iptal-adet { font-size: 13px; font-weight: 400; color: var(--text-2); }
-.iptal .netsis-rakamlar + .netsis-alt { margin-top: 10px; }
+.iptal-elogo { color: var(--muted); }
+.iptal-durumlar { display: grid; gap: 10px; margin: 16px 0; }
+.iptal-durumlar .btn { min-height: 48px; margin-left: 0; text-align: left; }
+.iptal-durumlar .btn[aria-pressed='true'] { border-color: var(--ok); background: var(--ok-soft); color: #166534; opacity: 1; }
 .iptal-hata { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .iptal-hata .btn { margin-left: 0; }
 .iptal-temsilci { display: block; font-size: 12px; color: var(--muted); }
@@ -10,9 +11,9 @@
 @media screen and (max-width: 760px) {
   .iptal .netsis-ust { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .iptal .netsis-ust .netsis-alan { width: auto; }
-  .iptal .netsis-ust > :is(.netsis-alan:nth-child(3), .netsis-secenekler, .netsis-ust-islem) { grid-column: 1 / -1; }
-  .iptal .netsis-secenekler { display: flex; }
-  .iptal .netsis-secenekler button { flex: 1 0 auto; min-height: 44px; padding: 5px 8px; }
+  .iptal .netsis-ust > :is(.netsis-alan:nth-child(3), .netsis-ust-islem) { grid-column: 1 / -1; }
+  .iptal .netsis-secenekler { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .iptal .netsis-secenekler button { min-height: 44px; padding: 5px 8px; }
   .iptal .netsis-ust-islem .btn { width: 100%; }
   .iptal .netsis-rakamlar { display: grid; grid-template-columns: 1fr 1fr; }
 
@@ -20,7 +21,8 @@
   .iptal .tel-kart tfoot { display: block; }
   .iptal .tel-kart tfoot tr { background: var(--bg-subtle); border-bottom: 0; }
   .iptal .tel-kart tfoot td { position: static; padding: 0; border: 0; }
-  .iptal .tel-kart tfoot td[colspan] { grid-column: 1; }
+  .iptal .tel-kart tfoot td:first-child { grid-column: 1; }
+  .iptal .tel-kart tfoot td:last-child { display: none; }
   .iptal .iptal-temsilci { display: inline; font-size: inherit; }
   .iptal .iptal-temsilci::before { content: ', '; }
 }

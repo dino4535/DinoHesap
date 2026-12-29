@@ -21,7 +21,7 @@ export function NakitGonder(props: { satirlar: NakitSatiri[]; onKapat: (yenile: 
     setHata('')
     try {
       const r = await loomisGonder(yeniGonderim(satirlar, { tarih, fisNo, aciklama }))
-      props.onGonderildi(`Loomis'e gönderildi: ${ozet.hesap} hesap, ${formatMoney(r.toplam)}.`)
+      props.onGonderildi(`Loomis'e gönderildi: ${ozet.hesap} hesap, ${formatMoney(r.toplam)}. Teslim formunu Loomis gönderimleri sekmesinden yazdırabilirsiniz.`)
     } catch (e) {
       setHata(hataMetni(e))
       setMesgul(false)

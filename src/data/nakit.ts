@@ -20,7 +20,8 @@ export type LoomisGonderimi = {
   gonderen: string
   zaman: string
   iptal: { eden: string; zaman: string; neden: string } | null
-  satirlar: Array<{ tarih: string; pozisyon: string; temsilci: string; tutar: number }>
+  /** kupurler: hesap kapanışında sayılan banknot adetleri ("1" bozuk paranın TL tutarı); sayım yoksa ya da gönderim geri alındıysa null */
+  satirlar: Array<{ tarih: string; pozisyon: string; temsilci: string; tutar: number; kupurler: Record<string, number> | null }>
 }
 export type YeniGonderim = { depo: string; tarih: string; fisNo: string; aciklama: string; satirlar: Array<{ tarih: string; pozisyon: string; tutar: number }> }
 export type NakitBaslangici = { depo: string; tarih: string; tutar: number; giren: string; zaman: string }

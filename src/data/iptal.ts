@@ -1,12 +1,14 @@
-/** İptal Faturalar ekranının sunucu sözleşmesi. Tarihler YYYY-MM-DD, tutarlar TL. */
-export type IptalTuru = 'E_FATURA' | 'E_ARSIV' | 'BELIRSIZ'
+/** İptal E-Faturalar ekranının sunucu sözleşmesi. Tarihler YYYY-MM-DD, tutarlar TL. */
+export type ManuelDurum = 'IADE_KESILDI' | 'GIB_IPTAL'
+/** iptal false: sorgulandı, e-Logo'da iptal kaydı yok. neden: 1 KEP, 2 noter, 3 GİB Portal */
+export type ElogoKaydi = { iptal: boolean; neden: 1 | 2 | 3 | null; aciklama: string; gun: string; zaman: string }
+export type DurumKaydi = { kod: ManuelDurum; ekleyen: string; zaman: string }
 export type IptalFatura = {
   /** Satış dosyasının günü */
   tarih: string
   depo: string
   pozisyon: string
   temsilci: string
-  tur: IptalTuru
   /** 16 karakterlik resmî fatura numarası */
   faturaNo: string
   /** Satış dosyasındaki kod */
@@ -21,20 +23,49 @@ export type IptalFatura = {
   kdv: number
   /** Ödenecek tutar (dosyadaki NETAMOUNT, KDV dahil) */
   toplam: number
+  /** Elle eklenen durum; eklenmediyse null */
+  durum: DurumKaydi | null
+  /** Son e-Logo sorgusunun sonucu; sorgulanmadıysa null */
+  elogo: ElogoKaydi | null
 }
-export type IptalSuzgeci = { bas: string; bit: string; depo: string; tur: IptalTuru | '' }
+/** taninmayan: numarası bilinen serilere uymadığı için listeye alınmayan iptal fatura sayısı */
+export type IptalListesi = { satirlar: IptalFatura[]; taninmayan: number }
+export type DurumSuzgeci = ManuelDurum | 'YOK' | ''
+export type IptalSuzgeci = { bas: string; bit: string; depo: string; durum: DurumSuzgeci }
 
-const sorgu = (s: IptalSuzgeci) => new URLSearchParams({ bas: s.bas, bit: s.bit, depot: s.depo, tur: s.tur }).toString()
+const sorgu = (s: IptalSuzgeci) => new URLSearchParams({ bas: s.bas, bit: s.bit, depot: s.depo, durum: s.durum }).toString()
 
-export async function iptalleriGetir(s: IptalSuzgeci): Promise<IptalFatura[]> {
+export async function iptalleriGetir(s: IptalSuzgeci): Promise<IptalListesi> {
   const r = await fetch(`/api/iptal-faturalar?${sorgu(s)}`)
   if (!r.ok) throw new Error((await r.text().catch(() => '')) || `HTTP ${r.status}`)
-  return ((await r.json()) as { satirlar: IptalFatura[] }).satirlar
+  return (await r.json()) as IptalListesi
+}
+
+/** Seçilen günlerdeki iptal e-Faturaları e-Logo'ya sorar, sonucu saklar ve güncel listeyi döner. */
+export async function elogodanSorgula(s: Omit<IptalSuzgeci, 'durum'>): Promise<IptalListesi> {
+  const r = await fetch('/api/iptal-faturalar/elogo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bas: s.bas, bit: s.bit, depot: s.depo }),
+  })
+  if (!r.ok) throw new Error((await r.text().catch(() => '')) || `HTTP ${r.status}`)
+  return (await r.json()) as IptalListesi
+}
+
+/** Durum null ise eklenmiş durum kaldırılır. */
+export async function iptalDurumuYaz(faturaNo: string, durum: ManuelDurum | null): Promise<DurumKaydi | null> {
+  const r = await fetch('/api/iptal-faturalar/durum', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ faturaNo, durum }),
+  })
+  if (!r.ok) throw new Error((await r.text().catch(() => '')) || `HTTP ${r.status}`)
+  return ((await r.json()) as { durum: DurumKaydi | null }).durum
 }
 
 /** Excel dosyasını indirir; oturum başlığı gerektiği için bağlantı yerine fetch kullanılır. */
 export async function iptalExceli(s: IptalSuzgeci): Promise<{ ad: string; veri: Blob }> {
   const r = await fetch(`/api/iptal-faturalar/excel?${sorgu(s)}`)
   if (!r.ok) throw new Error((await r.text().catch(() => '')) || `HTTP ${r.status}`)
-  return { ad: `iptal-faturalar_${s.bas}_${s.bit}.xlsx`, veri: await r.blob() }
+  return { ad: `iptal-e-faturalar_${s.bas}_${s.bit}.xlsx`, veri: await r.blob() }
 }

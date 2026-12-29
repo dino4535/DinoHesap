@@ -72,7 +72,15 @@ export type PozisyonDurumu = {
     turler: Partial<Record<BelgeTuru, Partial<Record<SatirDurumu, Toplam>>>>
   }
 }
-export type GunDurumu = { sirket: string; canli?: boolean; otomatikAktar?: boolean; uyarilar: string[]; pozisyonlar: PozisyonDurumu[] }
+export type GunDurumu = {
+  sirket: string
+  canli?: boolean
+  otomatikAktar?: boolean
+  /** Hesap kapanınca arkada yapılan kontrol sürüyor mu, yapılamadıysa nedeni. */
+  kontrolDurumu?: { suruyor: boolean; hata: string | null }
+  uyarilar: string[]
+  pozisyonlar: PozisyonDurumu[]
+}
 export type KontrolSatiri = {
   tur: BelgeTuru
   pozisyon?: string

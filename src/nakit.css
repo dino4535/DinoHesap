@@ -2,7 +2,8 @@
 .nakit-sekme > .netsis-bos { padding: 28px 20px; }
 .nakit-sekme > .netsis-bildirim { margin: 16px 20px; }
 .nakit-toplu { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 0 20px 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-p.nakit-toplu { padding-top: 16px; }
+.nakit-depo-toplam { display: grid; gap: 4px; justify-content: start; }
+.nakit-toplu.nakit-depo-toplam { padding-top: 16px; }
 .nakit-toplu strong { font-weight: 600; color: var(--ink); }
 .nakit-kutu { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .nakit-kutu input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--primary); }
@@ -37,6 +38,62 @@ p.nakit-toplu { padding-top: 16px; }
 .nakit-geri .nakit-ac { color: var(--muted); }
 .nakit-geri-bilgi { max-width: 280px; overflow-wrap: anywhere; }
 
+/* Loomis teslim formu: ekranda önizleme, kâğıtta dikey A4 */
+.loomis-firma-alani { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.loomis-firma-alani input { width: 260px; }
+.loomis-uyari { max-width: 900px; margin: 20px auto 0; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--warn-soft); color: #7c4a03; }
+.loomis-form > header p.loomis-firma { margin: 0 0 14px; font-size: 17px; font-weight: 600; color: var(--ink); }
+.loomis-ust { display: grid; grid-template-columns: 1fr 1.05fr; gap: 48px; }
+.loomis-toplam strong { display: block; font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.8px; color: var(--ink); }
+.loomis-form .loomis-toplam > p { margin-top: 6px; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.loomis-toplam dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.loomis-toplam dt { color: var(--muted); }
+.loomis-toplam dd { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+/* Şerit, banknotun kendi rengidir; satır bakmadan bulunur. */
+.rapor .loomis-banknot th i { width: 22px; height: 11px; margin-right: 10px; border-radius: 1px; }
+.loomis-banknot .kupur-200 { background: #8465a8; }
+.loomis-banknot .kupur-100 { background: #3a78b5; }
+.loomis-banknot .kupur-50 { background: #dc8a35; }
+.loomis-banknot .kupur-20 { background: #4d9a5f; }
+.loomis-banknot .kupur-10 { background: #c5474c; }
+.loomis-banknot .kupur-5 { background: #8a6250; }
+.rapor .loomis-banknot th .kupur-1 { width: 11px; margin: 0 15px 0 6px; border-radius: 50%; background: #a3a9b4; }
+.loomis-banknot .bos > * { color: var(--muted-2); }
+.loomis-banknot .bos i { opacity: 0.35; }
+.loomis-hesaplar .kod, .loomis-hesaplar .tutar { font-weight: 500; color: var(--ink); }
+.loomis-hesaplar .kod { white-space: nowrap; }
+.loomis-hesaplar :is(th, td):nth-child(n + 4) { min-width: 40px; }
+.loomis-hesaplar .yok { text-align: center; color: #92400e; }
+.loomis-imzalar { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.loomis-imzalar h2 { margin-bottom: 2px; }
+.loomis-imzalar p { font-size: 13px; color: var(--muted); }
+.loomis-imzalar dl { display: grid; grid-template-columns: 76px 1fr; margin-top: 8px; font-size: 13px; }
+.loomis-imzalar :is(dt, dd) { padding-top: 14px; }
+.loomis-imzalar dt { color: var(--muted); }
+.loomis-imzalar dd { border-bottom: 1px solid var(--muted-2); }
+.loomis-imzalar .imza { height: 64px; }
+@media (max-width: 700px) {
+  .loomis-ust { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .loomis-imzalar { gap: 20px; }
+  .loomis-firma-alani, .loomis-firma-alani input { width: 100%; }
+}
+@media print {
+  .loomis-uyari { display: none; }
+  .loomis-form > header p.loomis-firma { margin-bottom: 4mm; font-size: 12pt; }
+  .loomis-ust { grid-template-columns: 1fr 1.05fr; gap: 12mm; break-inside: avoid; }
+  .loomis-toplam strong { font-size: 23pt; }
+  .loomis-form .loomis-toplam > p { font-size: 9.5pt; }
+  .loomis-toplam dl, .loomis-imzalar dl, .loomis-imzalar p { font-size: 8.5pt; }
+  .rapor .loomis-banknot :is(th, td) { padding-block: 1.2mm; font-size: 9.5pt; }
+  .rapor .loomis-banknot thead th { font-size: 8pt; }
+  .rapor .loomis-hesaplar :is(th, td) { padding: 0.8mm 1mm; }
+  .rapor .loomis-hesaplar :is(th, td):first-child { padding-left: 0; }
+  .rapor .loomis-hesaplar :is(th, td):last-child { padding-right: 0; }
+  .loomis-imzalar { gap: 14mm; break-inside: avoid; }
+  .loomis-imzalar :is(dt, dd) { padding-top: 2.5mm; }
+  .loomis-imzalar .imza { height: 15mm; }
+}
+
 /* Netsis kasası */
 .nakit-depo-sor { padding: 26px 20px; color: var(--text-2); }
 .nakit-depo-sor > div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -50,6 +107,9 @@ p.nakit-toplu { padding-top: 16px; }
 .nakit .nakit-sakin .nakit-bakiye { font-weight: 400; }
 .nakit-fark.tamam { color: var(--ok); font-weight: 400; }
 .nakit-fark.sorun { color: var(--bad); font-weight: 600; }
+.nakit-acilis { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--text-2); }
+.nakit-acilis strong { color: var(--ink); }
+.nakit-acilis span { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
 .nakit-dipnot { padding: 10px 20px 6px; }
 
 /* Pencereler */
