@@ -11,7 +11,8 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { fetchKisanReceiptsFromDevice } from './kisan/client.js'
+import { cihazBilgisiHatasi, fetchKisanReceiptsFromDevice } from './kisan/client.js'
+import { ekranEngeli, type EkranIzinleri } from './ekranIzni.js'
 import { ensureSchema } from './schema.js'
 import { SAYFA as MANIM_SAYFA, manimDeposu } from './manimDepo.js'
 import { cariVeritabaniOku } from './netsis.js'
@@ -1314,7 +1315,15 @@ function verifyAuthToken(token: string): { ad: string; verildi: number } | null 
 
 // Pasif yapılan / silinen kullanıcının token'ı en geç bu süre sonra reddedilir.
 const ACTIVE_USER_CACHE_MS = 30_000
-const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; sifreZamani: number; at: number }>()
+const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; ekranlar: EkranIzinleri | null; sifreZamani: number; at: number }>()
+
+async function ekranIzinleriOku(pool: mssql.ConnectionPool, userName: string, roleCode: RoleCode): Promise<EkranIzinleri> {
+  const r = await pool.request().input('UserName', mssql.NVarChar(64), userName).query(`
+SELECT CanMain AS canMain, CanMutabakat AS canMutabakat, CanBayiHavaleMatch AS canBayiHavaleMatch, CanPositionRepresentative AS canPositionRepresentative, CanNetsisAktarim AS canNetsisAktarim
+FROM dbo.UserScreenPermissions WHERE UserName = @UserName`)
+  const kayit = Object.entries((r.recordset?.[0] ?? {}) as Record<string, boolean | null>).filter(([, x]) => x != null)
+  return { ...defaultPermissionsForRole(roleCode), ...Object.fromEntries(kayit) }
+}
 
 async function oturumDurumu(userName: string) {
   const key = userName.toLowerCase()
@@ -1323,7 +1332,9 @@ async function oturumDurumu(userName: string) {
   const pool = await getPool()
   const r = await requireActiveUser(pool, userName)
   const temsilci = r.roleCode === 'TEMSILCI' ? { pozisyonlar: (await pozisyonlariOku(pool)).get(key) ?? [] } : null
-  const durum = { active: r.active, temsilci, sifreZamani: r.sifreZamani, at: Date.now() }
+  // Yöneticiye her ekran açıktır; temsilcinin yapabildikleri temsilci.ts içindedir.
+  const ekranlar = r.isAdmin || temsilci ? null : await ekranIzinleriOku(pool, userName, r.roleCode)
+  const durum = { active: r.active, temsilci, ekranlar, sifreZamani: r.sifreZamani, at: Date.now() }
   activeUserCache.set(key, durum)
   return durum
 }
@@ -1360,7 +1371,22 @@ function recordLoginFailure(key: string) {
 
 const PUBLIC_API_PATHS = new Set(['/api/health', '/api/auth/login'])
 
+// Veritabanı sürücüsünün metni tablo ve sunucu adları içerir; kayda yazılır, kullanıcıya gösterilmez.
+const TEKNIK_HATA = 
+  /\[Microsoft\]|SQL Server|(?:object|column) name|login failed|constraint|previous errors|deadlock|incorrect syntax|conversion failed|cannot insert|permission was denied|truncated|transaction|request failed|ECONN|ETIMEOUT|ESOCKET/i
+const GENEL_HATA = 'Beklenmeyen bir veritabanı hatası oldu. Yeniden deneyin; sürerse yöneticinize haber verin.'
+
 const app = express()
+app.disable('x-powered-by')
+app.use((req, res, next) => {
+  const gonder = res.send.bind(res)
+  res.send = (govde) => {
+    if (res.statusCode !== 500 || typeof govde !== 'string' || !TEKNIK_HATA.test(govde)) return gonder(govde)
+    console.error(`${req.method} ${req.path}:`, govde)
+    return gonder(GENEL_HATA)
+  }
+  next()
+})
 // nginx arkasında çalışırken gerçek istemci IP'si (giriş sınırlaması için).
 app.set('trust proxy', 'loopback, uniquelocal')
 app.use(
@@ -1404,6 +1430,11 @@ app.use('/api', async (req, res, next) => {
           return
         }
         res.locals.temsilci = durum.temsilci
+      }
+      const kapali = durum.ekranlar && ekranEngeli(durum.ekranlar, req.method, req.path)
+      if (kapali) {
+        res.status(403).send(kapali)
+        return
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Bilinmeyen hata'
@@ -1521,6 +1552,11 @@ app.put('/api/settings/cash-devices', async (req, res) => {
       res.status(400).send('Eksik alan')
       return
     }
+    const gecersiz = cihazBilgisiHatasi(creds)
+    if (gecersiz) {
+      res.status(400).send(gecersiz)
+      return
+    }
     const pool = await getPool()
     await ensureSchema(pool)
     const ok = await requireAdminUser(pool, actor)
@@ -1551,11 +1587,13 @@ WHEN NOT MATCHED THEN
   }
 })
 
+// Verilen adrese sunucudan bağlantı açtığı için yalnızca yönetici kullanır.
 app.post('/api/settings/cash-devices/test', async (req, res) => {
   try {
-    const userName = String(req.header('x-user') ?? '').trim()
-    if (!userName) {
-      res.status(401).send('Yetkisiz')
+    const pool = await getPool()
+    await ensureSchema(pool)
+    if (!(await requireAdminUser(pool, String(req.header('x-user') ?? '').trim()))) {
+      res.status(403).send('Yetkisiz')
       return
     }
     const creds = normalizeDeviceCredentials({
@@ -1563,15 +1601,9 @@ app.post('/api/settings/cash-devices/test', async (req, res) => {
       user: req.body?.deviceUser,
       password: req.body?.devicePassword,
     })
-    if (!creds.ip || !creds.user || !creds.password) {
-      res.status(400).send('Eksik alan')
-      return
-    }
-    const pool = await getPool()
-    await ensureSchema(pool)
-    const active = await requireActiveUser(pool, userName)
-    if (!active.active) {
-      res.status(401).send('Yetkisiz')
+    const gecersiz = !creds.ip || !creds.user || !creds.password ? 'Eksik alan' : cihazBilgisiHatasi(creds)
+    if (gecersiz) {
+      res.status(400).send(gecersiz)
       return
     }
     const today = new Date().toISOString().slice(0, 10)

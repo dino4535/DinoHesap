@@ -10,17 +10,17 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "basic-ftp": "^5.0.5",
+    "basic-ftp": "^6.2.8",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
-    "mssql": "^11.0.1",
+    "mssql": "^12.8.9",
     "multer": "^2.0.2"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
-    "@types/mssql": "^9.1.7",
+    "@types/mssql": "^12.3.2",
     "@types/multer": "^2.0.0",
     "@types/node": "^24.0.0",
     "msnodesqlv8": "^6.3.1",

@@ -77,7 +77,17 @@ async function downloadTextFile(ftp: FtpClient, remoteName: string) {
   return Buffer.concat(chunks).toString('utf-8')
 }
 
+/** Komut satırına başka komut sokulamasın diye satır sonu gibi denetim karakterleri ve sunucu adı olmayan adres kabul edilmez. */
+export function cihazBilgisiHatasi(c: { ip: string; user: string; password: string }) {
+  // eslint-disable-next-line no-control-regex
+  const denetim = /[\u0000-\u001f\u007f]/
+  if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(c.ip)) return 'Cihaz adresi geçersiz: yalnızca IP ya da sunucu adı yazın'
+  return denetim.test(c.user) || denetim.test(c.password) ? 'Cihaz kullanıcısı ya da şifresi geçersiz karakter içeriyor' : ''
+}
+
 export async function fetchKisanReceiptsFromDevice(args: { ip: string; user: string; password: string; dateYmd: string }) {
+  const gecersiz = cihazBilgisiHatasi(args)
+  if (gecersiz) throw new Error(gecersiz)
   const ftp = new FtpClient(25000)
   const dayText = String(args.dateYmd ?? '').trim()
   const dayToken = /^\d{4}-\d{2}-\d{2}$/.test(dayText) ? dayText.replaceAll('-', '') : new Date().toISOString().slice(0, 10).replaceAll('-', '')
