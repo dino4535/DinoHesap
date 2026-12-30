@@ -17,8 +17,8 @@ const tur = async () => (await sor("SELECT type FROM sys.objects WHERE object_id
 const yer = async (t: string) => Number((await sor(`SELECT SUM(reserved_page_count) * 8 AS kb FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID('${t}')`))[0].kb)
 const rapor = async () => {
   const r = await gunSonuSatisi(d.pool as any, new Date('2026-12-29'), 'DIST2K')
-  // Fatura listesinin sırası SQL'de belirlenmez
-  return { ...r, faturalar: [...r.faturalar].sort((a: any, b: any) => a.kod.localeCompare(b.kod)) }
+  // Listelerin sırası SQL'de belirlenmez
+  return Object.fromEntries(Object.entries(r).map(([k, l]) => [k, (l as unknown[]).map((x) => JSON.stringify(x)).sort()]))
 }
 
 /** 30.12.2026 öncesindeki düzen: kodların her satırda tekrar yazıldığı tablo; 1.250 fatura, 24'er satır, çoğunun adedi sıfır. */

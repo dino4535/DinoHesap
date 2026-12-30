@@ -151,13 +151,13 @@ namespace DinoAktarim
             Math.Round(kalemler.Sum(k => k.Miktar * k.PerakendeFiyat) * oran / (100 + oran), 2);
 
         /// <summary>
-        /// Faturadaki toplam (nihai) KDV'yi ikiye ayırır. Hesaplanan KDV, bayiye satış tutarının içindeki KDV'dir (391-XX-01-0003);
-        /// kalanı özel matrahtır (391-XX-01-0004). Örnek: satış 1.241,50, nihai KDV 216,67 → 206,92 + 9,75.
+        /// Faturadaki toplam (nihai) KDV'yi ikiye ayırır. Hesaplanan KDV, iskonto düşülmüş KDV'siz satışın (600 − 611) KDV'sidir (391-XX-01-0003);
+        /// kalanı bayi kârının KDV'si, özel matrahtır (391-XX-01-0004). Örnek: satış 1.241,50, nihai KDV 216,67 → net 1.024,83 → 204,97 + 11,70.
         /// </summary>
         public static (decimal hesaplanan, decimal ozelMatrah) KdvAyir(decimal satisToplami, decimal nihaiKdv, decimal oran)
         {
-            var hesaplanan = Math.Round(satisToplami * oran / (100 + oran), 2, MidpointRounding.AwayFromZero);
-            if (nihaiKdv < hesaplanan) throw new AktarimHatasi($"Nihai KDV ({nihaiKdv:N2}) satış tutarının içindeki KDV'den ({hesaplanan:N2}) düşük. Özel matrah hesaplanamadı.");
+            var hesaplanan = Math.Round((satisToplami - nihaiKdv) * oran / 100, 2, MidpointRounding.AwayFromZero);
+            if (nihaiKdv < hesaplanan) throw new AktarimHatasi($"Nihai KDV ({nihaiKdv:N2}) net satışın KDV'sinden ({hesaplanan:N2}) düşük. Özel matrah hesaplanamadı.");
             return (hesaplanan, nihaiKdv - hesaplanan);
         }
 

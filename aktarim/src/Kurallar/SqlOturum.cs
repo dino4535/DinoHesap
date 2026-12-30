@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -553,29 +554,33 @@ namespace DinoAktarim
         /// </summary>
         public void Sil(YazilanBelge b, bool kaydet, Action<Dictionary<string, DataTable>> yedek) => Butun(kaydet, () =>
         {
-            // Faturayla birlikte yazılan nakit tahsilat da onunla silinir.
+            // Faturayla birlikte yazılan nakit tahsilat da onunla silinir. TBLKASA'da belgeye göre dizin yok, bu yüzden bir kez okunur.
+            var kasada = true;
             if (b.Fatura)
-                foreach (var r in Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE IO='G' AND TIP='C' AND FISNO=@0 AND KOD=@1 AND KAYITYAPANKUL=@2 AND ENTEGREFKEY LIKE '06CG%'", b.No, b.CariKod, Kullanici).ToList())
-                    SilIsle(new YazilanBelge { No = b.No, CariKod = b.CariKod, Anahtar = ((string)r[0]).Trim() }, kaydet, yedek);
-            SilIsle(b, kaydet, yedek);
+            {
+                var l = Satirlar("SELECT ENTEGREFKEY FROM TBLKASA WHERE ENTEGREFKEY=@3 OR (IO='G' AND TIP='C' AND FISNO=@0 AND KOD=@1 AND KAYITYAPANKUL=@2 AND ENTEGREFKEY LIKE '06CG%')", b.No, b.CariKod, Kullanici, b.Anahtar)
+                    .Select(r => ((string)r[0]).Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                kasada = l.RemoveAll(x => string.Equals(x, b.Anahtar.Trim(), StringComparison.OrdinalIgnoreCase)) > 0;
+                foreach (var x in l) SilIsle(new YazilanBelge { No = b.No, CariKod = b.CariKod, Anahtar = x }, true, kaydet, yedek);
+            }
+            SilIsle(b, kasada, kaydet, yedek);
         });
 
-        void SilIsle(YazilanBelge b, bool kaydet, Action<Dictionary<string, DataTable>> yedek)
+        void SilIsle(YazilanBelge b, bool kasada, bool kaydet, Action<Dictionary<string, DataTable>> yedek)
         {
             var kosul = new List<(string tablo, string kosul)>(); var p = new object[] { b.Anahtar, b.No, b.CariKod };
             bool Var(string t, string k) => Sema(t).ContainsKey(k);
             if (b.Fatura)
             {
-                const string F = "FTIRSIP='1' AND FATIRS_NO=@1 AND CARI_KODU=@2", S = "STHAR_FTIRSIP='1' AND FISNO=@1 AND STHAR_ACIKLAMA=@2";
-                var u = Satirlar("SELECT ISNULL(KAYITYAPANKUL,''), ISNULL(DUZELTMEYAPANKUL,'') FROM TBLFATUIRS WITH (UPDLOCK) WHERE " + F, p).ToList();
+                const string F = "FTIRSIP='1' AND FATIRS_NO=@1 AND CARI_KODU=@2";
+                var u = Satirlar("SELECT ISNULL(KAYITYAPANKUL,''), ISNULL(DUZELTMEYAPANKUL,''), SUBE_KODU FROM TBLFATUIRS WITH (UPDLOCK) WHERE " + F, p).ToList();
                 if (u.Count == 0) throw new AktarimHatasi("Fatura artık Netsis'te yok.");
                 if (((string)u[0][0]).Trim() != Kullanici || ((string)u[0][1]).Trim() != "") throw new AktarimHatasi("Fatura Netsis'te değiştirilmiş. Netsis ekranından silin.");
-                foreach (var k in new[] { "ZARFID", "UUID" })
-                    if (Var("TBLEFATURA", k) && Sayi($"SELECT COUNT(*) FROM TBLEFATURA WHERE {F} AND ISNULL({k},'')<>''", p) > 0) throw new AktarimHatasi("E-fatura gönderilmiş ya da işleme alınmış. Silinemez.");
+                // Netsis'in stok hareketi dizini şubeyle başlar; şube verilmezse her sorgu bütün tabloyu tarar.
+                var S = $"SUBE_KODU={Convert.ToInt32(u[0][2])} AND STHAR_FTIRSIP='1' AND FISNO=@1 AND STHAR_ACIKLAMA=@2";
                 kosul.Add(("TBLKALEMDETAY", $"TABLOTIPI=1 AND KAYITYAPANKUL='{Kullanici}' AND REFINCKEYNO IN (SELECT INCKEYNO FROM TBLSTHAR WHERE {S})")); kosul.Add(("TBLSTHAR", S)); kosul.Add(("TBLEFATURA", F)); kosul.Add(("TBLFATUEK", "FKOD='1' AND FATIRSNO=@1 AND CKOD=@2")); kosul.Add(("TBLFATUIRS", F));
             }
             else if (Sayi("SELECT COUNT(*) FROM TBLKASA WITH (UPDLOCK) WHERE ENTEGREFKEY=@0 AND FISNO=@1 AND KOD=@2", p) != 1) throw new AktarimHatasi("Tahsilat artık Netsis'te yok ya da değiştirilmiş.");
-            if (Var("TBLKASA", "DUZELTMEYAPANKUL") && Sayi("SELECT COUNT(*) FROM TBLKASA WHERE ENTEGREFKEY=@0 AND ISNULL(CONVERT(varchar(50),DUZELTMEYAPANKUL),'')<>''", p) > 0) throw new AktarimHatasi("Kasa kaydı Netsis'te değiştirilmiş. Netsis ekranından silin.");
 
             var yil = Var("TBLMUHFIS", "YIL_KODU") && Var("TBLMUHMAS", "YIL_KODU"); var yilEk = Var("TBLMUHFISEK", "MUHYIL_KODU");
             var fis = Satirlar($"SELECT DISTINCT SUBE_KODU, AY_KODU, FISNO, {(yil ? "YIL_KODU" : "0")} FROM TBLMUHFIS WITH (UPDLOCK) WHERE ENTEGREFKEY=@0", p).ToList();
@@ -583,22 +588,41 @@ namespace DinoAktarim
             // Değerler veritabanından okunan sayılar ve tırnaklanmış fiş numarasıdır.
             string sube = Convert.ToInt32(fis[0][0]).ToString(), ay = Convert.ToInt32(fis[0][1]).ToString(), no = "'" + ((string)fis[0][2]).Trim().Replace("'", "''") + "'", y = Convert.ToInt32(fis[0][3]).ToString();
             string satir = $"SUBE_KODU={sube} AND AY_KODU={ay} AND FISNO={no}" + (yil ? " AND YIL_KODU=" + y : ""), mas = $"SUBE_KODU={sube} AND AY_KODU={ay} AND MAS_FISNO={no}" + (yil ? " AND YIL_KODU=" + y : "");
-            if (Sayi($"SELECT COUNT(*) FROM TBLMUHFIS WHERE {satir} AND ISNULL(ENTEGREFKEY,'')<>@0", p) > 0) throw new AktarimHatasi("Muhasebe fişine başka satırlar eklenmiş. Netsis ekranından silin.");
-            if (Sayi($"SELECT COUNT(*) FROM TBLMUHMAS WHERE {mas} AND ISNULL(RES_YEVM_NO,0)<>0") > 0 || Var("TBLMUHFIS", "EDEFTER_SIRA") && Sayi($"SELECT COUNT(*) FROM TBLMUHFIS WHERE {satir} AND ISNULL(EDEFTER_SIRA,0)<>0") > 0)
-                throw new AktarimHatasi("Fiş resmî deftere işlenmiş. Silinemez, ters kayıt gerekir.");
-            kosul.Add(("TBLKASA", "ENTEGREFKEY=@0")); kosul.Add(("TBLCAHAR", "ENT_REF_KEY=@0"));
+            if (kasada) kosul.Add(("TBLKASA", "ENTEGREFKEY=@0"));
+            kosul.Add(("TBLCAHAR", "ENT_REF_KEY=@0"));
             kosul.Add(("TBLMUHFISEK", $"SUBE_KODU={sube} AND MUHAY_KODU={ay} AND MUHFISNO={no}" + (yil && yilEk ? " AND MUHYIL_KODU=" + y : ""))); kosul.Add(("TBLMUHFIS", satir)); kosul.Add(("TBLMUHMAS", mas));
 
+            // Bütün satırlar tek istekte okunur: yavaş bağlantıda her ayrı sorgu belge başına bir gidiş geliş demektir. Denetimler de bu satırlardan yapılır.
             var kopya = new Dictionary<string, DataTable>();
-            foreach (var (t, k) in kosul) using (var c = Komut($"SELECT * FROM {t} WHERE {k}", p)) using (var a = new SqlDataAdapter(c)) { var d = new DataTable(t); a.Fill(d); if (d.Rows.Count > 0) kopya[t] = d; }
-            if (kaydet) yedek(kopya);
-            foreach (var (t, k) in kosul)
+            using (var c = Komut(string.Join(";\n", kosul.Select(x => $"SELECT * FROM {x.tablo} WHERE {x.kosul}")), p)) using (var a = new SqlDataAdapter(c)) using (var hepsi = new DataSet())
             {
-                if (!kopya.ContainsKey(t)) continue;
-                try { using (var c = Komut($"DELETE FROM {t} WHERE {k}", p)) c.ExecuteNonQuery(); }
-                catch (SqlException ex) { throw new AktarimHatasi($"{t} silinemedi: {ex.Message}", ex); }
+                Olc("#yedek okuma", () => a.Fill(hepsi)); if (hepsi.Tables.Count != kosul.Count) throw new AktarimHatasi("Belgenin satırları okunamadı.");
+                for (var i = 0; i < kosul.Count; i++) if (hepsi.Tables[i].Rows.Count > 0) { hepsi.Tables[i].TableName = "#" + i; var d = hepsi.Tables[i].Copy(); d.TableName = kosul[i].tablo; kopya[d.TableName] = d; }
             }
-            foreach (var (t, k) in kosul.Where(x => x.tablo != "TBLKALEMDETAY")) if (Sayi($"SELECT COUNT(*) FROM {t} WHERE {k}", p) != 0) throw new AktarimHatasi($"{t} kaydı silinmedi.");
+            bool Dolu(string t, string k) => kopya.TryGetValue(t, out var d) && d.Columns.Contains(k) && d.Rows.Cast<DataRow>().Any(r => (Convert.ToString(r[k], CultureInfo.InvariantCulture) ?? "").Trim() != "");
+            bool Sayili(string t, string k) => kopya.TryGetValue(t, out var d) && d.Columns.Contains(k) && d.Rows.Cast<DataRow>().Any(r => !(r[k] is DBNull) && (!decimal.TryParse(Convert.ToString(r[k], CultureInfo.InvariantCulture), NumberStyles.Any, CultureInfo.InvariantCulture, out var n) || n != 0));
+            if (Dolu("TBLEFATURA", "ZARFID") || Dolu("TBLEFATURA", "UUID")) throw new AktarimHatasi("E-fatura gönderilmiş ya da işleme alınmış. Silinemez.");
+            if (Dolu("TBLKASA", "DUZELTMEYAPANKUL")) throw new AktarimHatasi("Kasa kaydı Netsis'te değiştirilmiş. Netsis ekranından silin.");
+            if (!kopya.TryGetValue("TBLMUHFIS", out var fisi) || fisi.Rows.Cast<DataRow>().Any(r => !string.Equals(Convert.ToString(r["ENTEGREFKEY"]).Trim(), Yaz(b.Anahtar).Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw new AktarimHatasi("Muhasebe fişine başka satırlar eklenmiş. Netsis ekranından silin.");
+            if (Sayili("TBLMUHMAS", "RES_YEVM_NO") || Sayili("TBLMUHFIS", "EDEFTER_SIRA")) throw new AktarimHatasi("Fiş resmî deftere işlenmiş. Silinemez, ters kayıt gerekir.");
+            if (b.Fatura && !kopya.ContainsKey("TBLSTHAR")) throw new AktarimHatasi("Faturanın stok satırları bulunamadı. Netsis ekranından silin.");
+            if (kaydet) yedek(kopya);
+            // Silme de tek istektir; her tablonun silinen satır sayısı sırayla döner.
+            var silinecek = kosul.Where(x => kopya.ContainsKey(x.tablo)).ToList(); var silinen = new List<int>();
+            try
+            {
+                using (var c = Komut(string.Join(";\n", silinecek.Select(x => $"DELETE FROM {x.tablo} WHERE {x.kosul}; SELECT @@ROWCOUNT")), p))
+                    Olc("#silme", () => { using (var r = c.ExecuteReader()) do if (r.Read()) silinen.Add(r.GetInt32(0)); while (r.NextResult()); return 0; });
+            }
+            catch (SqlException ex) { throw new AktarimHatasi($"{silinecek[Math.Min(silinen.Count, silinecek.Count - 1)].tablo} silinemedi: {ex.Message}", ex); }
+            if (silinen.Count != silinecek.Count) throw new AktarimHatasi("Silme tamamlanamadı.");
+            // Yedeklenen satırların hepsi silindiyse yeniden aranmaz.
+            for (var i = 0; i < silinecek.Count; i++)
+            {
+                var (t, k) = silinecek[i];
+                if (silinen[i] != kopya[t].Rows.Count && t != "TBLKALEMDETAY" && Sayi($"SELECT COUNT(*) FROM {t} WHERE {k}", p) != 0) throw new AktarimHatasi($"{t} kaydı silinmedi.");
+            }
         }
 
         // ---- denetim ve karşılaştırma (yalnızca okur)

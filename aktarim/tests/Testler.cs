@@ -46,7 +46,8 @@ public class Testler
     [Fact]
     public void Ozel_matrah_nihai_kdv_eksi_hesaplanan_kdv()
     {
-        Assert.Equal((206.92m, 9.75m), Kurallar.KdvAyir(1241.50m, 216.67m, 20)); // MFTB, 1 karton
+        Assert.Equal((204.97m, 11.70m), Kurallar.KdvAyir(1241.50m, 216.67m, 20)); // MFTB, 1 karton
+        Assert.Equal((9783.84m, 615.33m), Kurallar.KdvAyir(59318.38m, 10399.17m, 20)); // 268,85 iskontolu fatura: net 48.919,21
         Assert.Throws<AktarimHatasi>(() => Kurallar.KdvAyir(1241.50m, 200m, 20));
     }
 
@@ -294,7 +295,7 @@ public class SqlTestleri : IDisposable
         Assert.Empty(_n.Denetle(out _)); _n.FaturaIsle(F(), true);
         Assert.Equal(2027, Oku("SELECT MAX(YIL_KODU) FROM TBLMUHFIS")); Assert.Equal(0, Oku("SELECT SUM(CASE BA WHEN '1' THEN TUTAR ELSE -TUTAR END) FROM TBLMUHFIS")); Assert.Equal(4, Satir("TBLMUHFIS"));
         Assert.Equal(1024.83m, Math.Round(Oku("SELECT SUM(STHAR_NF*STHAR_GCMIK) FROM TBLSTHAR"), 2)); Assert.Equal(1024.83m, Oku("SELECT BRUTTUTAR FROM TBLFATUIRS"));
-        Assert.Equal(206.92m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0003'")); Assert.Equal(9.75m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0004'")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001'")); Assert.Equal(0, Satir("TBLKASA", "TBLEFATURA")); Assert.Equal(1241.50m, Oku("SELECT SUM(BORC-ALACAK) FROM TBLCAHAR"));
+        Assert.Equal(204.97m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0003'")); Assert.Equal(11.70m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0004'")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001'")); Assert.Equal(0, Satir("TBLKASA", "TBLEFATURA")); Assert.Equal(1241.50m, Oku("SELECT SUM(BORC-ALACAK) FROM TBLCAHAR"));
     }
     [Fact]
     public void Hesaplar_sube_ayarindan_gelir_ve_tanimsiz_sube_yazmaz()
@@ -305,7 +306,7 @@ public class SqlTestleri : IDisposable
         {
             var f = F(); f.CariKod = "C5"; f.YeniCari = new YeniCari { Kod = "C5", Ad = "X", VergiNo = "1", Sube = 5, HesapOneki = s.CariHesapOneki }; Assert.Null(new Func<string>(() => { o.HedefDenetle(); return null; })()); o.FaturaIsle(f, true); Assert.Equal("391-A ADI", o.HesapAdlari(new[] { "391-A", "YOK" }).Single().Value);
         }
-        Assert.Equal(206.92m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-A'")); Assert.Equal(9.75m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-B' AND HESAPISMI='391-B ADI'")); Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLCASABIT WHERE M_KOD='120-05-77-0001'"));
+        Assert.Equal(204.97m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-A'")); Assert.Equal(11.70m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-B' AND HESAPISMI='391-B ADI'")); Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLCASABIT WHERE M_KOD='120-05-77-0001'"));
         using (var o = new SqlOturum(new Ayarlar(), new SubeAyari { Sube = 5, Kasa = "MNS01", KasaSubesi = 3 }, Srv + "Database=" + _db)) Assert.Contains("Yönetim > Depolar", Assert.Throws<AktarimHatasi>(() => o.FaturaIsle(F("D24202700000009"), true)).Message);
     }
     [Fact]
@@ -321,6 +322,7 @@ public class SqlTestleri : IDisposable
         var f = F(); f.IskontoTutari = 25.33m; f.BeklenenToplam = 1216.17m; f.Kalemler[0].IskontoTutari = 25.33m; _n.FaturaIsle(f, true);
         Assert.Equal(0.00020403m, Oku("SELECT STHAR_SATISK FROM TBLSTHAR")); Assert.Equal(124.15m, Oku("SELECT STHAR_BF FROM TBLSTHAR")); Assert.Equal(99.9503m, Math.Round(Oku("SELECT STHAR_NF FROM TBLSTHAR"), 4)); Assert.Equal(999.50m, Math.Round(Oku("SELECT SUM(STHAR_NF*STHAR_GCMIK) FROM TBLSTHAR"), 2));
         Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS WHERE SAT_ISKT=25.33 AND GEN_ISK1T=0 AND GEN_ISK1O=0 AND BRUTTUTAR=1024.83 AND GENELTOPLAM=1216.17")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001' AND BA='2'"));
+        Assert.Equal(199.90m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0003'")); Assert.Equal(16.77m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0004'"));
         Assert.Equal(25.33m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='611-01' AND BA='1'")); Assert.Equal(0, Oku("SELECT SUM(CASE BA WHEN '1' THEN TUTAR ELSE -TUTAR END) FROM TBLMUHFIS")); Assert.Equal(5, Satir("TBLMUHFIS"));
     }
     [Fact]
@@ -460,6 +462,11 @@ public class SqlTestleri : IDisposable
     [Fact] public void Gonderilmis_efatura_silinmez() { _n.FaturaIsle(F(vergi: "1234567890"), true); Sql("UPDATE TBLEFATURA SET ZARFID='Z'"); Assert.Contains("gönderilmiş", SilmeHatasi()); }
     [Fact] public void Netsiste_degistirilen_silinmez() { _n.FaturaIsle(F(), true); Sql("UPDATE TBLFATUIRS SET DUZELTMEYAPANKUL='ALI'"); Assert.Contains("değiştirilmiş", SilmeHatasi()); }
     [Fact] public void Fise_satir_eklenmisse_silinmez() { _n.TahsilatYaz(T("T1"), true); Sql("UPDATE TBLMUHFIS SET ENTEGREFKEY='BASKA' WHERE SIRA=2"); Assert.Contains("başka satırlar", SilmeHatasi()); }
+    [Fact] public void Stok_satiri_baska_subeye_tasinmissa_silinmez() { _n.FaturaIsle(F(), true); Sql("UPDATE TBLSTHAR SET SUBE_KODU=9"); Assert.Contains("stok satırları", SilmeHatasi()); }
+    [Fact] public void Islenen_efatura_silinmez() { _n.FaturaIsle(F(vergi: "1234567890"), true); if (Oku("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('TBLEFATURA') AND name='UUID'") == 0) Sql("ALTER TABLE TBLEFATURA ADD UUID varchar(50)"); Sql("UPDATE TBLEFATURA SET UUID='U'"); Assert.Contains("gönderilmiş", SilmeHatasi()); }
+    [Fact] public void E_deftere_giren_silinmez() { _n.FaturaIsle(F(), true); if (Oku("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('TBLMUHFIS') AND name='EDEFTER_SIRA'") == 0) Sql("ALTER TABLE TBLMUHFIS ADD EDEFTER_SIRA int"); Sql("UPDATE TBLMUHFIS SET EDEFTER_SIRA=0"); Sql("UPDATE TBLMUHFIS SET EDEFTER_SIRA=7 WHERE SIRA=2"); Assert.Contains("resmî deftere", SilmeHatasi()); }
+    [Fact] public void Kasasi_degistirilen_silinmez() { _n.TahsilatYaz(T("T1"), true); if (Oku("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('TBLKASA') AND name='DUZELTMEYAPANKUL'") == 0) Sql("ALTER TABLE TBLKASA ADD DUZELTMEYAPANKUL varchar(12)"); Sql("UPDATE TBLKASA SET DUZELTMEYAPANKUL='ALI'"); Assert.Contains("Kasa kaydı", SilmeHatasi()); }
+    [Fact] public void Silme_yarida_hata_verirse_her_sey_yerinde_kalir() { _n.FaturaIsle(F(), true); Sql("CREATE TRIGGER X1 ON TBLMUHMAS AFTER DELETE AS RAISERROR('DUR',16,1); ROLLBACK"); Assert.Contains("silinemedi", SilmeHatasi()); }
     [Fact] public void Yedek_alinamazsa_silinmez() { _n.FaturaIsle(F(), true); Assert.Throws<IOException>(() => _n.Sil(Yazilan().Single(), true, k => throw new IOException())); Assert.Equal(1, Satir("TBLFATUIRS")); }
 
     [Fact]
