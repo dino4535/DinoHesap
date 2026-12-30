@@ -256,6 +256,13 @@ public class SqlTestleri : IDisposable
     public void Dispose() { _n.Dispose(); Sql($"ALTER DATABASE {_db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {_db}", "master"); }
 
     [Fact]
+    public void Baglanti_istekleri_tek_ag_paketine_sigan_parcalarla_gonderir()
+    {
+        var b = new System.Data.SqlClient.SqlConnectionStringBuilder(SqlOturum.BaglantiMetni(new Ayarlar { SqlSunucu = "s", VtKullanici = "k", VtSifre = "p" }, "TEST"));
+        Assert.InRange(b.PacketSize, 512, 1460); Assert.False(b.Pooling);
+    }
+
+    [Fact]
     public void Yavas_sorgularin_suresi_dosyaya_yazilir_belge_ve_cari_yazilmaz()
     {
         var dosya = Path.Combine(Path.GetTempPath(), "sure-" + Guid.NewGuid().ToString("N") + ".log");

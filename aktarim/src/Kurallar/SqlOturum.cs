@@ -62,8 +62,9 @@ namespace DinoAktarim
         public static string BaglantiMetni(Ayarlar a, string sirket)
         {
             if (string.IsNullOrWhiteSpace(a.SqlSunucu)) throw new AktarimHatasi("Ayarlar'da SQL sunucusu boş.");
+            // Paket boyu tek ağ paketine (1500 bayt) sığar. Varsayılan 8000 iken 2-5 KB'lık her istek ağda yarım saniye bekliyordu (30.12.2026 ölçümü).
             return new SqlConnectionStringBuilder { DataSource = a.SqlSunucu, InitialCatalog = sirket, UserID = a.VtKullanici, Password = a.VtSifre,
-                ConnectTimeout = 10, Pooling = false, ApplicationName = "DinoAktarim" }.ConnectionString;
+                ConnectTimeout = 10, Pooling = false, PacketSize = 1400, ApplicationName = "DinoAktarim" }.ConnectionString;
         }
 
         public bool MukerreriKendiDenetler => true;
@@ -705,7 +706,7 @@ namespace DinoAktarim
 
         public void Dispose()
         {
-            _c.Dispose(); var toplam = _sure.Values.Sum(x => x.ms); if (toplam < 1000) return;
+            _c.Dispose(); var toplam = _sure.Values.Sum(x => x.ms); if (toplam < 100) return;
             Gunluk.Sure($"SQL süreleri: toplam {toplam / 1000:N1} sn, oturum {_omur.Elapsed.TotalSeconds:N1} sn; " + string.Join("; ", _sure.OrderByDescending(x => x.Value.ms).Take(12).Select(x => $"{x.Key} {x.Value.n}x ort {x.Value.ms / x.Value.n:N0} ms, en uzun {x.Value.enUzun:N0} ms")));
         }
     }
