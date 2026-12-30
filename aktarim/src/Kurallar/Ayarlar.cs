@@ -70,6 +70,16 @@ namespace DinoAktarim
         public static bool Kapali;
         public static void Yaz(string m) { if (!Kapali) Console.WriteLine($"{DateTime.Now:HH:mm:ss} {m}"); }
         public static void Hata(string yer, Exception ex) => Yaz($"HATA {yer}: {ex}");
+
+        /// <summary>Sorgu sürelerinin yazıldığı dosya (SURE_DOSYASI); boşsa yazılmaz. Belge, cari ve tutar içermez.</summary>
+        public static string SureDosyasi = Environment.GetEnvironmentVariable("SURE_DOSYASI") ?? "";
+        static readonly object _sureKilidi = new object();
+        public static void Sure(string m)
+        {
+            Yaz(m); if (SureDosyasi == "") return;
+            try { lock (_sureKilidi) System.IO.File.AppendAllText(SureDosyasi, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {m}{Environment.NewLine}"); }
+            catch (Exception ex) { Hata("Süre dosyası", ex); } // ölçüm yazılamadı diye aktarım bozulmasın
+        }
     }
 
     public static class TutarDenetimi

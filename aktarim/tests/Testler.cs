@@ -255,6 +255,25 @@ public class SqlTestleri : IDisposable
     }
     public void Dispose() { _n.Dispose(); Sql($"ALTER DATABASE {_db} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {_db}", "master"); }
 
+    [Fact]
+    public void Yavas_sorgularin_suresi_dosyaya_yazilir_belge_ve_cari_yazilmaz()
+    {
+        var dosya = Path.Combine(Path.GetTempPath(), "sure-" + Guid.NewGuid().ToString("N") + ".log");
+        try
+        {
+            using (var o = new SqlOturum(new Ayarlar(), Sube, Srv + "Database=" + _db))
+            using (var c = new System.Data.SqlClient.SqlConnection(Srv + "Database=" + _db))
+            {
+                c.Open(); var t = c.BeginTransaction(); new System.Data.SqlClient.SqlCommand("SELECT COUNT(*) FROM TBLCASABIT WITH (TABLOCKX, HOLDLOCK)", c, t).ExecuteScalar();
+                var birak = System.Threading.Tasks.Task.Run(() => { Thread.Sleep(1500); t.Rollback(); });
+                Assert.Contains("C1", o.Cariler(new[] { "C1" })); birak.Wait(); Gunluk.SureDosyasi = dosya;
+            }
+            var satir = File.ReadAllLines(dosya).Single(x => x.Contains("okuma TBLCASABIT 1x")); Assert.Contains("SQL süreleri: toplam", satir); Assert.DoesNotContain("C1", satir);
+            Gunluk.SureDosyasi = Path.Combine(dosya, "olmaz", "x.log"); Gunluk.Sure("yazılamasa da hata vermez");
+        }
+        finally { Gunluk.SureDosyasi = ""; File.Delete(dosya); }
+    }
+
     static NetsisFatura F(string no = "D24202700000001", bool kapali = false, string vergi = "11111111111") => new NetsisFatura
     {
         No = no, YasalNo = "D242027000000001", CariKod = "C1", CariAd = "ALİ", VergiNo = vergi, DisRef = "REF1", Plasiyer = "D2KDR21", Tarih = new DateTime(2027, 1, 4), Vade = new DateTime(2027, 1, 6), VadeGun = 2,

@@ -532,7 +532,7 @@ BEGIN
   CREATE INDEX IX_IptalFaturaDurum_FaturaNo ON dbo.IptalFaturaDurum (FaturaNo, Id);
 END
 
--- Son e-Logo sorgusunun sonucu. Iptal = 0: sorgulandı, e-Logo'da iptal kaydı yok.
+-- Son e-Logo sorgusunun sonucu. Iptal = 0: sorgulandı, e-Logo'da iptal değil.
 IF OBJECT_ID('dbo.IptalFaturaElogo', 'U') IS NULL
   CREATE TABLE dbo.IptalFaturaElogo (
     FaturaNo NVARCHAR(64) NOT NULL CONSTRAINT PK_IptalFaturaElogo PRIMARY KEY,
@@ -544,6 +544,10 @@ IF OBJECT_ID('dbo.IptalFaturaElogo', 'U') IS NULL
     Sorgulayan NVARCHAR(64) NOT NULL,
     Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_IptalFaturaElogo_Zaman DEFAULT (SYSUTCDATETIME())
   );
+
+-- Bulundu boşsa alıcı yanıtı henüz sorulmamıştır. Yanit: 0 yok, 1 kabul, 2 red, 3 otomatik kabul, 4 iade edilmiş ya da temel fatura
+IF COL_LENGTH('dbo.IptalFaturaElogo', 'Bulundu') IS NULL
+  ALTER TABLE dbo.IptalFaturaElogo ADD Bulundu BIT NULL, Yanit TINYINT NULL, BelgeKodu INT NULL, BelgeAciklama NVARCHAR(400) NULL;
 
 -- Fatura Kontrol: e-Logo'dan öğrenilen giden belgeler ve hangi günün ne zaman tarandığı
 IF OBJECT_ID('dbo.ElogoBelge', 'U') IS NULL

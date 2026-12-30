@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { ElogoHatasi, elogoAyari, elogoIptalleri } from '../src/elogo.js'
+import { ElogoHatasi, elogoAyari, elogoIptalleri, elogoYanitlari, type ElogoBelge } from '../src/elogo.js'
 import { ornekElogo } from './ornekElogo.mjs'
 
 const no = (n: number) => `D362026${String(n).padStart(9, '0')}`
@@ -8,6 +8,51 @@ let e: Awaited<ReturnType<typeof ornekElogo>> | undefined
 afterEach(async () => {
   await e?.kapat()
   e = undefined
+})
+
+describe('e-Logo alıcı yanıtı', () => {
+  const GUN = '2026-12-21'
+  const sor = (nolar: number[], bilinen = new Map<string, string>(), l: ElogoBelge[] = []) =>
+    elogoYanitlari(e!.ayar, nolar.map((n) => ({ faturaNo: no(n), gun: GUN })), bilinen, async (_, b) => void l.push(b))
+  it('red, kabul ve yanıtsız faturayı ayırır; olmayanı bulunamadı sayar; yalnızca okur', async () => {
+    e = await ornekElogo([], [0, 1, 2, 3, 4].map((yanit) => ({ ettn: `EE-${yanit}`, no: no(yanit + 1), gun: GUN, yanit })))
+    const r = await sor([1, 2, 3, 4, 5, 99])
+    expect(r.map((x) => [x.faturaNo, x.ettn, x.yanit])).toEqual([...[0, 1, 2, 3, 4].map((y) => [no(y + 1), `EE-${y}`, y]), [no(99), null, null]])
+    expect(new Set(e.istekler)).toEqual(new Set(['Login', 'GetDocumentList', 'GetDocumentStatus', 'getInvoiceApplicationResponse', 'Logout']))
+  })
+  it('bir faturanın yanıtı öğrenilemezse nedeni yazılır, diğerleri etkilenmez', async () => {
+    e = await ornekElogo([], [
+      { ettn: 'EE-1', no: no(1), gun: GUN, yanit: 'Yanıt bulunamadı' },
+      { ettn: 'EE-2', no: no(2), gun: GUN, yanit: -1 },
+      { ettn: 'EE-3', no: no(3), gun: GUN, yanit: 2 },
+    ])
+    expect((await sor([1, 2, 3])).map((x) => [x.yanit, x.aciklama])).toEqual([
+      [null, 'e-Logo: Yanıt bulunamadı'],
+      [null, 'e-Logo yanıt kodu: -1'],
+      [2, ''],
+    ])
+  })
+  it('numarası bilinen belgeler taranmaz; öğrenilenler saklanmak üzere verilir', async () => {
+    e = await ornekElogo([], [1, 2, 3].map((n) => ({ ettn: `EE-${n}`, no: no(n), gun: GUN, yanit: 2 })))
+    const ogrenilen: ElogoBelge[] = []
+    await sor([2], new Map([['ee-2', no(2)]]), ogrenilen)
+    expect(ogrenilen).toEqual([])
+    expect(e.istekler.filter((x) => x === 'GetDocumentStatus')).toHaveLength(1)
+    await sor([2], new Map(), ogrenilen)
+    expect(ogrenilen.map((x) => x.faturaNo).sort()).toEqual([no(1), no(2), no(3)])
+  })
+  it('yeniden gönderilen faturada tamamlanan belge geçerlidir', async () => {
+    e = await ornekElogo([], [
+      { ettn: 'EE-1', no: no(1), gun: GUN, yanit: 2, kod: 1300 },
+      { ettn: 'EE-2', no: no(1), gun: GUN, yanit: 0, kod: 1160 },
+    ])
+    expect(await sor([1])).toMatchObject([{ ettn: 'EE-1', yanit: 2, kod: 1300 }])
+  })
+  it('okunamayan belge varken "yok" denmez', async () => {
+    e = await ornekElogo([], [{ ettn: 'EE-1', no: '', gun: GUN }])
+    await expect(sor([1])).rejects.toThrow(/belge okunamadı/)
+    expect(e.istekler.at(-1)).toBe('Logout')
+  })
 })
 
 describe('e-Logo iptal sorgusu', () => {

@@ -1,7 +1,7 @@
 import mssql from 'mssql'
 import type { ElogoAyari, ElogoBelge } from './elogo.js'
 import { elogoGunu } from './elogo.js'
-import { faturaTuru } from './iptalFatura.js'
+import { faturaTuru, gibHatasi } from './iptalFatura.js'
 import { ServisHatasi, ayarOku, servisCagir } from './netsis.js'
 import type { Db } from './ortak.js'
 import type { Satir, Sayfa, Sutun } from './xlsx.js'
@@ -46,12 +46,10 @@ const DEPO_ADI: Record<string, string> = { DIST2F: 'Manisa', DIST2K: 'İzmir', D
 const TUR_ADI = { E_FATURA: 'e-Fatura', E_ARSIV: 'e-Arşiv', BELIRSIZ: 'Belirsiz' }
 
 /**
- * e-Fatura durum kodları (GİB zarfı): 1300 tamamlandı. 1110-1195 zarf reddedildi, 1210, 1215 ve 1230 alıcıya ulaşmadı. Diğerleri yolda.
+ * e-Fatura durum kodları (GİB zarfı): 1300 tamamlandı. Hatalı olanlar gibHatasi'nda, diğerleri yolda.
  * e-Arşivde 40 GİB'e raporlandı demektir; sonradan iptal edilebildiği için kesinleşmiş sayılmaz, her taramada yeniden sorulur.
  */
 export const BITTI = 1300
-export const gibHatasi = (kod: number | null) =>
-  kod !== null && ((kod >= 1110 && kod < 1200) || kod === 1210 || kod === 1215 || kod === 1230)
 
 /** Netsis'teki belge numarası: resmî numaranın 8. hanesi atılır (aktarim: Kurallar.FaturaNo). */
 const belgeNo = (no: string) => (no.length === 16 ? no.slice(0, 7) + no.slice(8) : no)
@@ -89,7 +87,8 @@ export async function kontrolListesi(db: Db, gun: string, depo: string): Promise
   const r = await db.request().input('Gun', mssql.Date, new Date(gun)).input('Depo', mssql.NVarChar(32), depo).query(`
 SELECT LTRIM(RTRIM(i.legal_number)) AS faturaNo, i.invoice_code AS kod, i.status AS durum, CONVERT(CHAR(19), i.issue_date, 126) AS kesim, i.position_code AS pozisyon,
   ISNULL(t.RepresentativeName, '') AS temsilci, i.customer_code AS cariKod, ISNULL(c.registered_name, '') AS unvan, i.net_amount AS tutar,
-  b.Ettn AS ettn, b.Kod AS elogoKod, b.Aciklama AS elogoAciklama, CASE WHEN b.Iptal = 1 OR e.Iptal = 1 THEN 1 ELSE 0 END AS elogoIptal
+  b.Ettn AS ettn, b.Kod AS elogoKod, b.Aciklama AS elogoAciklama, CASE WHEN b.Iptal = 1 OR e.Iptal = 1 THEN 1 ELSE 0 END AS elogoIptal,
+  CASE WHEN e.Yanit = 2 OR (SELECT TOP 1 m.Durum FROM dbo.IptalFaturaDurum m WHERE m.FaturaNo = LTRIM(RTRIM(i.legal_number)) ORDER BY m.Id DESC) IS NOT NULL THEN 1 ELSE 0 END AS iptalTamam
 FROM dist2k.FACT_INVOICE i
 LEFT JOIN dist2k.DIM_CUSTOMER c ON c.customer_code = i.customer_code
 LEFT JOIN dbo.PositionRepresentativeMap t ON t.PositionCode = i.position_code
@@ -147,7 +146,8 @@ SELECT CONVERT(CHAR(10), Gun, 23) AS gun, Zaman FROM dbo.ElogoTarama`)
           ? 'VAR'
           : 'YOK') as Varlik,
     }
-    return { ...f, sorunlar: sorunlariBul(f) }
+    // Alıcının reddettiği ya da İptal E-Faturalar'da durumu eklenmiş fatura geçerli sayılmaz.
+    return { ...f, sorunlar: sorunlariBul(f).filter((s) => s !== 'IPTAL_GECERLI' || x.iptalTamam !== 1) }
   })
   const zamanlar = gunler(satirlar.map((x) => x.kesim)).map((g) => tarama.get(g)?.getTime())
   return {
@@ -185,7 +185,8 @@ UPDATE dbo.ElogoTarama SET Zaman = SYSUTCDATETIME(), Belge = @Belge WHERE Gun = 
 IF @@ROWCOUNT = 0 INSERT dbo.ElogoTarama (Gun, Belge) VALUES (@Gun, @Belge);`)
 }
 
-const belgeYaz = (pool: mssql.ConnectionPool, gun: string, b: ElogoBelge) =>
+/** e-Logo'dan öğrenilen belgeyi saklar. */
+export const belgeYaz = (pool: mssql.ConnectionPool, gun: string, b: ElogoBelge) =>
   pool
     .request()
     .input('Ettn', mssql.NVarChar(64), b.ettn)

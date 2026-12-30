@@ -12,6 +12,7 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Gerekenler: Node.js, .NET SDK 8 ya da üstü, SQL Server LocalDB, ODBC Driver 17.
 - Manim ve ISMS bilgileri `yerel-ayar.txt` içindeki `ESKI_HESAP_KAPATMA_AYARI` dosyasından okunur (yalnızca `MANIM_` ve `CARI2_` alanları); istenirse aynı alanlar doğrudan `yerel-ayar.txt`'ye de yazılabilir.
 - Açılışta Manim, ISMS ve Netsis bağlantılarının durumu siyah pencereye yazılır.
+- Netsis sorgularının süreleri `sorgu-sureleri.log` dosyasına yazılır (yalnızca adım adı ve süre; belge, cari ve tutar yazılmaz).
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 - **Şifre unutulursa** `DinoHesap-Sifre-Yenile.bat` dosyasına çift tıklayın: kullanıcıyı seçip yeni şifreyi yazarsınız. Başka hiçbir veri değişmez, uygulama açıkken de çalışır (yalnızca bu bilgisayardaki kurulum için).
 - **Yedek ve veritabanı yapısı:** `DinoHesap-Yedekle.bat` dosyasına çift tıklayın (uygulama açık olabilir). `veritabani` klasörüne yapıyı (`yapi.sql`), Türkçe açıklamalı belgeyi (`yapi.md`) ve `yedek` alt klasörüne verilerle birlikte tam yedeği (`.bak`) yazar. Yedekler gerçek müşteri verisi içerir, git'e girmez.

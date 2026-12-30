@@ -28,16 +28,32 @@ export function depoOzeti(satirlar: IptalFatura[]) {
 }
 
 const ELOGO_NEDENI = { 1: 'KEP ile iptal edildi', 2: 'Noter ile iptal edildi', 3: "GİB Portal'dan iptal edildi" }
-export function elogoSonucu(e: ElogoKaydi | null): { tur: '' | 'sorun' | 'aktarilmis'; metin: string } {
-  if (!e) return { tur: '', metin: 'Sorgulanmadı' }
-  if (!e.iptal) return { tur: 'sorun', metin: 'İptal kaydı yok' }
-  return { tur: 'aktarilmis', metin: e.neden ? ELOGO_NEDENI[e.neden] : 'İptal edildi' }
+type ElogoSonucu = { tur: '' | 'uyari' | 'sorun' | 'aktarilmis'; metin: string }
+const YANIT: Record<0 | 1 | 2 | 3 | 4, ElogoSonucu> = {
+  0: { tur: 'uyari', metin: 'Yanıt yok' },
+  1: { tur: 'sorun', metin: 'Kabul edildi' },
+  2: { tur: 'aktarilmis', metin: 'Reddedildi' },
+  3: { tur: 'sorun', metin: 'Otomatik kabul (8 gün geçti)' },
+  4: { tur: 'uyari', metin: 'İade edilmiş ya da temel fatura' },
 }
-/** Bizde iptal, e-Logo'da geçerli duran ve elle durum eklenmemiş faturalar: işlem bekleyenler bunlardır. */
-export const iptalKaydiOlmayan = (l: IptalFatura[]) => l.filter((x) => x.elogo && !x.elogo.iptal && !x.durum)
+/** Faturanın alıcıdaki durumu. Fatura bizde iptal olduğu için red beklenen, kabul sorunlu sonuçtur. */
+export function elogoSonucu(e: ElogoKaydi | null): ElogoSonucu {
+  if (e?.iptal) return { tur: 'aktarilmis', metin: e.neden ? ELOGO_NEDENI[e.neden] : 'İptal edildi' }
+  if (!e || e.bulundu === null) return { tur: '', metin: 'Sorgulanmadı' }
+  if (!e.bulundu) return { tur: 'uyari', metin: "e-Logo'da yok" }
+  if (e.ulasmadi) return { tur: 'uyari', metin: 'Alıcıya ulaşmadı' }
+  return e.yanit === null ? { tur: 'uyari', metin: 'Yanıt öğrenilemedi' } : YANIT[e.yanit]
+}
+/** Bizde iptal, alıcıda geçerli (kabul edilmiş) ve elle durum eklenmemiş faturalar: işlem bekleyenler bunlardır. */
+export const alicidaGecerli = (l: IptalFatura[]) => l.filter((x) => !x.durum && elogoSonucu(x.elogo).tur === 'sorun')
 
-export const durumuUyan = (l: IptalFatura[], durum: DurumSuzgeci) => l.filter((x) => !durum || (x.durum?.kod ?? 'YOK') === durum)
+/** Fatura gerçekten geçersiz kaldıysa nedeni: elle eklenen durum, e-Logo'da iptal ya da alıcının reddi. Boşsa iş bekliyor. Sunucudaki kuralın aynısı. */
+export const tamamNedeni = ({ durum, elogo }: Pick<IptalFatura, 'durum' | 'elogo'>) =>
+  durum ? DURUM_ADI[durum.kod] : elogo?.iptal ? elogoSonucu(elogo).metin : elogo?.yanit === 2 ? 'Alıcı reddetti' : ''
+
+export const durumuUyan = (l: IptalFatura[], durum: DurumSuzgeci) =>
+  l.filter((x) => !durum || x.durum?.kod === durum || (tamamNedeni(x) ? 'TAMAMLANDI' : 'BEKLIYOR') === durum)
 export function durumSayilari(l: IptalFatura[]): Record<DurumSuzgeci, number> {
   const say = (d: DurumSuzgeci) => durumuUyan(l, d).length
-  return { '': l.length, YOK: say('YOK'), IADE_KESILDI: say('IADE_KESILDI'), GIB_IPTAL: say('GIB_IPTAL') }
+  return { '': l.length, BEKLIYOR: say('BEKLIYOR'), TAMAMLANDI: say('TAMAMLANDI'), IADE_KESILDI: say('IADE_KESILDI'), GIB_IPTAL: say('GIB_IPTAL') }
 }

@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
-import { elogoAyari, ElogoHatasi, elogoIptalleri } from './elogo.js'
+import { elogoAyari, ElogoHatasi, elogoIptalleri, elogoYanitlari } from './elogo.js'
+import { belgeYaz } from './faturaKontrol.js'
 import {
   bilinenEttnler,
   durumYaz,
@@ -89,13 +90,11 @@ export function iptalUclari(app: Express, b: Bagimlilik) {
           // Fatura, satış dosyasının gününden sonra da iptal edilmiş olabilir: bugüne kadar bakılır.
           const bugun = istanbulGunu()
           const aralik = { bas: s.bas, bit: s.bit > bugun ? s.bit : bugun }
-          const iptaller = await elogoIptalleri(ayar, aralik, await bilinenEttnler(pool))
-          await elogoYaz(
-            pool,
-            iptaller,
-            satirlar.map((x) => x.faturaNo),
-            kullanici,
-          )
+          const bilinen = await bilinenEttnler(pool)
+          const sorulan = new Map(satirlar.map((x) => [x.faturaNo.toUpperCase(), { faturaNo: x.faturaNo, gun: x.kesim.slice(0, 10) }]))
+          const iptaller = await elogoIptalleri(ayar, aralik, bilinen)
+          const yanitlar = await elogoYanitlari(ayar, [...sorulan.values()], bilinen, (gun, belge) => belgeYaz(pool, gun, belge))
+          await elogoYaz(pool, iptaller, yanitlar, kullanici)
         }
       } finally {
         sorguSuruyor = false

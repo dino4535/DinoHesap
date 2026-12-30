@@ -1,10 +1,12 @@
 /**
  * e-Logo PostBoxService (SOAP). Belge: "e-Logo Webservis Döküman2.pdf".
- * Yalnızca okuyan metotlar çağrılır: Login, GetDocumentList, GetDocumentStatus, Logout.
+ * Yalnızca okuyan metotlar çağrılır: Login, GetDocumentList, GetDocumentStatus, getInvoiceApplicationResponse, Logout.
  */
 
 /** Kullanıcıya olduğu gibi gösterilen hata. */
 export class ElogoHatasi extends Error {}
+/** Servise ulaşıldı ama servis isteği reddetti. */
+class ElogoCevapHatasi extends ElogoHatasi {}
 
 export type ElogoAyari = { url: string; kullanici: string; sifre: string }
 /** e-Logo'da iptal edilmiş e-Fatura. neden: 1 KEP, 2 noter, 3 GİB Portal; bilinmiyorsa null. gun: YYYY-MM-DD ya da boş */
@@ -82,7 +84,7 @@ async function cagir(ayar: ElogoAyari, metot: string, icerik: string) {
     throw new ElogoHatasi(`e-Logo'ya ulaşılamadı${neden ? ` (${neden})` : ''}`)
   }
   const hata = etiket(xml, 'faultstring')
-  if (hata) throw new ElogoHatasi(`e-Logo: ${hata}`)
+  if (hata) throw new ElogoCevapHatasi(`e-Logo: ${hata}`)
   if (durum !== 200)
     throw new ElogoHatasi(`e-Logo beklenmeyen cevap verdi (HTTP ${durum}). ELOGO_URL adresini denetleyin.`)
   return xml
@@ -214,6 +216,91 @@ export async function elogoIptalleri(
         `e-Logo'daki ${okunamayan.length} belgenin fatura numarası okunamadı (${okunamayan[0]}). Yeniden deneyin.`,
       )
     return belgeler.map((x) => ({ ...x, faturaNo: numaralar.get(x.ettn.toLowerCase())! }))
+  })
+}
+
+/**
+ * Alıcının uygulama yanıtı. 0: yanıt yok, 1: kabul, 2: red, 3: 8 gün geçtiği için otomatik kabul.
+ * 4 belgede çelişkili: GetDocumentList'te temel fatura (yanıt verilemez), getInvoiceApplicationResponse'ta iade edilmiş fatura.
+ */
+export type ElogoYaniti = 0 | 1 | 2 | 3 | 4
+/** ettn null: fatura e-Logo'da yok. yanit null: yanıt öğrenilemedi, nedeni aciklama'da. kod: GİB zarf durumu */
+export type FaturaYaniti = {
+  faturaNo: string
+  ettn: string | null
+  yanit: ElogoYaniti | null
+  kod: number | null
+  aciklama: string
+  iptal: boolean
+}
+
+/** Belge, liste cevabında da yanıtın geldiğini yazar (APPRESPRESULT) ama gerçek serviste gelmiyor; bu yüzden ayrıca sorulur. */
+async function yanitSor(ayar: ElogoAyari, oturum: string, ettn: string): Promise<{ yanit: ElogoYaniti | null; neden: string }> {
+  try {
+    const xml = await cagir(ayar, 'getInvoiceApplicationResponse', `${oturum}<tem:uuid>${kacis(ettn)}</tem:uuid>`)
+    const y = etiket(xml, 'getInvoiceApplicationResponseResult')
+    return /^[0-4]$/.test(y) ? { yanit: Number(y) as ElogoYaniti, neden: '' } : { yanit: null, neden: `e-Logo yanıt kodu: ${y || 'boş'}` }
+  } catch (e) {
+    // Bir faturanın yanıtı verilmedi diye diğerleri de kalmasın; bağlantı hatası ise sorguyu durdurur.
+    if (e instanceof ElogoCevapHatasi) return { yanit: null, neden: e.message }
+    throw e
+  }
+}
+
+/**
+ * Verilen e-Faturaların alıcıdaki durumu: kabul, red, yanıt bekliyor. gun: faturanın kesildiği gün (YYYY-MM-DD).
+ * Listede fatura numarası gelmez; numarası bilinmeyen belgeler sorulur ve ogrenildi ile saklanır.
+ * bilinen: ETTN'den (küçük harf) fatura numarasına.
+ */
+export async function elogoYanitlari(
+  ayar: ElogoAyari,
+  istenen: Array<{ faturaNo: string; gun: string }>,
+  bilinen: ReadonlyMap<string, string>,
+  ogrenildi: (gun: string, b: ElogoBelge) => Promise<void>,
+): Promise<FaturaYaniti[]> {
+  const buyuk = (x: string) => x.trim().toUpperCase()
+  return oturumda(ayar, async (oturum) => {
+    const numaralar = new Map(bilinen)
+    const bulunan = new Map<string, Array<{ ettn: string }>>()
+    for (const gun of [...new Set(istenen.map((x) => x.gun))].sort()) {
+      const belgeler = (
+        await belgeListesi(ayar, oturum, [
+          'DOCUMENTTYPE=EINVOICE',
+          `BEGINDATE=${gun}`,
+          `ENDDATE=${gun}`,
+          'OPTYPE=1',
+          'DATEBY=1',
+        ])
+      ).map((d) => ({ ettn: etiket(d, 'documentUuid') }))
+      const aranan = new Set(istenen.filter((x) => x.gun === gun).map((x) => buyuk(x.faturaNo)))
+      const taninan = new Set(belgeler.map((x) => buyuk(numaralar.get(x.ettn.toLowerCase()) ?? '')))
+      if ([...aranan].some((x) => !taninan.has(x)))
+        await sirayla(
+          belgeler.filter((x) => !numaralar.has(x.ettn.toLowerCase())),
+          6,
+          async ({ ettn }) => {
+            const b = await belgeSor(ayar, oturum, ettn).catch(() => belgeSor(ayar, oturum, ettn))
+            // Eksik bilgiyle "e-Logo'da yok" denmesin.
+            if (!b.no) throw new ElogoHatasi(`e-Logo'daki bir belge okunamadı${b.mesaj ? ` (${b.mesaj})` : ''}. Yeniden deneyin.`)
+            numaralar.set(ettn.toLowerCase(), b.no)
+            await ogrenildi(gun, { ettn, tur: 'E_FATURA', faturaNo: b.no, kod: b.kod, aciklama: b.aciklama, iptal: b.iptal })
+          },
+        )
+      for (const x of belgeler) {
+        const no = buyuk(numaralar.get(x.ettn.toLowerCase()) ?? '')
+        if (aranan.has(no)) bulunan.set(no, [...(bulunan.get(no) ?? []), x])
+      }
+    }
+    return sirayla(istenen, 4, async ({ faturaNo }): Promise<FaturaYaniti> => {
+      // Hata alıp yeniden gönderilen faturanın birden çok ETTN'si olabilir; tamamlanan geçerlidir.
+      const adaylar = await Promise.all(
+        (bulunan.get(buyuk(faturaNo)) ?? []).map(async (x) => ({ ...x, ...(await belgeSor(ayar, oturum, x.ettn)) })),
+      )
+      const b = adaylar.find((x) => x.kod === 1300) ?? adaylar.at(-1)
+      if (!b) return { faturaNo, ettn: null, yanit: null, kod: null, aciklama: '', iptal: false }
+      const { yanit, neden } = await yanitSor(ayar, oturum, b.ettn)
+      return { faturaNo, ettn: b.ettn, yanit, kod: b.kod, aciklama: neden || b.aciklama, iptal: b.iptal }
+    })
   })
 }
 

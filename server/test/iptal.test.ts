@@ -42,11 +42,11 @@ describe('suzgecOku', () => {
   const g = { bas: '2026-12-01', bit: '2026-12-21', depot: '' }
   it('geçerli süzgeç', () => {
     expect(suzgecOku({ ...g, depot: ' DIST2K ' })).toEqual({ bas: g.bas, bit: g.bit, depo: 'DIST2K', durum: '' })
-    expect(suzgecOku({ bas: g.bas, bit: g.bas, durum: 'YOK' })).toEqual({
+    expect(suzgecOku({ bas: g.bas, bit: g.bas, durum: 'BEKLIYOR' })).toEqual({
       bas: g.bas,
       bit: g.bas,
       depo: '',
-      durum: 'YOK',
+      durum: 'BEKLIYOR',
     })
     expect(suzgecOku({ ...g, bas: '2028-01-01', bit: '2028-12-31' })).toMatchObject({ bas: '2028-01-01' })
   })
@@ -60,7 +60,8 @@ describe('suzgecOku', () => {
       [{ bas: '2026-12-22' }, /sonra/],
       [{ bas: '2025-12-20' }, /366/],
       [{ durum: 'HEPSI' }, /durum/i],
-      [{ durum: ['YOK'] }, /durum/i],
+      [{ durum: ['BEKLIYOR'] }, /durum/i],
+      [{ durum: 'YOK' }, /durum/i],
       [{ depot: ['a'] }, /depo/i],
       [{ depot: 'x'.repeat(33) }, /depo/i],
     ]
@@ -106,7 +107,8 @@ describe('iptalKitabi', () => {
       { h: ['Toplam', 2, 20, 0.3], kalin: true },
     ])
     expect(liste.ad).toBe('İptal e-Faturalar')
-    expect(liste.satirlar[0].h.slice(-6)).toEqual([
+    expect(liste.satirlar[0].h.slice(-7)).toEqual([
+      'Tamamlandı',
       'Faturaya iade kesildi',
       'muhasebe',
       '22.12.2026 00:15',
@@ -114,7 +116,7 @@ describe('iptalKitabi', () => {
       '22.12.2026',
       '22.12.2026 11:00',
     ])
-    expect(liste.satirlar[1].h.slice(-6)).toEqual(['', '', '', 'Sorgulanmadı', '', ''])
+    expect(liste.satirlar[1].h.slice(-7)).toEqual(['Bekliyor', '', '', '', 'Sorgulanmadı', '', ''])
     expect(liste.satirlar.at(-1)).toMatchObject({ kalin: true })
     expect(liste.satirlar.at(-1)!.h).toEqual(expect.arrayContaining(['Toplam', '2 fatura', 20, 0.3]))
   })
@@ -180,6 +182,9 @@ describe('uçlar', () => {
       { ettn: 'BBBB-1', no: no('D36', 7), neden: 3, gun: '2026-12-22' },
       // Bizde iptal görünmeyen fatura listeye girmez
       { ettn: 'BBBB-2', no: no('D36', 8), neden: 1, gun: '2026-12-23' },
+    ], [
+      { ettn: 'CCCC-1', no: no('D40', 1), gun: '2026-12-21', yanit: 2, aciklama: 'Başarıyla tamamlandı' },
+      { ettn: 'CCCC-2', no: no('D36', 8), gun: '2026-12-21', yanit: 1 },
     ])
     s = await sunucuAc(3213, e.ortam)
     await fetch(`${s.adres}/api/users`, {
@@ -298,7 +303,7 @@ describe('uçlar', () => {
     const beklenen = { kod: 'IADE_KESILDI', ekleyen: 'yonetici', zaman: expect.stringMatching(/T.*Z$/) }
     expect(await r.json()).toEqual({ ok: true, durum: beklenen })
     expect(await durum()).toEqual(beklenen)
-    expect([await kodlar('IADE_KESILDI'), await kodlar('GIB_IPTAL'), await kodlar('YOK')]).toEqual([['A1'], [], ['B2']])
+    expect([await kodlar('IADE_KESILDI'), await kodlar('GIB_IPTAL'), await kodlar('TAMAMLANDI'), await kodlar('BEKLIYOR')]).toEqual([['A1'], [], ['A1'], ['B2']])
     expect(sayfalar(Buffer.from(await (await cek(`/api/iptal-faturalar/excel?${Q}&durum=IADE_KESILDI`)).arrayBuffer()))).toContain('Faturaya iade kesildi')
 
     await yaz(A1, 'GIB_IPTAL')
@@ -309,7 +314,7 @@ describe('uçlar', () => {
     const g = await s.db.pool.request().query('SELECT Durum FROM dbo.IptalFaturaDurum ORDER BY Id')
     expect(g.recordset.map((x: { Durum: string | null }) => x.Durum)).toEqual(['IADE_KESILDI', 'GIB_IPTAL', null])
   })
-  it('e-Logo sorgusu iptal kaydı olanı ve olmayanı ayırır, sonucu saklar', async () => {
+  it('e-Logo sorgusu alıcının yanıtını getirir, sonucu saklar', async () => {
     const sor = (kim: string, govde: object = { bas: '2026-12-01', bit: '2026-12-31', depot: '' }) =>
       fetch(`${s.adres}/api/iptal-faturalar/elogo`, {
         method: 'POST',
@@ -324,17 +329,24 @@ describe('uçlar', () => {
     expect(r.status).toBe(200)
     const zaman = expect.stringMatching(/T.*Z$/)
     const beklenen = [
-      ['A1', { iptal: true, neden: 3, aciklama: '', gun: '2026-12-22', zaman }],
-      ['B2', { iptal: false, neden: null, aciklama: '', gun: '', zaman }],
+      ['A1', { bulundu: false, yanit: null, ulasmadi: false, durumAciklama: '', iptal: true, neden: 3, aciklama: '', gun: '2026-12-22', zaman }],
+      ['B2', { bulundu: true, yanit: 2, ulasmadi: false, durumAciklama: 'Başarıyla tamamlandı', iptal: false, neden: null, aciklama: '', gun: '', zaman }],
     ]
     const al = (l: { satirlar: IptalFatura[] }) => l.satirlar.map((x) => [x.kod, x.elogo])
     expect(al((await r.json()) as { satirlar: IptalFatura[] })).toEqual(beklenen)
     expect(al(await liste(Q))).toEqual(beklenen)
 
-    // İkinci sorguda numarası öğrenilmiş belgeler yeniden sorulmaz
+    // Alıcının reddettiği ve e-Logo'da iptal edilen fatura elle durum eklenmeden tamamlanır
+    const suz = async (d: string) => (await liste(`${Q}&durum=${d}`)).satirlar.map((x) => x.kod)
+    expect([await suz('TAMAMLANDI'), await suz('BEKLIYOR')]).toEqual([['A1', 'B2'], []])
+
+    // İkinci sorguda numarası öğrenilmiş belgeler yeniden sorulmaz; yalnızca iptal faturanın son durumu sorulur
     const once = e.istekler.length
     expect(al((await (await sor('yonetici')).json()) as { satirlar: IptalFatura[] })).toEqual(beklenen)
-    expect(new Set(e.istekler.slice(once))).toEqual(new Set(['Login', 'GetDocumentList', 'Logout']))
+    const istekler = e.istekler.slice(once)
+    expect(new Set(istekler)).toEqual(new Set(['Login', 'GetDocumentList', 'GetDocumentStatus', 'getInvoiceApplicationResponse', 'Logout']))
+    expect(istekler.filter((x) => x === 'GetDocumentStatus')).toHaveLength(1)
+    expect(sayfalar(Buffer.from(await (await cek(`/api/iptal-faturalar/excel?${Q}`)).arrayBuffer()))).toContain('Reddedildi')
   })
   it('Excel aynı süzgeçle iner', async () => {
     const r = await cek(`/api/iptal-faturalar/excel?${Q}`)

@@ -10,7 +10,7 @@ const NS =
 const sonuc = (kod, mesaj, cikti = '<a:outputList i:nil="true"/>') =>
   `${cikti}<a:resultCode>${kod}</a:resultCode><a:resultMsg>${mesaj}</a:resultMsg>`
 
-/** iptaller: [{ ettn, no, neden, aciklama, gun }]; belgeler: günün giden belgeleri [{ ettn, no, gun, kod, aciklama, tur, iptal }]. istekler: çağrılan metotlar sırayla. */
+/** iptaller: [{ ettn, no, neden, aciklama, gun }]; belgeler: günün giden belgeleri [{ ettn, no, gun, kod, aciklama, tur, iptal, yanit }]. istekler: çağrılan metotlar sırayla. */
 export async function ornekElogo(iptaller, belgeler = []) {
   const istekler = []
   const sunucu = http.createServer(async (req, res) => {
@@ -53,10 +53,18 @@ const gunluk = param.OPTYPE === '1' && param.DATEBY === '1' && !param.KEPCANCELL
       const l = kaynak.filter((x) => x.gun >= param.BEGINDATE && x.gun <= param.ENDDATE)
       const satirlar = l.map(
         (x) =>
-          `<a:Document><a:docInfo xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ENVELOPEID=0c42b343</b:string><b:string>APPRESPRESULT=0</b:string><b:string>KepStatus=${x.neden}</b:string><b:string>KepStatusDesc=${x.aciklama ?? ''}</b:string><b:string>KepCanceledDate=${x.gun}T10:20:30</b:string></a:docInfo><a:documentId i:nil="true"/><a:documentJSon i:nil="true"/><a:documentUuid>${x.ettn}</a:documentUuid></a:Document>`,
+          `<a:Document><a:docInfo xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ENVELOPEID=0c42b343</b:string><b:string>KepStatus=${x.neden}</b:string><b:string>KepStatusDesc=${x.aciklama ?? ''}</b:string><b:string>KepCanceledDate=${x.gun}T10:20:30</b:string></a:docInfo><a:documentId i:nil="true"/><a:documentJSon i:nil="true"/><a:documentUuid>${x.ettn}</a:documentUuid></a:Document>`,
       )
       return yaz(
         `<GetDocumentListResponse xmlns="http://tempuri.org/"><GetDocumentListResult ${NS}>${sonuc(1, 'Başarılı')}</GetDocumentListResult><docList ${NS}>${satirlar.join('')}</docList></GetDocumentListResponse>`,
+      )
+    }
+    // yanit: sayı ya da hata metni
+    if (metot === 'getInvoiceApplicationResponse') {
+      const y = [...belgeler, ...iptaller].find((x) => x.ettn === al('uuid'))?.yanit ?? 0
+      if (typeof y === 'string') return hata('YanitYok', y)
+      return yaz(
+        `<getInvoiceApplicationResponseResponse xmlns="http://tempuri.org/"><getInvoiceApplicationResponseResult>${y}</getInvoiceApplicationResponseResult></getInvoiceApplicationResponseResponse>`,
       )
     }
     if (metot === 'GetDocumentStatus') {

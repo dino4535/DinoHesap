@@ -1,7 +1,10 @@
 /** İptal E-Faturalar ekranının sunucu sözleşmesi. Tarihler YYYY-MM-DD, tutarlar TL. */
 export type ManuelDurum = 'IADE_KESILDI' | 'GIB_IPTAL'
-/** iptal false: sorgulandı, e-Logo'da iptal kaydı yok. neden: 1 KEP, 2 noter, 3 GİB Portal */
-export type ElogoKaydi = { iptal: boolean; neden: 1 | 2 | 3 | null; aciklama: string; gun: string; zaman: string }
+/**
+ * bulundu null: alıcı yanıtı henüz sorulmadı, false: fatura e-Logo'da yok. yanit: 0 yok, 1 kabul, 2 red, 3 otomatik kabul, 4 iade edilmiş ya da temel fatura.
+ * ulasmadi: GİB reddetti ya da alıcıya teslim edilemedi. iptal: e-Logo'da ayrıca iptal edilmiş; neden: 1 KEP, 2 noter, 3 GİB Portal
+ */
+export type ElogoKaydi = { bulundu: boolean | null; yanit: 0 | 1 | 2 | 3 | 4 | null; ulasmadi: boolean; durumAciklama: string; iptal: boolean; neden: 1 | 2 | 3 | null; aciklama: string; gun: string; zaman: string }
 export type DurumKaydi = { kod: ManuelDurum; ekleyen: string; zaman: string }
 export type IptalFatura = {
   /** Satış dosyasının günü */
@@ -30,7 +33,7 @@ export type IptalFatura = {
 }
 /** taninmayan: numarası bilinen serilere uymadığı için listeye alınmayan iptal fatura sayısı */
 export type IptalListesi = { satirlar: IptalFatura[]; taninmayan: number }
-export type DurumSuzgeci = ManuelDurum | 'YOK' | ''
+export type DurumSuzgeci = ManuelDurum | 'BEKLIYOR' | 'TAMAMLANDI' | ''
 export type IptalSuzgeci = { bas: string; bit: string; depo: string; durum: DurumSuzgeci }
 
 const sorgu = (s: IptalSuzgeci) => new URLSearchParams({ bas: s.bas, bit: s.bit, depot: s.depo, durum: s.durum }).toString()

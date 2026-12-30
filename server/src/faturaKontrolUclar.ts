@@ -68,7 +68,9 @@ export function faturaKontrolUclari(app: Express, b: Bagimlilik) {
   app.get(
     '/api/fatura-kontrol',
     uc(false, async (res, pool, gun, depo) => {
-      res.json({ ok: true, ...(await kontrolListesi(pool, gun, depo)), tarama })
+      // Listeden önceki durum gönderilir: liste hazırlanırken biten tarama "bitti" görünürse ekranda eski liste kalır.
+      const once = { ...tarama }
+      res.json({ ok: true, ...(await kontrolListesi(pool, gun, depo)), tarama: once })
     }),
   )
   app.get(

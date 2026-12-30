@@ -706,7 +706,7 @@ namespace DinoAktarim
         public void Dispose()
         {
             _c.Dispose(); var toplam = _sure.Values.Sum(x => x.ms); if (toplam < 1000) return;
-            Gunluk.Yaz($"SQL süreleri: toplam {toplam / 1000:N1} sn, oturum {_omur.Elapsed.TotalSeconds:N1} sn; " + string.Join("; ", _sure.OrderByDescending(x => x.Value.ms).Take(12).Select(x => $"{x.Key} {x.Value.n}x ort {x.Value.ms / x.Value.n:N0} ms, en uzun {x.Value.enUzun:N0} ms")));
+            Gunluk.Sure($"SQL süreleri: toplam {toplam / 1000:N1} sn, oturum {_omur.Elapsed.TotalSeconds:N1} sn; " + string.Join("; ", _sure.OrderByDescending(x => x.Value.ms).Take(12).Select(x => $"{x.Key} {x.Value.n}x ort {x.Value.ms / x.Value.n:N0} ms, en uzun {x.Value.enUzun:N0} ms")));
         }
     }
 }

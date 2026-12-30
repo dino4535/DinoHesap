@@ -1,7 +1,6 @@
 import type mssql from 'mssql'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  gibHatasi,
   kontrolKitabi,
   sorunlariBul,
   taranacakGunler,
@@ -9,6 +8,7 @@ import {
   type KontrolFaturasi,
 } from '../src/faturaKontrol.js'
 import { VARSAYILAN_AYAR, ayarYaz } from '../src/netsis.js'
+import { gibHatasi } from '../src/iptalFatura.js'
 import { ornekElogo } from './ornekElogo.mjs'
 import { sunucuAc } from './yerelSunucu.mjs'
 
@@ -218,6 +218,18 @@ describe('uçlar', () => {
       'GetDocumentStatus',
       'Logout',
     ])
+
+    // İptal E-Faturalar'da durumu eklenen fatura artık alıcıda geçerli sayılmaz; durum kaldırılınca yeniden görünür
+    const durum = (d: string | null) =>
+      fetch(`${s.adres}/api/iptal-faturalar/durum`, {
+        method: 'POST',
+        headers: { ...json, Authorization: `Bearer ${token.yonetici}` },
+        body: JSON.stringify({ faturaNo: no('D36', 5), durum: d }),
+      })
+    expect((await durum('IADE_KESILDI')).status).toBe(200)
+    expect(ozet(await oku()).F5).toEqual(['VAR', 'VAR', 'NETSIS_FAZLA'])
+    await durum(null)
+    expect(ozet(await oku()).F5).toEqual(['VAR', 'VAR', 'IPTAL_GECERLI', 'NETSIS_FAZLA'])
 
     const x = await cek(`/api/fatura-kontrol/excel?${Q}`)
     expect([x.status, x.headers.get('content-disposition')]).toEqual([

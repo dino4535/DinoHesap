@@ -1,5 +1,5 @@
 import mssql from 'mssql'
-import type { ElogoIptali } from './elogo.js'
+import type { ElogoIptali, ElogoYaniti, FaturaYaniti } from './elogo.js'
 import type { Db } from './ortak.js'
 import type { Satir, Sayfa, Sutun } from './xlsx.js'
 
@@ -26,8 +26,15 @@ export type IptalFatura = {
   /** Son e-Logo sorgusunun sonucu; sorgulanmadıysa null */
   elogo: ElogoKaydi | null
 }
-/** iptal false: sorgulandı, e-Logo'da iptal kaydı yok */
+/**
+ * bulundu null: alıcı yanıtı henüz sorulmadı, false: fatura e-Logo'da yok. yanit: 0 yok, 1 kabul, 2 red, 3 otomatik kabul, 4 iade edilmiş ya da temel fatura.
+ * ulasmadi: GİB reddetti ya da alıcıya teslim edilemedi. Bunun ve yanit null'ın nedeni durumAciklama'da.
+ */
 export type ElogoKaydi = {
+  bulundu: boolean | null
+  yanit: ElogoYaniti | null
+  ulasmadi: boolean
+  durumAciklama: string
   iptal: boolean
   neden: ElogoIptali['neden']
   aciklama: string
@@ -36,7 +43,7 @@ export type ElogoKaydi = {
 }
 /** taninmayan: numarası bilinen serilere uymadığı için listeye alınmayan iptal fatura sayısı */
 export type IptalListesi = { satirlar: IptalFatura[]; taninmayan: number }
-export type IptalSuzgeci = { bas: string; bit: string; depo: string; durum: ManuelDurum | 'YOK' | '' }
+export type IptalSuzgeci = { bas: string; bit: string; depo: string; durum: ManuelDurum | 'BEKLIYOR' | 'TAMAMLANDI' | '' }
 
 /** Kullanıcıya olduğu gibi gösterilen hata. */
 export class IptalHatasi extends Error {
@@ -53,8 +60,29 @@ const DURUM_ADI: Record<ManuelDurum, string> = {
   GIB_IPTAL: 'GİB üzerinden iptal edildi',
 }
 const ELOGO_NEDENI = { 1: 'KEP ile iptal edildi', 2: 'Noter ile iptal edildi', 3: "GİB Portal'dan iptal edildi" }
-const elogoAdi = (e: ElogoKaydi | null) =>
-  !e ? 'Sorgulanmadı' : !e.iptal ? 'İptal kaydı yok' : e.neden ? ELOGO_NEDENI[e.neden] : 'İptal edildi'
+const YANIT_ADI: Record<ElogoYaniti, string> = {
+  0: 'Yanıt yok',
+  1: 'Kabul edildi',
+  2: 'Reddedildi',
+  3: 'Otomatik kabul (8 gün geçti)',
+  4: 'İade edilmiş ya da temel fatura',
+}
+// Ekrandaki karşılığı: src/domain/iptal.ts elogoSonucu
+function elogoAdi(e: ElogoKaydi | null) {
+  if (e?.iptal) return e.neden ? ELOGO_NEDENI[e.neden] : 'İptal edildi'
+  if (!e || e.bulundu === null) return 'Sorgulanmadı'
+  if (!e.bulundu) return "e-Logo'da yok"
+  if (e.ulasmadi) return 'Alıcıya ulaşmadı'
+  return e.yanit === null ? 'Yanıt öğrenilemedi' : YANIT_ADI[e.yanit]
+}
+
+/** e-Fatura GİB zarf kodları: 1110-1195 zarf reddedildi, 1210, 1215 ve 1230 alıcıya ulaşmadı. */
+export const gibHatasi = (kod: number | null) =>
+  kod !== null && ((kod >= 1110 && kod < 1200) || kod === 1210 || kod === 1215 || kod === 1230)
+const SUZGEC_ADI = { ...DURUM_ADI, BEKLIYOR: 'Bekleyenler', TAMAMLANDI: 'Tamamlananlar' }
+/** Faturanın gerçekten geçersiz kaldığını gösteren neden: elle eklenen durum, e-Logo'da iptal ya da alıcının reddi. Boşsa iş bekliyor. */
+export const tamamNedeni = ({ durum, elogo }: Pick<IptalFatura, 'durum' | 'elogo'>) =>
+  durum ? DURUM_ADI[durum.kod] : elogo?.iptal ? elogoAdi(elogo) : elogo?.yanit === 2 ? 'Alıcı reddetti' : ''
 const DEPO_ADI: Record<string, string> = { DIST2F: 'Manisa', DIST2K: 'İzmir', DIST28: 'Salihli' }
 const EN_COK_GUN = 366
 
@@ -85,7 +113,7 @@ export function suzgecOku(q: Record<string, unknown>): IptalSuzgeci {
   const depo = q.depot ?? ''
   if (typeof depo !== 'string' || depo.trim().length > 32) throw new IptalHatasi('Geçersiz depo')
   const durum = q.durum ?? ''
-  if (typeof durum !== 'string' || (durum !== '' && durum !== 'YOK' && !Object.hasOwn(DURUM_ADI, durum)))
+  if (typeof durum !== 'string' || (durum !== '' && !Object.hasOwn(SUZGEC_ADI, durum)))
     throw new IptalHatasi('Geçersiz durum')
   return { bas: q.bas as string, bit: q.bit as string, depo: depo.trim(), durum: durum as IptalSuzgeci['durum'] }
 }
@@ -101,7 +129,8 @@ SELECT CONVERT(CHAR(10), i.source_file_date, 23) AS tarih, ISNULL(i.source_depot
   i.legal_number AS faturaNo, i.invoice_code AS kod, CONVERT(CHAR(19), i.issue_date, 126) AS kesim,
   i.customer_code AS cariKod, ISNULL(c.registered_name, '') AS unvan, ISNULL(c.tax_number, '') AS vergiNo, i.sales_type AS satisTuru,
   i.tax_amount AS kdv, i.net_amount AS toplam, d.Durum AS durum, d.Ekleyen AS ekleyen, d.Zaman AS zaman,
-  e.Iptal AS elogoIptal, e.Neden AS elogoNeden, e.Aciklama AS elogoAciklama, CONVERT(CHAR(10), e.IptalGunu, 23) AS elogoGun, e.Zaman AS elogoZaman
+  e.Iptal AS elogoIptal, e.Neden AS elogoNeden, e.Aciklama AS elogoAciklama, CONVERT(CHAR(10), e.IptalGunu, 23) AS elogoGun, e.Zaman AS elogoZaman,
+  e.Bulundu AS elogoBulundu, e.Yanit AS elogoYanit, e.BelgeKodu AS elogoKod, e.BelgeAciklama AS elogoDurum
 FROM dist2k.FACT_INVOICE i
 LEFT JOIN dist2k.DIM_CUSTOMER c ON c.customer_code = i.customer_code
 LEFT JOIN dbo.PositionRepresentativeMap r ON r.PositionCode = i.position_code
@@ -131,6 +160,10 @@ ORDER BY i.source_file_date, i.source_depot_code, i.legal_number, i.invoice_code
         durum: durumOku(x),
         elogo: x.elogoZaman
           ? {
+              bulundu: x.elogoBulundu ?? null,
+              yanit: x.elogoYanit ?? null,
+              ulasmadi: gibHatasi(x.elogoKod ?? null),
+              durumAciklama: metin(x.elogoDurum),
               iptal: Boolean(x.elogoIptal),
               neden: x.elogoNeden ?? null,
               aciklama: metin(x.elogoAciklama),
@@ -140,7 +173,7 @@ ORDER BY i.source_file_date, i.source_depot_code, i.legal_number, i.invoice_code
           : null,
       }),
     )
-    .filter((x) => !s.durum || (x.durum?.kod ?? 'YOK') === s.durum)
+    .filter((x) => !s.durum || x.durum?.kod === s.durum || (tamamNedeni(x) ? 'TAMAMLANDI' : 'BEKLIYOR') === s.durum)
   return { satirlar, taninmayan: hepsi.filter((x) => faturaTuru(x.faturaNo) === 'BELIRSIZ').length }
 }
 
@@ -149,18 +182,19 @@ const durumOku = (x: { durum: ManuelDurum | null; ekleyen: string; zaman: Date }
 
 /** e-Logo'dan daha önce öğrenilmiş ETTN (küçük harf) ve fatura numaraları */
 export async function bilinenEttnler(db: Db) {
-  const r = await db.request().query('SELECT Ettn, FaturaNo FROM dbo.IptalFaturaElogo WHERE Ettn IS NOT NULL')
+  const r = await db
+    .request()
+    .query('SELECT Ettn, FaturaNo FROM dbo.ElogoBelge UNION SELECT Ettn, FaturaNo FROM dbo.IptalFaturaElogo WHERE Ettn IS NOT NULL')
   return new Map(r.recordset.map((x) => [String(x.Ettn).toLowerCase(), String(x.FaturaNo)]))
 }
 
-/** Sorgu sonucunu saklar: iptal edilenler ve sorulup iptal kaydı bulunmayanlar. Bulunmuş iptal, sonra "yok"a dönmez. */
+/** Sorgu sonucunu saklar: e-Logo'da iptal edilmiş olanlar ve sorulan faturaların alıcı yanıtı. Bulunmuş iptal, sonra geri dönmez. */
 export async function elogoYaz(
   pool: mssql.ConnectionPool,
   iptaller: ElogoIptali[],
-  sorulan: string[],
+  yanitlar: FaturaYaniti[],
   kullanici: string,
 ) {
-  const bulunan = new Set(iptaller.map((x) => x.faturaNo.toUpperCase()))
   const t = pool.transaction()
   await t.begin()
   try {
@@ -175,10 +209,19 @@ export async function elogoYaz(
         .input('Kim', mssql.NVarChar(64), kullanici).query(`
 UPDATE dbo.IptalFaturaElogo SET Iptal = 1, Ettn = @Ettn, Neden = @Neden, Aciklama = @Aciklama, IptalGunu = @Gun, Sorgulayan = @Kim, Zaman = SYSUTCDATETIME() WHERE FaturaNo = @No;
 IF @@ROWCOUNT = 0 INSERT dbo.IptalFaturaElogo (FaturaNo, Iptal, Ettn, Neden, Aciklama, IptalGunu, Sorgulayan) VALUES (@No, 1, @Ettn, @Neden, @Aciklama, @Gun, @Kim);`)
-    for (const no of new Set(sorulan.filter((x) => !bulunan.has(x.toUpperCase()))))
-      await t.request().input('No', mssql.NVarChar(64), no).input('Kim', mssql.NVarChar(64), kullanici).query(`
-UPDATE dbo.IptalFaturaElogo SET Sorgulayan = @Kim, Zaman = SYSUTCDATETIME() WHERE FaturaNo = @No;
-IF @@ROWCOUNT = 0 INSERT dbo.IptalFaturaElogo (FaturaNo, Iptal, Sorgulayan) VALUES (@No, 0, @Kim);`)
+    for (const x of yanitlar)
+      await t
+        .request()
+        .input('No', mssql.NVarChar(64), x.faturaNo)
+        .input('Ettn', mssql.NVarChar(64), x.ettn)
+        .input('Bulundu', mssql.Bit, x.ettn !== null)
+        .input('Yanit', mssql.TinyInt, x.yanit)
+        .input('Kod', mssql.Int, x.kod)
+        .input('Aciklama', mssql.NVarChar(400), x.aciklama.slice(0, 400) || null)
+        .input('Iptal', mssql.Bit, x.iptal)
+        .input('Kim', mssql.NVarChar(64), kullanici).query(`
+UPDATE dbo.IptalFaturaElogo SET Ettn = ISNULL(@Ettn, Ettn), Iptal = CASE WHEN @Iptal = 1 THEN 1 ELSE Iptal END, Bulundu = @Bulundu, Yanit = @Yanit, BelgeKodu = @Kod, BelgeAciklama = @Aciklama, Sorgulayan = @Kim, Zaman = SYSUTCDATETIME() WHERE FaturaNo = @No;
+IF @@ROWCOUNT = 0 INSERT dbo.IptalFaturaElogo (FaturaNo, Iptal, Ettn, Bulundu, Yanit, BelgeKodu, BelgeAciklama, Sorgulayan) VALUES (@No, @Iptal, @Ettn, @Bulundu, @Yanit, @Kod, @Aciklama, @Kim);`)
     await t.commit()
   } catch (e) {
     await t.rollback().catch(() => undefined)
@@ -243,7 +286,8 @@ const LISTE: Array<Sutun & { deger: (x: IptalFatura) => string | number }> = [
   { baslik: 'KDV', genislik: 14, tur: 'tutar', deger: (x) => x.kdv },
   { baslik: 'Tutar (KDV dahil)', genislik: 18, tur: 'tutar', deger: (x) => x.toplam },
   { baslik: 'Dosyadaki kod', genislik: 24, tur: 'metin', deger: (x) => x.kod },
-  { baslik: 'Durum', genislik: 26, tur: 'metin', deger: (x) => (x.durum ? DURUM_ADI[x.durum.kod] : '') },
+  { baslik: 'Durum', genislik: 14, tur: 'metin', deger: (x) => (tamamNedeni(x) ? 'Tamamlandı' : 'Bekliyor') },
+  { baslik: 'Tamamlanma nedeni', genislik: 28, tur: 'metin', deger: tamamNedeni },
   { baslik: 'Durumu ekleyen', genislik: 18, tur: 'metin', deger: (x) => x.durum?.ekleyen ?? '' },
   {
     baslik: 'Durum zamanı',
@@ -292,7 +336,7 @@ export function iptalKitabi(l: IptalListesi, s: IptalSuzgeci, simdi: Date): Sayf
     ust: [
       ['Tarih aralığı', `${gunTr(s.bas)} - ${gunTr(s.bit)}`],
       ['Depo', s.depo ? depoAdi(s.depo) : 'Bütün depolar'],
-      ...(s.durum ? [['Durum', s.durum === 'YOK' ? 'Durumu olmayanlar' : DURUM_ADI[s.durum]] as [string, string]] : []),
+      ...(s.durum ? [['Durum', SUZGEC_ADI[s.durum]] as [string, string]] : []),
       ...(l.taninmayan > 0
         ? [['Numarası tanınmayan', `${l.taninmayan} iptal fatura, listede yok`] as [string, string]]
         : []),

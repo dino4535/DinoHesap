@@ -3,19 +3,19 @@ import type { ImportFileRow } from '../data/api'
 import { elogodanSorgula, iptalDurumuYaz, iptalExceli, iptalleriGetir, type DurumKaydi, type DurumSuzgeci, type ElogoKaydi, type IptalFatura, type IptalListesi, type ManuelDurum } from '../data/iptal'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
-import { DURUM_ADI, aralikHatasi, depoOzeti, durumSayilari, durumuUyan, elogoSonucu, faturaToplami, iptalKaydiOlmayan, varsayilanAralik } from '../domain/iptal'
+import { aralikHatasi, DURUM_ADI, depoOzeti, durumSayilari, durumuUyan, elogoSonucu, faturaToplami, alicidaGecerli, tamamNedeni, varsayilanAralik } from '../domain/iptal'
 import { indir } from './indir'
 import { Modal } from './Modal'
 
 const SAYFA = 100
-const SUZGECLER: Array<[DurumSuzgeci, string]> = [['', 'Hepsi'], ['YOK', 'Durum eklenmedi'], ['IADE_KESILDI', 'İade kesildi'], ['GIB_IPTAL', "GİB'den iptal"]]
+const SUZGECLER: Array<[DurumSuzgeci, string]> = [['', 'Hepsi'], ['BEKLIYOR', 'Bekliyor'], ['TAMAMLANDI', 'Tamamlandı'], ['IADE_KESILDI', 'İade kesildi'], ['GIB_IPTAL', "GİB'den iptal"]]
 const hataMetni = (e: unknown, yoksa: string) => (e instanceof Error && e.message ? e.message : yoksa)
 const bugun = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** İptal edilen e-Faturalar, elle eklenen durumları ve e-Logo'daki iptal kayıtları. */
+/** İptal edilen e-Faturalar, elle eklenen durumları ve e-Logo'daki alıcı yanıtları. */
 export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string; dosyalar: ImportFileRow[]; durumEkleyebilir: boolean }) {
   // Kullanıcı tarih seçene kadar aralık, uygulamada seçili günü izler.
   const [secilen, setSecilen] = useState<{ bas: string; bit: string } | null>(null)
@@ -63,7 +63,7 @@ export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string
   const satirlar = useMemo(() => durumuUyan(liste ?? [], durum), [liste, durum])
   const toplam = useMemo(() => faturaToplami(satirlar), [satirlar])
 
-  const eksik = useMemo(() => iptalKaydiOlmayan(liste ?? []).length, [liste])
+  const gecerli = useMemo(() => alicidaGecerli(liste ?? []).length, [liste])
 
   const degistir = (is: () => void) => {
     is()
@@ -173,9 +173,9 @@ export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string
           {guncel.taninmayan} iptal faturanın numarası e-Fatura ya da e-Arşiv serilerine uymuyor, bu yüzden listede yok.
         </div>
       ) : null}
-      {eksik > 0 ? (
+      {gecerli > 0 ? (
         <div className="netsis-bildirim uyari" role="status">
-          {eksik} fatura satış dosyasında iptal, ama e-Logo'da iptal kaydı yok ve durumu eklenmemiş. Alıcıda hâlâ geçerli olabilir.
+          {gecerli} fatura satış dosyasında iptal, ama alıcı kabul etmiş (ya da süresi geçtiği için kabul edilmiş sayılmış) ve durumu eklenmemiş.
         </div>
       ) : null}
       {liste?.length === 0 ? <p className="netsis-bos">Bu tarihlerde iptal e-Fatura yok.</p> : null}
@@ -244,15 +244,18 @@ export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string
                         </td>
                         <td className="td-num k-tutar">{formatMoney(x.toplam)}</td>
                         <td data-ad="Durum">
-                          {x.durum ? (
+                          {tamamNedeni(x) ? (
                             <>
-                              <span className="netsis-rozet aktarilmis">{DURUM_ADI[x.durum.kod]}</span>
-                              <div className="netsis-alt">
-                                {x.durum.ekleyen}, {formatDateTimeTr(x.durum.zaman)}
-                              </div>
+                              <span className="netsis-rozet aktarilmis">Tamamlandı</span>
+                              <div className="netsis-alt">{tamamNedeni(x)}</div>
+                              {x.durum ? (
+                                <div className="netsis-alt">
+                                  {x.durum.ekleyen}, {formatDateTimeTr(x.durum.zaman)}
+                                </div>
+                              ) : null}
                             </>
                           ) : (
-                            <span className="netsis-rozet uyari">Durum eklenmedi</span>
+                            <span className="netsis-rozet uyari">Bekliyor</span>
                           )}
                         </td>
                         <td data-ad="e-Logo">
@@ -260,9 +263,11 @@ export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string
                         </td>
                         {durumEkleyebilir ? (
                           <td className="netsis-islem k-islem">
-                            <button className="btn btn-secondary" type="button" onClick={() => setSecili(x)}>
-                              {x.durum ? 'Durumu değiştir' : 'Manuel durum ekle'}
-                            </button>
+                            {x.durum || !tamamNedeni(x) ? (
+                              <button className="btn btn-secondary" type="button" onClick={() => setSecili(x)}>
+                                {x.durum ? 'Durumu değiştir' : 'Manuel durum ekle'}
+                              </button>
+                            ) : null}
                           </td>
                         ) : null}
                       </tr>
@@ -304,11 +309,12 @@ export function IptalPage({ tarih, dosyalar, durumEkleyebilir }: { tarih: string
 
 function Elogo({ kayit: e }: { kayit: ElogoKaydi | null }) {
   const s = elogoSonucu(e)
-  if (!e) return <span className="iptal-elogo">{s.metin}</span>
+  if (!e || !s.tur) return <span className="iptal-elogo">{s.metin}</span>
   return (
     <>
       <span className={`netsis-rozet ${s.tur}`}>{s.metin}</span>
-      {e.aciklama ? <div className="netsis-alt">{e.aciklama}</div> : null}
+      {e.iptal && e.aciklama ? <div className="netsis-alt">{e.aciklama}</div> : null}
+      {!e.iptal && (e.ulasmadi || (e.bulundu && e.yanit === null)) && e.durumAciklama ? <div className="netsis-alt">{e.durumAciklama}</div> : null}
       <div className="netsis-alt">
         {e.gun ? `İptal günü ${formatDateTr(e.gun)}` : `Sorgu ${formatDateTimeTr(e.zaman)}`}
       </div>

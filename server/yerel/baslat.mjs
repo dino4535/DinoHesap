@@ -154,6 +154,7 @@ async function ana() {
   if (!fs.existsSync(oturum)) fs.writeFileSync(oturum, crypto.randomBytes(48).toString('hex'))
   ac('Netsis kontrol servisi', 'dotnet', ['aktarim/src/bin/Release/net8.0/aktarim.dll', '--urls', `http://127.0.0.1:${AKTARIM}`, '--Logging:LogLevel:Default=Warning'], kok, {
     AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: '', NETSIS_CANLI_ONAY: '', YEDEK_KLASORU: path.join(kok, 'netsis-yedek'),
+    SURE_DOSYASI: path.join(kok, 'sorgu-sureleri.log'),
     NETSIS_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', NETSIS_SQL_USER: ayar.NETSIS_SQL_USER ?? '', NETSIS_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '',
   })
   ac('Uygulama sunucusu', process.execPath, ['--import', 'tsx', '--import', './yerel/kanca.mjs', 'src/index.ts'], sunucu, {
