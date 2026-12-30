@@ -49,7 +49,7 @@ FROM sys.foreign_keys x JOIN sys.foreign_key_columns k ON k.constraint_object_id
 JOIN sys.tables r ON r.object_id = x.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = r.schema_id
 JOIN sys.columns pc ON pc.object_id = k.parent_object_id AND pc.column_id = k.parent_column_id JOIN sys.columns rc ON rc.object_id = k.referenced_object_id AND rc.column_id = k.referenced_column_id
 ORDER BY s.name, t.name, x.name, k.constraint_column_id`)
-  const kodlar = await sor(`SELECT s.name + '.' + o.name AS ad, o.type_desc AS tur, m.definition AS kod FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.is_ms_shipped = 0 ORDER BY o.create_date, o.name`)
+  const kodlar = (await sor(`SELECT s.name + '.' + o.name AS ad, o.type_desc AS tur, m.definition AS kod FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.is_ms_shipped = 0 ORDER BY o.create_date, o.object_id`)).map((x) => ({ ...x, kod: x.kod.trim() }))
   const [{ harf }] = await sor("SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS NVARCHAR(128)) AS harf")
 
   const grupla = (satirlar, ilk, ek) => {

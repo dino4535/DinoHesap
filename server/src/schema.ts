@@ -1,8 +1,9 @@
 import mssql from 'mssql'
+import { faturaSatiriKur } from './faturaSatiri.js'
 
 /** Uygulamanın kendi veritabanını (DinoHesap) kurar ve günceller. Tekrar çalıştırmak güvenlidir. */
 export async function ensureSchema(pool: mssql.ConnectionPool) {
-  await pool.request().batch(`
+  const r = await pool.request().batch(`
 IF OBJECT_ID('dbo.Users', 'U') IS NULL
 BEGIN
   CREATE TABLE dbo.Users (
@@ -646,29 +647,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_STATUS' AND object
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_INV_SOURCE_DATASET' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE'))
   CREATE INDEX IX_INV_SOURCE_DATASET ON dist2k.FACT_INVOICE (source_file_date, source_depot_code, position_code);
 
-IF OBJECT_ID('dist2k.FACT_INVOICE_LINE', 'U') IS NULL
-BEGIN
-  CREATE TABLE dist2k.FACT_INVOICE_LINE (
-    line_id BIGINT NOT NULL IDENTITY(1,1),
-    invoice_code NVARCHAR(60) NOT NULL,
-    line_no INT NOT NULL,
-    product_code NVARCHAR(20) NOT NULL,
-    quantity FLOAT NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_quantity DEFAULT (0),
-    net_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_net_amount DEFAULT (0),
-    gross_amount DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_gross_amount DEFAULT (0),
-    price DECIMAL(18,4) NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_price DEFAULT (0),
-    availability BIT NOT NULL CONSTRAINT DF_FACT_INVOICE_LINE_availability DEFAULT (1),
-    CONSTRAINT PK_FACT_INVOICE_LINE PRIMARY KEY (line_id),
-    CONSTRAINT UQ_FACT_INVOICE_LINE UNIQUE (invoice_code, line_no),
-    CONSTRAINT FK_LINE_INVOICE FOREIGN KEY (invoice_code) REFERENCES dist2k.FACT_INVOICE(invoice_code),
-    CONSTRAINT FK_LINE_PRODUCT FOREIGN KEY (product_code) REFERENCES dist2k.DIM_PRODUCT(product_code)
-  );
-END
-
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_LINE_INVOICE' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_LINE'))
-  CREATE INDEX IX_LINE_INVOICE ON dist2k.FACT_INVOICE_LINE (invoice_code);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_LINE_PRODUCT' AND object_id = OBJECT_ID('dist2k.FACT_INVOICE_LINE'))
-  CREATE INDEX IX_LINE_PRODUCT ON dist2k.FACT_INVOICE_LINE (product_code);
+-- Fatura satırları: faturaSatiri.ts
 
 IF OBJECT_ID('dist2k.FACT_INVOICE_PAYMENT', 'U') IS NULL
 BEGIN
@@ -722,5 +701,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_DATE' AND object_
   CREATE INDEX IX_COLL_DATE ON dist2k.FACT_COLLECTION (issue_date);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_COLL_DATASET' AND object_id = OBJECT_ID('dist2k.FACT_COLLECTION'))
   CREATE INDEX IX_COLL_DATASET ON dist2k.FACT_COLLECTION (source_file_date, source_depot_code, position_code);
+
+SELECT CASE WHEN OBJECT_ID('dist2k.FATURA_SATIRI', 'U') IS NULL THEN 1 ELSE 0 END AS satirKurulacak;
 `)
+  if (r.recordset?.[0]?.satirKurulacak !== 0) await faturaSatiriKur(pool)
 }

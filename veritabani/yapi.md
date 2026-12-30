@@ -1,6 +1,6 @@
 # Dino Hesap veritabanı
 
-Bu belgeyi `DinoHesap-Yedekle.bat` veritabanının kendisinden üretir. 31 tablo, 260 alan. Kurulum komutları: `yapi.sql`.
+Bu belgeyi `DinoHesap-Yedekle.bat` veritabanının kendisinden üretir. 35 tablo, 289 alan. Kurulum komutları: `yapi.sql`.
 
 ## Kullanıcılar
 
@@ -127,29 +127,29 @@ Faturalar.
 | source_file_name | nvarchar(260) | evet | Kaydın geldiği dosyanın adı |
 | source_file_date | date | evet | Kaydın geldiği dosyanın günü |
 | source_depot_code | nvarchar(32) | evet | Kaydın geldiği depo |
+| invoice_id | int |  | Faturanın kısa numarası; satırlar bununla bağlanır |
 
 - `customer_code` → `dist2k.DIM_CUSTOMER.customer_code`
 - `position_code` → `dist2k.DIM_POSITION.position_code`
+- Aynı `invoice_id` ikinci kez girilemez
 
-### dist2k.FACT_INVOICE_LINE
+### dist2k.FATURA_SATIRI
 
-Fatura satırları.
+Fatura satırları. Fatura ve ürün kodlarıyla okumak için dist2k.FACT_INVOICE_LINE görünümünü kullanın.
 
 | Alan | Tür | Boş olabilir | Açıklama |
 |---|---|---|---|
-| **line_id** (anahtar) | bigint |  | Satır numarası (kayıt) |
-| invoice_code | nvarchar(60) |  | Fatura kodu |
-| line_no | int |  | Faturadaki sırası |
-| product_code | nvarchar(20) |  | Ürün kodu |
+| **invoice_id** (anahtar) | int |  | Faturanın kısa numarası; satırlar bununla bağlanır |
+| **line_no** (anahtar) | smallint |  | Faturadaki sırası |
+| product_id | int |  | Ürünün kısa numarası; satırlar bununla bağlanır |
 | quantity | float |  | Miktar (paket); raporda 10’a bölünüp karton gösterilir |
 | net_amount | decimal(18,4) |  | Net tutar |
 | gross_amount | decimal(18,4) |  | Brüt tutar |
 | price | decimal(18,4) |  | Birim fiyat |
 | availability | bit |  | Dosyadaki AVAILABILITY bilgisi |
 
-- `invoice_code` → `dist2k.FACT_INVOICE.invoice_code`
-- `product_code` → `dist2k.DIM_PRODUCT.product_code`
-- Aynı `invoice_code + line_no` ikinci kez girilemez
+- `invoice_id` → `dist2k.FACT_INVOICE.invoice_id`
+- `product_id` → `dist2k.DIM_PRODUCT.product_id`
 
 ### dist2k.FACT_INVOICE_PAYMENT
 
@@ -214,6 +214,9 @@ Müşteriler.
 | **product_code** (anahtar) | nvarchar(20) |  | Ürün kodu |
 | sequence_no | int |  | Listeleme sırası |
 | description | nvarchar(100) |  | Ürün adı |
+| product_id | int |  | Ürünün kısa numarası; satırlar bununla bağlanır |
+
+- Aynı `product_id` ikinci kez girilemez
 
 ### dist2k.DIM_POSITION
 
@@ -482,6 +485,66 @@ Gönderimin içindeki pozisyon günleri.
 
 - `GonderimId` → `dbo.LoomisGonderim.Id`
 - Aynı `FileDate + DepotCode + PositionCode` ikinci kez girilemez (yalnızca `([Iptal]=(0))` olanlarda)
+
+## İptal e-Faturalar
+
+### dbo.IptalFaturaDurum
+
+İptal e-Faturaya elle eklenen durum. Geçmiş silinmez, geçerli olan en son satırdır.
+
+| Alan | Tür | Boş olabilir | Açıklama |
+|---|---|---|---|
+| **Id** (anahtar) | int |  | Sıra numarası |
+| FaturaNo | nvarchar(64) |  | Resmî fatura numarası |
+| Durum | varchar(20) | evet | IADE_KESILDI: faturaya iade kesildi, GIB_IPTAL: GİB üzerinden iptal edildi, boş: durum kaldırıldı |
+| Ekleyen | nvarchar(64) |  | Ekleyen kullanıcı |
+| Zaman | datetime2(0) |  | Ekleme zamanı (UTC) |
+
+### dbo.IptalFaturaElogo
+
+Faturanın son e-Logo sorgusundaki durumu: alıcının yanıtı ve varsa iptal bilgisi.
+
+| Alan | Tür | Boş olabilir | Açıklama |
+|---|---|---|---|
+| **FaturaNo** (anahtar) | nvarchar(64) |  | Resmî fatura numarası |
+| Iptal | bit |  | 1: e-Logo’da iptal edilmiş, 0: değil |
+| Ettn | nvarchar(64) | evet | Faturanın ETTN’si |
+| Neden | tinyint | evet | 1: KEP, 2: noter, 3: GİB Portal |
+| Aciklama | nvarchar(400) | evet | e-Logo’daki açıklama |
+| IptalGunu | date | evet | İptal günü |
+| Sorgulayan | nvarchar(64) |  | Sorgulayan kullanıcı |
+| Zaman | datetime2(0) |  | Sorgu zamanı (UTC) |
+| Bulundu | bit | evet | 1: e-Logo’da var, 0: yok, boş: alıcı yanıtı henüz sorulmadı |
+| Yanit | tinyint | evet | Alıcının yanıtı. 0: yok, 1: kabul, 2: red, 3: 8 gün geçtiği için otomatik kabul, 4: iade edilmiş ya da temel fatura, boş: öğrenilemedi |
+| BelgeKodu | int | evet | GİB durum kodu (1300: tamamlandı) |
+| BelgeAciklama | nvarchar(400) | evet | GİB durum açıklaması ya da yanıtın öğrenilememe nedeni |
+
+## Fatura Kontrol
+
+### dbo.ElogoBelge
+
+e-Logo’dan öğrenilen giden e-Fatura ve e-Arşiv belgeleri.
+
+| Alan | Tür | Boş olabilir | Açıklama |
+|---|---|---|---|
+| **Ettn** (anahtar) | nvarchar(64) |  | Belgenin ETTN’si |
+| FaturaNo | nvarchar(64) |  | Resmî fatura numarası |
+| Tur | varchar(10) |  | E_FATURA ya da E_ARSIV |
+| Gun | date |  | Belge günü |
+| Kod | int | evet | e-Logo durum kodu (1300: tamamlandı) |
+| Aciklama | nvarchar(400) | evet | Durum açıklaması |
+| Iptal | bit |  | 1 ise e-Logo’da iptal |
+| Zaman | datetime2(0) |  | Son sorgu zamanı (UTC) |
+
+### dbo.ElogoTarama
+
+Hangi günün belgeleri e-Logo’dan ne zaman tarandı.
+
+| Alan | Tür | Boş olabilir | Açıklama |
+|---|---|---|---|
+| **Gun** (anahtar) | date |  | Taranan gün |
+| Belge | int |  | O günün e-Logo’daki belge sayısı |
+| Zaman | datetime2(0) |  | Taramanın bittiği an (UTC) |
 
 ## Ayar ve kayıt
 

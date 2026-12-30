@@ -196,8 +196,8 @@ LEFT JOIN dbo.Mutabakat m WITH (UPDLOCK, HOLDLOCK) ON m.SourceFileDate = @Tarih 
     const eskiFatura = await faturaImzalari(t, a)
     const eskiTahsilat = await tahsilatKodlari(t, a)
     await istek(t, a).query(`
-DELETE l FROM dist2k.FACT_INVOICE_LINE l JOIN dist2k.FACT_INVOICE i ON i.invoice_code = l.invoice_code
-WHERE i.source_file_date = @Tarih AND i.source_depot_code = @Depo AND i.position_code = @Pozisyon;
+DELETE FROM dist2k.FACT_INVOICE_LINE WHERE invoice_code IN (SELECT i.invoice_code FROM dist2k.FACT_INVOICE i
+WHERE i.source_file_date = @Tarih AND i.source_depot_code = @Depo AND i.position_code = @Pozisyon);
 DELETE p FROM dist2k.FACT_INVOICE_PAYMENT p JOIN dist2k.FACT_INVOICE i ON i.invoice_code = p.invoice_code
 WHERE i.source_file_date = @Tarih AND i.source_depot_code = @Depo AND i.position_code = @Pozisyon;
 DELETE FROM dist2k.FACT_COLLECTION WHERE source_file_date = @Tarih AND source_depot_code = @Depo AND position_code = @Pozisyon;

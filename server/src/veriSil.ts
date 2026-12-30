@@ -59,7 +59,7 @@ ELSE BEGIN
   DELETE e FROM dbo.AllocationEdits e
   WHERE (e.EntityType = 'invoice' AND EXISTS (SELECT 1 FROM @Fatura s WHERE s.Kod = e.EntityKey))
      OR (e.EntityType = 'payment' AND EXISTS (SELECT 1 FROM @Tahsilat s WHERE s.Kod = e.EntityKey));
-  DELETE l FROM dist2k.FACT_INVOICE_LINE l JOIN @Fatura s ON s.Kod = l.invoice_code;
+  DELETE FROM dist2k.FACT_INVOICE_LINE WHERE invoice_code IN (SELECT Kod FROM @Fatura);
   DELETE o FROM dist2k.FACT_INVOICE_PAYMENT o JOIN @Fatura s ON s.Kod = o.invoice_code;
   DELETE c FROM dist2k.FACT_COLLECTION c JOIN @Tahsilat s ON s.Kod = c.collection_code;
   SET @nTahsilat = @@ROWCOUNT;

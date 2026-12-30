@@ -1,4 +1,5 @@
 import mssql from 'mssql'
+import { satirlariYaz, type FaturaSatiri } from './faturaSatiri.js'
 import { safeDate, toNumberFlexible, toNumberOrUndef, toStringOrUndef, type Db } from './ortak.js'
 
 export type SalesFileMeta = { fileName: string; fileDate?: string; depotCode?: string }
@@ -293,15 +294,7 @@ VALUES (
   state.knownInvoices.add(invoiceCode.slice(0, 60))
 
   await pool.request().input('InvoiceCode', mssql.NVarChar(60), invoiceCode.slice(0, 60)).query('DELETE FROM dist2k.FACT_INVOICE_LINE WHERE invoice_code = @InvoiceCode')
-  const invoiceLineRows: Array<{
-    lineNo: number
-    productCode: string
-    quantity: number
-    netAmount: number
-    grossAmount: number
-    price: number
-    availability: boolean
-  }> = []
+  const invoiceLineRows: FaturaSatiri[] = []
   let lineNo = 1
   for (const d of Array.isArray(inv.DETAILS) ? (inv.DETAILS as RawInvoiceDetail[]) : []) {
     if (!d || typeof d !== 'object') continue
@@ -322,22 +315,7 @@ VALUES (
     })
     lineNo += 1
   }
-  if (invoiceLineRows.length > 0) {
-    const lineTable = new mssql.Table('dist2k.FACT_INVOICE_LINE')
-    lineTable.create = false
-    lineTable.columns.add('invoice_code', mssql.NVarChar(60), { nullable: false })
-    lineTable.columns.add('line_no', mssql.Int, { nullable: false })
-    lineTable.columns.add('product_code', mssql.NVarChar(20), { nullable: false })
-    lineTable.columns.add('quantity', mssql.Float, { nullable: false })
-    lineTable.columns.add('net_amount', mssql.Decimal(18, 4), { nullable: false })
-    lineTable.columns.add('gross_amount', mssql.Decimal(18, 4), { nullable: false })
-    lineTable.columns.add('price', mssql.Decimal(18, 4), { nullable: false })
-    lineTable.columns.add('availability', mssql.Bit, { nullable: false })
-    for (const row of invoiceLineRows) {
-      lineTable.rows.add(invoiceCode.slice(0, 60), row.lineNo, row.productCode, row.quantity, row.netAmount, row.grossAmount, row.price, row.availability)
-    }
-    await pool.request().bulk(lineTable)
-  }
+  await satirlariYaz(pool, invoiceCode.slice(0, 60), invoiceLineRows)
 
   await pool.request().input('InvoiceCode', mssql.NVarChar(60), invoiceCode.slice(0, 60)).query('DELETE FROM dist2k.FACT_INVOICE_PAYMENT WHERE invoice_code = @InvoiceCode')
   const paymentRows: Array<{

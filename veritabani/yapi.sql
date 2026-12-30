@@ -38,6 +38,30 @@ CREATE TABLE [dbo].[DepotCashDeviceSettings] (
 )
 GO
 
+CREATE TABLE [dbo].[ElogoBelge] (
+  [Ettn] nvarchar(64) NOT NULL,
+  [FaturaNo] nvarchar(64) NOT NULL,
+  [Tur] varchar(10) NOT NULL,
+  [Gun] date NOT NULL,
+  [Kod] int NULL,
+  [Aciklama] nvarchar(400) NULL,
+  [Iptal] bit NOT NULL,
+  [Zaman] datetime2(0) NOT NULL CONSTRAINT [DF_ElogoBelge_Zaman] DEFAULT (sysutcdatetime()),
+  CONSTRAINT [PK_ElogoBelge] PRIMARY KEY CLUSTERED ([Ettn])
+)
+GO
+
+CREATE NONCLUSTERED INDEX [IX_ElogoBelge_FaturaNo] ON [dbo].[ElogoBelge] ([FaturaNo]) INCLUDE ([Kod], [Aciklama], [Iptal], [Zaman])
+GO
+
+CREATE TABLE [dbo].[ElogoTarama] (
+  [Gun] date NOT NULL,
+  [Belge] int NOT NULL,
+  [Zaman] datetime2(0) NOT NULL CONSTRAINT [DF_ElogoTarama_Zaman] DEFAULT (sysutcdatetime()),
+  CONSTRAINT [PK_ElogoTarama] PRIMARY KEY CLUSTERED ([Gun])
+)
+GO
+
 CREATE TABLE [dbo].[ImportFiles] (
   [Id] int IDENTITY(1,1) NOT NULL,
   [FileName] nvarchar(260) NOT NULL,
@@ -62,6 +86,36 @@ CREATE TABLE [dbo].[InvoiceAllocations] (
   [UpdatedBy] nvarchar(64) NULL,
   [UpdatedAt] datetime2(0) NOT NULL CONSTRAINT [DF_InvoiceAllocations_UpdatedAt] DEFAULT (sysutcdatetime()),
   PRIMARY KEY CLUSTERED ([InvoiceCode])
+)
+GO
+
+CREATE TABLE [dbo].[IptalFaturaDurum] (
+  [Id] int IDENTITY(1,1) NOT NULL,
+  [FaturaNo] nvarchar(64) NOT NULL,
+  [Durum] varchar(20) NULL,
+  [Ekleyen] nvarchar(64) NOT NULL,
+  [Zaman] datetime2(0) NOT NULL CONSTRAINT [DF_IptalFaturaDurum_Zaman] DEFAULT (sysutcdatetime()),
+  CONSTRAINT [PK_IptalFaturaDurum] PRIMARY KEY CLUSTERED ([Id])
+)
+GO
+
+CREATE NONCLUSTERED INDEX [IX_IptalFaturaDurum_FaturaNo] ON [dbo].[IptalFaturaDurum] ([FaturaNo], [Id])
+GO
+
+CREATE TABLE [dbo].[IptalFaturaElogo] (
+  [FaturaNo] nvarchar(64) NOT NULL,
+  [Iptal] bit NOT NULL,
+  [Ettn] nvarchar(64) NULL,
+  [Neden] tinyint NULL,
+  [Aciklama] nvarchar(400) NULL,
+  [IptalGunu] date NULL,
+  [Sorgulayan] nvarchar(64) NOT NULL,
+  [Zaman] datetime2(0) NOT NULL CONSTRAINT [DF_IptalFaturaElogo_Zaman] DEFAULT (sysutcdatetime()),
+  [Bulundu] bit NULL,
+  [Yanit] tinyint NULL,
+  [BelgeKodu] int NULL,
+  [BelgeAciklama] nvarchar(400) NULL,
+  CONSTRAINT [PK_IptalFaturaElogo] PRIMARY KEY CLUSTERED ([FaturaNo])
 )
 GO
 
@@ -364,7 +418,9 @@ CREATE TABLE [dist2k].[DIM_PRODUCT] (
   [product_code] nvarchar(20) NOT NULL,
   [sequence_no] int NOT NULL,
   [description] nvarchar(100) NOT NULL,
-  CONSTRAINT [PK_DIM_PRODUCT] PRIMARY KEY CLUSTERED ([product_code])
+  [product_id] int IDENTITY(1,1) NOT NULL,
+  CONSTRAINT [PK_DIM_PRODUCT] PRIMARY KEY CLUSTERED ([product_code]),
+  CONSTRAINT [UQ_DIM_PRODUCT_ID] UNIQUE NONCLUSTERED ([product_id])
 )
 GO
 
@@ -414,7 +470,9 @@ CREATE TABLE [dist2k].[FACT_INVOICE] (
   [source_file_name] nvarchar(260) NULL,
   [source_file_date] date NULL,
   [source_depot_code] nvarchar(32) NULL,
-  CONSTRAINT [PK_FACT_INVOICE] PRIMARY KEY CLUSTERED ([invoice_code])
+  [invoice_id] int IDENTITY(1,1) NOT NULL,
+  CONSTRAINT [PK_FACT_INVOICE] PRIMARY KEY CLUSTERED ([invoice_code]),
+  CONSTRAINT [UQ_FACT_INVOICE_ID] UNIQUE NONCLUSTERED ([invoice_id])
 )
 GO
 
@@ -431,27 +489,6 @@ CREATE NONCLUSTERED INDEX [IX_INV_SOURCE_DATASET] ON [dist2k].[FACT_INVOICE] ([s
 GO
 
 CREATE NONCLUSTERED INDEX [IX_INV_STATUS] ON [dist2k].[FACT_INVOICE] ([status])
-GO
-
-CREATE TABLE [dist2k].[FACT_INVOICE_LINE] (
-  [line_id] bigint IDENTITY(1,1) NOT NULL,
-  [invoice_code] nvarchar(60) NOT NULL,
-  [line_no] int NOT NULL,
-  [product_code] nvarchar(20) NOT NULL,
-  [quantity] float NOT NULL CONSTRAINT [DF_FACT_INVOICE_LINE_quantity] DEFAULT ((0)),
-  [net_amount] decimal(18,4) NOT NULL CONSTRAINT [DF_FACT_INVOICE_LINE_net_amount] DEFAULT ((0)),
-  [gross_amount] decimal(18,4) NOT NULL CONSTRAINT [DF_FACT_INVOICE_LINE_gross_amount] DEFAULT ((0)),
-  [price] decimal(18,4) NOT NULL CONSTRAINT [DF_FACT_INVOICE_LINE_price] DEFAULT ((0)),
-  [availability] bit NOT NULL CONSTRAINT [DF_FACT_INVOICE_LINE_availability] DEFAULT ((1)),
-  CONSTRAINT [PK_FACT_INVOICE_LINE] PRIMARY KEY CLUSTERED ([line_id]),
-  CONSTRAINT [UQ_FACT_INVOICE_LINE] UNIQUE NONCLUSTERED ([invoice_code], [line_no])
-)
-GO
-
-CREATE NONCLUSTERED INDEX [IX_LINE_INVOICE] ON [dist2k].[FACT_INVOICE_LINE] ([invoice_code])
-GO
-
-CREATE NONCLUSTERED INDEX [IX_LINE_PRODUCT] ON [dist2k].[FACT_INVOICE_LINE] ([product_code])
 GO
 
 CREATE TABLE [dist2k].[FACT_INVOICE_PAYMENT] (
@@ -476,6 +513,19 @@ GO
 CREATE NONCLUSTERED INDEX [IX_FACT_INVOICE_PAYMENT_INVOICE] ON [dist2k].[FACT_INVOICE_PAYMENT] ([invoice_code])
 GO
 
+CREATE TABLE [dist2k].[FATURA_SATIRI] (
+  [invoice_id] int NOT NULL,
+  [line_no] smallint NOT NULL,
+  [product_id] int NOT NULL,
+  [quantity] float NOT NULL,
+  [net_amount] decimal(18,4) NOT NULL,
+  [gross_amount] decimal(18,4) NOT NULL,
+  [price] decimal(18,4) NOT NULL,
+  [availability] bit NOT NULL,
+  CONSTRAINT [PK_FATURA_SATIRI] PRIMARY KEY CLUSTERED ([invoice_id], [line_no])
+)
+GO
+
 ALTER TABLE [dbo].[LoomisGonderimSatir] ADD CONSTRAINT [FK_LoomisSatir_Gonderim] FOREIGN KEY ([GonderimId]) REFERENCES [dbo].[LoomisGonderim] ([Id])
 GO
 
@@ -494,11 +544,34 @@ GO
 ALTER TABLE [dist2k].[FACT_INVOICE] ADD CONSTRAINT [FK_INV_POSITION] FOREIGN KEY ([position_code]) REFERENCES [dist2k].[DIM_POSITION] ([position_code])
 GO
 
-ALTER TABLE [dist2k].[FACT_INVOICE_LINE] ADD CONSTRAINT [FK_LINE_INVOICE] FOREIGN KEY ([invoice_code]) REFERENCES [dist2k].[FACT_INVOICE] ([invoice_code])
-GO
-
-ALTER TABLE [dist2k].[FACT_INVOICE_LINE] ADD CONSTRAINT [FK_LINE_PRODUCT] FOREIGN KEY ([product_code]) REFERENCES [dist2k].[DIM_PRODUCT] ([product_code])
-GO
-
 ALTER TABLE [dist2k].[FACT_INVOICE_PAYMENT] ADD CONSTRAINT [FK_PAY_INVOICE] FOREIGN KEY ([invoice_code]) REFERENCES [dist2k].[FACT_INVOICE] ([invoice_code])
+GO
+
+ALTER TABLE [dist2k].[FATURA_SATIRI] ADD CONSTRAINT [FK_FATURA_SATIRI_FATURA] FOREIGN KEY ([invoice_id]) REFERENCES [dist2k].[FACT_INVOICE] ([invoice_id])
+GO
+
+ALTER TABLE [dist2k].[FATURA_SATIRI] ADD CONSTRAINT [FK_FATURA_SATIRI_URUN] FOREIGN KEY ([product_id]) REFERENCES [dist2k].[DIM_PRODUCT] ([product_id])
+GO
+
+CREATE VIEW dist2k.FACT_INVOICE_LINE AS
+SELECT f.invoice_code, CAST(s.line_no AS INT) AS line_no, u.product_code, s.quantity, s.net_amount, s.gross_amount, s.price, s.availability
+FROM dist2k.FATURA_SATIRI s JOIN dist2k.FACT_INVOICE f ON f.invoice_id = s.invoice_id JOIN dist2k.DIM_PRODUCT u ON u.product_id = s.product_id
+GO
+
+CREATE TRIGGER dist2k.FACT_INVOICE_LINE_EKLE ON dist2k.FACT_INVOICE_LINE INSTEAD OF INSERT AS
+BEGIN
+  SET NOCOUNT ON;
+  DECLARE @n INT = (SELECT COUNT(*) FROM inserted);
+  INSERT dist2k.FATURA_SATIRI (invoice_id, line_no, product_id, quantity, net_amount, gross_amount, price, availability)
+  SELECT f.invoice_id, i.line_no, u.product_id, i.quantity, i.net_amount, i.gross_amount, i.price, i.availability
+  FROM inserted i JOIN dist2k.FACT_INVOICE f ON f.invoice_code = i.invoice_code JOIN dist2k.DIM_PRODUCT u ON u.product_code = i.product_code;
+  IF @@ROWCOUNT <> @n THROW 50420, N'Faturası ya da ürünü kayıtlı olmayan satır yazılamaz.', 1;
+END
+GO
+
+CREATE TRIGGER dist2k.FACT_INVOICE_LINE_SIL ON dist2k.FACT_INVOICE_LINE INSTEAD OF DELETE AS
+BEGIN
+  SET NOCOUNT ON;
+  DELETE s FROM dist2k.FATURA_SATIRI s JOIN dist2k.FACT_INVOICE f ON f.invoice_id = s.invoice_id JOIN deleted d ON d.invoice_code = f.invoice_code AND d.line_no = s.line_no;
+END
 GO
