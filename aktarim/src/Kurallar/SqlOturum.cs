@@ -348,8 +348,10 @@ namespace DinoAktarim
             var net = f.BeklenenToplam - f.BeklenenKdv; var brut = net + f.IskontoTutari;
             var kdvDahilBrut = f.Kalemler.Sum(k => Math.Round(k.Miktar * k.Fiyat, 2));
 
-            Ekle("TBLFATUIRS", ("SUBE_KODU", sube), ("FTIRSIP", "1"), ("FATIRS_NO", f.No), ("CARI_KODU", f.CariKod), ("TARIH", t), ("TIPI", f.Kapali ? 1 : 2), ("BRUTTUTAR", brut), ("SAT_ISKT", f.IskontoTutari), ("MFAZ_ISKT", 0),
-                ("GEN_ISK1T", 0), ("GEN_ISK2T", 0), ("GEN_ISK3T", 0), ("GEN_ISK1O", 0), ("GEN_ISK2O", 0), ("GEN_ISK3O", 0), ("KDV", f.BeklenenKdv), ("FAT_ALTM1", 0),
+            // İskonto resmî faturada (UBL) belge düzeyindedir ve KDV dahil brüt tutar üzerinden hesaplanır; Netsis'te genel iskonto 1'dir.
+            var kdvliBrut = f.BeklenenToplam + f.IskontoTutari; var iskontoOrani = kdvliBrut > 0 ? Math.Round(f.IskontoTutari * 100 / kdvliBrut, 8) : 0;
+            Ekle("TBLFATUIRS", ("SUBE_KODU", sube), ("FTIRSIP", "1"), ("FATIRS_NO", f.No), ("CARI_KODU", f.CariKod), ("TARIH", t), ("TIPI", f.Kapali ? 1 : 2), ("BRUTTUTAR", brut), ("SAT_ISKT", 0), ("MFAZ_ISKT", 0),
+                ("GEN_ISK1T", f.IskontoTutari), ("GEN_ISK2T", 0), ("GEN_ISK3T", 0), ("GEN_ISK1O", iskontoOrani), ("GEN_ISK2O", 0), ("GEN_ISK3O", 0), ("KDV", f.BeklenenKdv), ("FAT_ALTM1", 0),
                 ("FAT_ALTM2", 0), ("ACIKLAMA", "SATIS"), ("ODEMEGUNU", f.VadeGun), ("ODEMETARIHI", f.Vade), ("KDV_DAHILMI", "E"), ("FATKALEM_ADEDI", f.Kalemler.Count), ("SIPARIS_TEST", t), ("TOPLAM_MIK", 0), ("TOPDEPO", 0),
                 ("SIRANO", 0), ("KDV_DAHIL_BRUT_TOP", kdvDahilBrut), ("KDV_TENZIL", 0), ("MALFAZLASIKDVSI", 0), ("GENELTOPLAM", f.BeklenenToplam), ("YUVARLAMA", 0), ("PLA_KODU", f.Plasiyer), ("DOVIZTIP", 0), ("DOVIZTUT", 0),
                 ("KS_KODU", f.KasaKodu), ("BAG_TUTAR", 0), ("F_YEDEK3", 0), ("F_YEDEK4", 0), ("F_YEDEK5", 0), ("C_YEDEK6", "X"), ("B_YEDEK7", 0), ("I_YEDEK8", 0), ("L_YEDEK9", 0), ("D_YEDEK10", t), ("PROJE_KODU", _s.Proje),
@@ -368,9 +370,9 @@ namespace DinoAktarim
                 // Satırlar 8, 4, 2, 1'lik gruplarla gider: az gidiş geliş, SQL Server'da az sayıda farklı komut.
                 if (grup == 0) { var kalan = f.Kalemler.Count - sira; grup = kalan >= 8 ? 8 : kalan >= 4 ? 4 : kalan >= 2 ? 2 : 1; if (efatura) SatirEkle("DECLARE @kimlik int;"); }
                 sira++;
-                // Netsis satır iskontosu yüzdesini 10000'e bölerek tutar: %2,04 → 0,000204
+                // Net fiyat iskonto düşülmüş yazılır; satır iskontosu alanı boş kalır.
                 Ekle("TBLSTHAR", ("STOK_KODU", k.StokKodu), ("FISNO", f.No), ("STHAR_GCMIK", k.Miktar), ("STHAR_GCMIK2", k.PerakendeFiyat), ("CEVRIM", 0), ("STHAR_GCKOD", "C"), ("STHAR_TARIH", t),
-                    ("STHAR_NF", Kurallar.NetFiyat(k, f.KdvOrani)), ("STHAR_BF", k.Fiyat), ("STHAR_IAF", 0), ("STHAR_KDV", f.KdvOrani), ("DEPO_KODU", f.Depo), ("STHAR_ACIKLAMA", f.CariKod), ("STHAR_SATISK", Math.Round(k.IskontoYuzde / 10000, 8)),
+                    ("STHAR_NF", Kurallar.NetFiyat(k, f.KdvOrani)), ("STHAR_BF", k.Fiyat), ("STHAR_IAF", 0), ("STHAR_KDV", f.KdvOrani), ("DEPO_KODU", f.Depo), ("STHAR_ACIKLAMA", f.CariKod), ("STHAR_SATISK", 0),
                     ("STHAR_MALFISK", 0), ("STHAR_FTIRSIP", "1"), ("STHAR_SATISK2", 0), ("LISTE_FIAT", 1), ("STHAR_HTUR", f.Kapali ? "I" : "J"), ("STHAR_DOVTIP", 0), ("PROMASYON_KODU", 0), ("STHAR_DOVFIAT", 0),
                     ("STHAR_ODEGUN", f.VadeGun), ("STRA_SATISK3", 0), ("STRA_SATISK4", 0), ("STRA_SATISK5", 0), ("STRA_SATISK6", 0), ("STHAR_BGTIP", "F"), ("STHAR_CARIKOD", f.CariKod), ("PLASIYER_KODU", f.Plasiyer),
                     ("REDMIK", 0), ("REDNEDEN", 0), ("SIRA", sira), ("STRA_SIPKONT", 0), ("FIRMA_DOVTIP", 0), ("FIRMA_DOVTUT", 0), ("FIRMA_DOVMAL", 0), ("ECZA_FAT_TIP", 0), ("OLCUBR", 1), ("VADE_TARIHI", f.Vade),

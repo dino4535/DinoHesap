@@ -317,11 +317,11 @@ public class SqlTestleri : IDisposable
         Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLMUHMAS WHERE YIL_KODU=2027 AND AY_KODU=1")); Assert.Equal(4, Oku("SELECT COUNT(*) FROM TBLMUHFIS WHERE YIL_KODU=2027 AND AY_KODU=1"));
     }
     [Fact]
-    public void Iskonto_satirlara_yazilir_basliktaki_genel_iskonto_bos_kalir()
+    public void Iskonto_genel_iskonto_1e_yazilir_satirda_yalniz_net_fiyata_islenir()
     {
         var f = F(); f.IskontoTutari = 25.33m; f.BeklenenToplam = 1216.17m; f.Kalemler[0].IskontoTutari = 25.33m; _n.FaturaIsle(f, true);
-        Assert.Equal(0.00020403m, Oku("SELECT STHAR_SATISK FROM TBLSTHAR")); Assert.Equal(124.15m, Oku("SELECT STHAR_BF FROM TBLSTHAR")); Assert.Equal(99.9503m, Math.Round(Oku("SELECT STHAR_NF FROM TBLSTHAR"), 4)); Assert.Equal(999.50m, Math.Round(Oku("SELECT SUM(STHAR_NF*STHAR_GCMIK) FROM TBLSTHAR"), 2));
-        Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS WHERE SAT_ISKT=25.33 AND GEN_ISK1T=0 AND GEN_ISK1O=0 AND BRUTTUTAR=1024.83 AND GENELTOPLAM=1216.17")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001' AND BA='2'"));
+        Assert.Equal(0, Oku("SELECT STHAR_SATISK FROM TBLSTHAR")); Assert.Equal(124.15m, Oku("SELECT STHAR_BF FROM TBLSTHAR")); Assert.Equal(99.9503m, Math.Round(Oku("SELECT STHAR_NF FROM TBLSTHAR"), 4)); Assert.Equal(999.50m, Math.Round(Oku("SELECT SUM(STHAR_NF*STHAR_GCMIK) FROM TBLSTHAR"), 2));
+        Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS WHERE SAT_ISKT=0 AND GEN_ISK1T=25.33 AND GEN_ISK1O=2.04027386 AND BRUTTUTAR=1024.83 AND GENELTOPLAM=1216.17")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001' AND BA='2'"));
         Assert.Equal(199.90m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0003'")); Assert.Equal(16.77m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='391-02-01-0004'"));
         Assert.Equal(25.33m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='611-01' AND BA='1'")); Assert.Equal(0, Oku("SELECT SUM(CASE BA WHEN '1' THEN TUTAR ELSE -TUTAR END) FROM TBLMUHFIS")); Assert.Equal(5, Satir("TBLMUHFIS"));
     }

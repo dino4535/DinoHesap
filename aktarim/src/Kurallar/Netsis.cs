@@ -8,7 +8,6 @@ namespace DinoAktarim
         public string StokKodu; public decimal Miktar, Fiyat, PerakendeFiyat;
         /// <summary>Satırın KDV dahil iskonto tutarı.</summary>
         public decimal IskontoTutari;
-        public decimal IskontoYuzde => Miktar * Fiyat > 0 ? IskontoTutari * 100 / (Miktar * Fiyat) : 0;
     }
 
     public class NetsisFatura
