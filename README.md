@@ -16,7 +16,8 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 - **Şifre unutulursa** `DinoHesap-Sifre-Yenile.bat` dosyasına çift tıklayın: kullanıcıyı seçip yeni şifreyi yazarsınız. Başka hiçbir veri değişmez, uygulama açıkken de çalışır (yalnızca bu bilgisayardaki kurulum için).
 - **Yedek ve veritabanı yapısı:** `DinoHesap-Yedekle.bat` dosyasına çift tıklayın (uygulama açık olabilir). `veritabani` klasörüne yapıyı (`yapi.sql`), Türkçe açıklamalı belgeyi (`yapi.md`) ve `yedek` alt klasörüne verilerle birlikte tam yedeği (`.bak`) yazar. Yedekler gerçek müşteri verisi içerir, git'e girmez.
-- **Yedekten dönme** (şimdiki veriler yedektekilerle değişir, önce yeni bir yedek alın): uygulamayı kapatın; SSMS ile `(localdb)\DinoHesap` sunucusuna bağlanıp Veritabanları > Geri Yükle > Aygıt bölümünden `.bak` dosyasını seçin, hedefe `DinoHesap` yazıp Seçenekler'de "Var olan veritabanının üzerine yaz"ı işaretleyin.
+- **Yedek alma ve geri dönme (uygulamadan):** Yönetim > Yedekler bölümünde Admin yedek alır ya da bir yedeğe döner. Geri dönmeden önce şimdiki hâlin yedeği kendiliğinden alınır; dönülemezse veriler önceki hâline getirilir. BAT ile alınan yedekler de aynı listede görünür. Netsis'teki kayıtlar değişmez.
+- **Uygulama hiç açılmıyorsa** yedekten SSMS ile dönülür: uygulamayı kapatın, `(localdb)\DinoHesap` sunucusuna bağlanıp Veritabanları > Geri Yükle > Aygıt bölümünden `.bak` dosyasını seçin, hedefe `DinoHesap` yazıp Seçenekler'de "Var olan veritabanının üzerine yaz"ı işaretleyin.
 
 ## Kurulum (Ubuntu, Docker)
 Ubuntu 22.04 ya da üstü, internet bağlantısı ve erişilebilen bir SQL Server yeterlidir. Sunucuda tek komut:

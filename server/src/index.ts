@@ -27,6 +27,7 @@ import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
 import { AKTARILMIS_MESAJI, LOOMIS_HESAP_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
+import { yedekKapisi, yedekUclari } from './yedekUclar.js'
 import { silinecekler, veriSil, type SilmeKapsami } from './veriSil.js'
 import { buildPositionSkeleton, importFile, normalizeDepotCode } from './yukleme.js'
 import type { ImportPositionProgress, ImportResultFile, RawSalesFile } from './satisKayit.js'
@@ -797,11 +798,14 @@ const sqlSifreleme = (ad: string, encrypt: boolean, trustServerCertificate: bool
 })
 
 let poolPromise: Promise<mssql.ConnectionPool> | null = null
+/** Yedeğe geri dönülürken veritabanına yeni bağlantı açılmaz. */
+let havuzKapali = false
 let cariPoolPromise: Promise<mssql.ConnectionPool> | null = null
 let cariPoolAdi = ''
 let ismsPoolPromise: Promise<mssql.ConnectionPool> | null = null
 
 function getPool() {
+  if (havuzKapali) throw new Error('Veritabanı yedeğe geri döndürülüyor')
   if (!poolPromise) {
     if (/^hesapkapatma$/i.test(env.sqlDatabase.trim())) {
       throw new Error(
@@ -811,13 +815,18 @@ function getPool() {
     if (!env.sqlServer || !env.sqlUser || !env.sqlPassword || !env.sqlDatabase) {
       throw new Error('SQL bağlantı env değişkenleri eksik: SQL_SERVER, SQL_USER, SQL_PASSWORD, SQL_DATABASE')
     }
-    poolPromise = new mssql.ConnectionPool({
+    const yeni = new mssql.ConnectionPool({
       ...sqlAdresi(env.sqlServer, env.sqlPort),
       user: env.sqlUser,
       password: env.sqlPassword,
       database: env.sqlDatabase,
       options: sqlSifreleme(env.sqlServer, env.sqlEncrypt, env.sqlTrustServerCertificate),
     }).connect()
+    poolPromise = yeni
+    // Bağlantı kurulamazsa sonraki istek yeniden denesin.
+    yeni.catch(() => {
+      if (poolPromise === yeni) poolPromise = null
+    })
   }
   return poolPromise
 }
@@ -1396,6 +1405,8 @@ app.use(
 )
 app.use(express.json({ limit: '2mb' }))
 
+const yedekKapi = yedekKapisi()
+app.use('/api', yedekKapi.kapi)
 app.use('/api', async (req, res, next) => {
   // İstemcinin gönderdiği kimlik bilgisine asla güvenme.
   delete req.headers['x-user']
@@ -5982,6 +5993,38 @@ const rolSor = async (pool: mssql.ConnectionPool, userName: string) => {
 nakitUclari(app, { havuz: havuzVeSema, rol: rolSor })
 iptalUclari(app, { havuz: havuzVeSema, rol: rolSor })
 faturaKontrolUclari(app, { havuz: havuzVeSema, rol: rolSor })
+const YEDEK_SURESI = 30 * 60_000
+yedekUclari(app, yedekKapi.durum, {
+  veritabani: env.sqlDatabase.trim(),
+  klasor: process.env.YEDEK_DIZINI ?? '',
+  havuz: havuzVeSema,
+  yonetici: requireAdminUser,
+  anaAc: async () => {
+    const ana = await new mssql.ConnectionPool({
+      ...sqlAdresi(env.sqlServer, env.sqlPort),
+      user: env.sqlUser,
+      password: env.sqlPassword,
+      database: 'master',
+      requestTimeout: YEDEK_SURESI,
+      pool: { max: 1, min: 0 },
+      options: sqlSifreleme(env.sqlServer, env.sqlEncrypt, env.sqlTrustServerCertificate),
+    }).connect()
+    // Yereldeki sürücü süreyi bağlantı ayarından almaz.
+    ;(ana as unknown as { config: { requestTimeout: number } }).config.requestTimeout = YEDEK_SURESI
+    return ana
+  },
+  havuzuAc: () => {
+    havuzKapali = false
+  },
+  havuzuKapat: async () => {
+    havuzKapali = true
+    const eski = poolPromise
+    poolPromise = null
+    await eski?.then((p) => p.close()).catch(() => undefined)
+  },
+  yuklemeVar: () => [...importJobs.values()].some((j) => j.status === 'queued' || j.status === 'running'),
+  unut: () => activeUserCache.clear(),
+})
 
 const server = http.createServer(app)
 server.requestTimeout = env.httpRequestTimeoutMs

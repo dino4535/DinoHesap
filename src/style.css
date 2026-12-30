@@ -3551,6 +3551,8 @@ body.rapor-acik { overflow: hidden; }
 .silme-kapsam .netsis-alan { width: 180px; }
 .silme-kapsam .btn { margin-left: auto; white-space: nowrap; }
 .silme-ad { overflow-wrap: anywhere; }
+.yedek-klasor { padding: 0 20px 14px; overflow-wrap: anywhere; }
+.yedek-onay { margin: 14px 0; max-width: 320px; }
 .yonetim-pozisyonlar { margin: 18px 0; }
 .yonetim-pozisyonlar input[type='search'] { width: 100%; margin: 10px 0 8px; }
 .yonetim-pozisyonlar > div:last-child { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }

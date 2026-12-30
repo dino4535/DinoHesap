@@ -151,6 +151,8 @@ async function ana() {
 
   const [aktarimAnahtar, yonetici] = [crypto.randomBytes(32).toString('hex'), crypto.randomBytes(32).toString('hex')]
   const oturum = path.join(kok, 'node_modules/.dinohesap-oturum')
+  const yedekDizini = path.join(kok, 'veritabani', 'yedek')
+  fs.mkdirSync(yedekDizini, { recursive: true })
   if (!fs.existsSync(oturum)) fs.writeFileSync(oturum, crypto.randomBytes(48).toString('hex'))
   ac('Netsis kontrol servisi', 'dotnet', ['aktarim/src/bin/Release/net8.0/aktarim.dll', '--urls', `http://127.0.0.1:${AKTARIM}`, '--Logging:LogLevel:Default=Warning'], kok, {
     AKTARIM_ANAHTAR: aktarimAnahtar, NETSIS_SIRKETLER: '', NETSIS_CANLI_ONAY: '', YEDEK_KLASORU: path.join(kok, 'netsis-yedek'),
@@ -159,6 +161,7 @@ async function ana() {
   })
   ac('Uygulama sunucusu', process.execPath, ['--import', 'tsx', '--import', './yerel/kanca.mjs', 'src/index.ts'], sunucu, {
     ...disBaglantilar(ayar),
+    YEDEK_DIZINI: yedekDizini,
     HOST: '127.0.0.1', PORT: String(API), SQL_SERVER: YEREL, SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: VERITABANI,
     CARI_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', CARI_SQL_USER: ayar.NETSIS_SQL_USER ?? '', CARI_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '', CARI_SQL_DATABASE: sirket, CARI_SQL_ENCRYPT: 'false',
     AUTH_TOKEN_SECRET: fs.readFileSync(oturum, 'utf8'), ADMIN_SECRET: yonetici, AKTARIM_URL: `http://127.0.0.1:${AKTARIM}`, AKTARIM_ANAHTAR: aktarimAnahtar,

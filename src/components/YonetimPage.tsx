@@ -3,19 +3,20 @@ import { logUiEvent, type ImportFileRow } from '../data/api'
 import { HesapAyarlari } from './HesapAyarlari'
 import { NetsisAyarlar, type NetsisBolumu } from './NetsisAyarlar'
 import { VeriSilme } from './VeriSilme'
+import { Yedekler } from './Yedekler'
 import { Kullanicilar } from './Kullanicilar'
 
-export type YonetimBolumu = 'kullanicilar' | 'hesap' | NetsisBolumu | 'silme'
+export type YonetimBolumu = 'kullanicilar' | 'hesap' | NetsisBolumu | 'yedek' | 'silme'
 export type Bildir = (tur: 'success' | 'error', mesaj: string) => void
 
 const GRUPLAR: Array<{ ad: string; bolumler: Array<[YonetimBolumu, string]> }> = [
   { ad: 'Genel', bolumler: [['kullanicilar', 'Kullanıcılar'], ['hesap', 'Hesap kapatma']] },
   { ad: 'Netsis aktarımı', bolumler: [['netsis-veritabani', 'Veritabanı'], ['netsis-depolar', 'Depolar'], ['netsis-odeme', 'Ödeme kodları'], ['netsis-dogrula', 'Kayıt doğrulama']] },
-  { ad: 'Bakım', bolumler: [['silme', 'Veri silme']] },
+  { ad: 'Bakım', bolumler: [['yedek', 'Yedekler'], ['silme', 'Veri silme']] },
 ]
 const netsisMi = (b: YonetimBolumu): b is NetsisBolumu => b.startsWith('netsis-')
 
-/** Yönetim ekranı: kullanıcılar, ayarlar ve veri silme. */
+/** Yönetim ekranı: kullanıcılar, ayarlar, yedekler ve veri silme. */
 export function YonetimPage(props: {
   userName: string
   bolum: YonetimBolumu
@@ -71,6 +72,7 @@ export function YonetimPage(props: {
         ) : null}
         {bolum === 'kullanicilar' ? <Kullanicilar userName={userName} bildir={bildir} /> : null}
         {bolum === 'hesap' ? <HesapAyarlari userName={userName} dosyalar={props.dosyalar} farkLimiti={props.farkLimiti} onFarkLimiti={props.onFarkLimiti} bildir={bildir} /> : null}
+        {bolum === 'yedek' ? <Yedekler bildir={bildir} /> : null}
         {bolum === 'silme' ? <VeriSilme userName={userName} dosyalar={props.dosyalar} tarih={props.tarih} depo={props.depo} onDosyalar={props.onDosyalar} bildir={bildir} /> : null}
         {netsisAcildi ? (
           <div hidden={!netsisMi(bolum)}>

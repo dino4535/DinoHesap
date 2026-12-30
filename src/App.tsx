@@ -2686,7 +2686,7 @@ export default function App() {
                   : page === 'mutabakat'
                     ? 'Mutabakat akışı'
                     : page === 'user-admin'
-                      ? 'Kullanıcılar, ayarlar ve veri silme'
+                      ? 'Kullanıcılar, ayarlar, yedekler ve veri silme'
                       : pageMeta || 'Tarih ve depo seçin'}
               </div>
             </div>
@@ -4681,8 +4681,9 @@ export default function App() {
               <div className="help-section">
                 <div className="help-title">Yönetim</div>
                 <ul className="help-list">
-                  <li>Kullanıcılar, ayarlar ve veri silme sol menüdeki Yönetim ekranındadır; yalnızca Admin görür.</li>
+                  <li>Kullanıcılar, ayarlar, yedekler ve veri silme sol menüdeki Yönetim ekranındadır; yalnızca Admin görür.</li>
                   <li>Netsis veritabanı değişince (örneğin yeni yılda) adını Yönetim &gt; Veritabanı bölümüne yazıp bağlantıyı deneyin.</li>
+                  <li>Yönetim &gt; Yedekler bölümünde uygulama verisinin yedeğini alabilir, gerekirse o yedeğe dönebilirsiniz. Büyük bir silmeden önce yedek alın.</li>
                   <li>Silme işlemleri geri alınamaz; doğru tarih/depo/dosya seçtiğinizden emin olun.</li>
                   <li>Kasa sayım cihazları depo depo Yönetim &gt; Hesap kapatma bölümünde tanımlanır.</li>
                 </ul>
