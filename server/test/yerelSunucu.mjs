@@ -35,7 +35,9 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
       ...ortak, AKTARIM_URL: `http://localhost:${port + 1}`, AKTARIM_ANAHTAR: aktarimAnahtar,
       SQL_SERVER: 'yerel', SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: db.ad,
       CARI_SQL_SERVER: 'yerel', CARI_SQL_USER: 'yerel', CARI_SQL_PASSWORD: 'yerel', CARI_SQL_DATABASE: cari.ad,
-      AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port), ...ekOrtam,
+      AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port),
+      // Deneme sunucusu, istenmedikçe SQL Server'ın yedek klasörüne yazmasın
+      OTOMATIK_YEDEK: 'false', ...ekOrtam,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -48,6 +50,7 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
       await once(p, 'exit')
     }
     await Promise.all([db.kapat(), cari.kapat()])
+    fs.rmSync(yedek, { recursive: true, force: true })
   }
   const adres = `http://localhost:${port}`
   for (let i = 0; i < 100; i++) {
@@ -67,7 +70,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     { ettn: 'ORNEK-1', no: 'D362026000000007', neden: 3, gun: '2026-12-28' },
     { ettn: 'ORNEK-2', no: 'D402026000000003', neden: 1, aciklama: 'Tutar hatası', gun: '2026-12-29' },
   ], [...[0, 1, 2, 3, 4].map((yanit) => ({ ettn: `YANIT-${yanit}`, no: `D362026${String(200 + yanit).padStart(9, '0')}`, gun: '2026-12-28', aciklama: 'Başarıyla tamamlandı', yanit })), ...Array.from({ length: 40 }, (_, i) => ({ ettn: `BELGE-${i}`, no: `${i % 4 ? 'D36' : 'I03'}2026${String(100 + i).padStart(9, '0')}`, gun: '2026-12-28', kod: i === 5 ? 1160 : i === 6 ? 50 : 1300, aciklama: i === 5 ? 'Şema kontrolünde hata' : i === 6 ? "GIB'e gönderildi" : 'Başarıyla tamamlandı', tur: i % 4 ? 'EINVOICE' : 'EARCHIVE' }))])
-  const s = await sunucuAc(Number(process.argv[2] ?? 3101), { ...(await ornekBanka()), ...elogo.ortam, YEDEK_DIZINI: fs.mkdtempSync(path.join(os.tmpdir(), 'dinohesap-deneme-yedek-')) })
+  const s = await sunucuAc(Number(process.argv[2] ?? 3101), { ...(await ornekBanka()), ...elogo.ortam, YEDEK_DIZINI: fs.mkdtempSync(path.join(os.tmpdir(), 'dinohesap-deneme-yedek-')), OTOMATIK_YEDEK: 'true', OTOMATIK_YEDEK_ILK_MS: '3000' })
   // Yalnızca bu geçici veritabanında geçerli deneme kullanıcısı
   const r = await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ userName: 'deneme', password: 'deneme-1234', roleCode: 'ADMIN' }) })
   const { VARSAYILAN_AYAR } = await import('./varsayilanAyar.mjs')

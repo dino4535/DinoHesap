@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
-import { GERI_DON_ONAYI, YedekHatasi, yedegeDon, yedekAl, yedekEtkisi, yedekler, type AnaBaglanti } from './yedek.js'
+import { GERI_DON_ONAYI, YedekHatasi, gunlukYedek, yedegeDon, yedekAl, yedekEtkisi, yedekler, type AnaBaglanti } from './yedek.js'
 
 type Bagimlilik = {
   veritabani: string
@@ -15,12 +15,16 @@ type Bagimlilik = {
   havuzuAc: () => void
   /** Yüklenmekte olan dosya var mı */
   yuklemeVar: () => boolean
+  /** Günlük otomatik yedek; kapalıysa null. ilkMs: açılıştan ne kadar sonra bakılacağı */
+  otomatik: { ilkMs: number } | null
   /** Veritabanı değişti: kullanıcı durumu gibi bellekteki bilgiler unutulur */
   unut: () => void
 }
 
 const BAKIM_METNI = 'Veritabanı yedeğe geri döndürülüyor. Bir dakika sonra yeniden deneyin.'
 const BEKLEME_MS = 15_000
+const CEYREK_SAAT = 15 * 60_000
+const SURUYOR_SQL = "SELECT COUNT(*) AS n FROM dbo.NetsisAktarim WHERE Durum IN ('SIRADA', 'SURUYOR')"
 
 /**
  * Yönetim > Yedekler. Dönen kapı, uygulamanın bütün /api isteklerinden önce çalışmalı: geri dönerken yeni istek alınmaz, sürenler beklenir.
@@ -42,6 +46,7 @@ export function yedekKapisi() {
 export function yedekUclari(app: Express, durum: { bakim: boolean; suren: number }, b: Bagimlilik) {
   // Yedek alma ve geri dönme aynı anda yürümez.
   let mesgul = false
+  const gunluk = { acik: b.otomatik !== null, hata: '' }
   const uc = (tekBasina: boolean, is: (req: Request, ana: AnaBaglanti, kullanici: string) => Promise<object>) => async (req: Request, res: Response) => {
     let ana: AnaBaglanti | null = null
     let kilitli = false
@@ -68,7 +73,7 @@ export function yedekUclari(app: Express, durum: { bakim: boolean; suren: number
   }
   const adOku = (x: unknown) => (typeof x === 'string' ? x : '')
 
-  app.get('/api/admin/yedekler', uc(false, (_req, ana) => yedekler(ana, b.veritabani, b.klasor)))
+  app.get('/api/admin/yedekler', uc(false, async (_req, ana) => ({ ...(await yedekler(ana, b.veritabani, b.klasor)), otomatik: gunluk })))
   app.get('/api/admin/yedekler/etki', uc(false, async (req, ana) => yedekEtkisi(ana, await b.havuz(), b.veritabani, b.klasor, adOku(req.query.ad))))
   app.post('/api/admin/yedekler', uc(true, async (_req, ana, kullanici) => ({ ad: await yedekAl(ana, b.veritabani, b.klasor, kullanici) })))
   app.post('/api/admin/yedekler/geri-don', uc(true, async (req, ana, kullanici) => {
@@ -79,7 +84,7 @@ export function yedekUclari(app: Express, durum: { bakim: boolean; suren: number
       // Bu isteğin kendisi de sayılır.
       for (const son = Date.now() + BEKLEME_MS; durum.suren > 1; await new Promise((r) => setTimeout(r, 100)))
         if (Date.now() > son) throw new YedekHatasi('Süren başka işlemler var. Biraz sonra yeniden deneyin.')
-      const s = await (await b.havuz()).request().query("SELECT COUNT(*) AS n FROM dbo.NetsisAktarim WHERE Durum IN ('SIRADA', 'SURUYOR')")
+      const s = await (await b.havuz()).request().query(SURUYOR_SQL)
       if (s.recordset[0].n > 0) throw new YedekHatasi('Netsis aktarımı sürüyor. Bitince yeniden deneyin.')
       return await yedegeDon(ana, {
         veritabani: b.veritabani,
@@ -100,4 +105,30 @@ export function yedekUclari(app: Express, durum: { bakim: boolean; suren: number
       durum.bakim = false
     }
   }))
+
+  // Bilgisayar her saat açık olmadığı için belirli bir saat beklenmez; uygulama açıkken son yedek eskidiyse alınır.
+  let enErken = 0
+  const gunlukBak = async () => {
+    if (mesgul || durum.bakim || b.yuklemeVar() || Date.now() < enErken) return
+    mesgul = true
+    let ana: AnaBaglanti | null = null
+    try {
+      if ((await (await b.havuz()).request().query(SURUYOR_SQL)).recordset[0].n > 0) return
+      enErken = Date.now() + 4 * CEYREK_SAAT
+      ana = await b.anaAc()
+      const ad = await gunlukYedek(ana, b.veritabani, b.klasor)
+      if (ad) console.log(`Günlük yedek alındı: ${ad}`)
+      gunluk.hata = ''
+    } catch (e) {
+      if (!(e instanceof YedekHatasi)) console.error('Günlük yedek:', e)
+      gunluk.hata = e instanceof YedekHatasi ? e.message : 'SQL Server\'a bağlanılamadı ya da yedekleme yetkisi yok.'
+    } finally {
+      mesgul = false
+      await ana?.close().catch(() => undefined)
+    }
+  }
+  if (b.otomatik) {
+    setTimeout(() => void gunlukBak(), b.otomatik.ilkMs).unref()
+    setInterval(() => void gunlukBak(), CEYREK_SAAT).unref()
+  }
 }

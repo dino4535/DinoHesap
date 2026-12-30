@@ -28,7 +28,7 @@ const UCLAR = fs
     ...fs.readFileSync(new URL(f, src), 'utf8').matchAll(/app\.(get|post|put|delete)\(\s*['`]\/api(\/[^'`]+)['`]/g),
   ])
   .map((m) => [m[1].toUpperCase(), m[2].replace('${tur}', 'invoice').replace(/:\w+/g, '1')] as const)
-  .filter(([, y]) => y !== '/health' && y !== '/auth/login')
+  .filter(([, y]) => !['/health', '/health/veritabani', '/auth/login'].includes(y))
 
 describe('ekran izni kuralları', () => {
   it('bütün uçlar listededir: her ekranı açık kullanıcı hiçbirinde takılmaz', () => {

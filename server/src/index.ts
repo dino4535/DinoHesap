@@ -1378,7 +1378,7 @@ function recordLoginFailure(key: string) {
   else e.count += 1
 }
 
-const PUBLIC_API_PATHS = new Set(['/api/health', '/api/auth/login'])
+const PUBLIC_API_PATHS = new Set(['/api/health', '/api/health/veritabani', '/api/auth/login'])
 
 // Veritabanı sürücüsünün metni tablo ve sunucu adları içerir; kayda yazılır, kullanıcıya gösterilmez.
 const TEKNIK_HATA = 
@@ -1468,6 +1468,27 @@ app.use('/api', async (req, res, next) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
+})
+
+// Girişsiz açıktır; cevap kısa süre saklanır, arka arkaya istek veritabanını yormaz.
+let sonBakis: { an: number; sonuc: Promise<boolean> } | null = null
+/** İzleme için: veritabanına ulaşılamıyorsa 503. Ayrıntı vermez. */
+app.get('/api/health/veritabani', async (_req, res) => {
+  if (!sonBakis || Date.now() - sonBakis.an > 10_000)
+    sonBakis = {
+      an: Date.now(),
+      sonuc: getPool()
+        .then((p) => p.request().query('SELECT 1 AS n'))
+        .then(
+          () => true,
+          (e: unknown) => {
+            console.error('Veritabanı denetimi:', e instanceof Error ? e.message : e)
+            return false
+          },
+        ),
+    }
+  const ok = await sonBakis.sonuc
+  res.status(ok ? 200 : 503).json({ ok })
 })
 
 async function requireActiveUser(pool: mssql.ConnectionPool, userName: string) {
@@ -5638,6 +5659,15 @@ WHERE ArchiveId = @ArchiveId
   }
 })
 
+/** Bozuk metinde undefined döner. */
+const jsonCoz = (x: unknown): unknown => {
+  try {
+    return JSON.parse(String(x))
+  } catch {
+    return undefined
+  }
+}
+
 app.get('/api/reports/end-of-day', async (req, res) => {
   try {
     const userName = String(req.header('x-user') ?? '').trim()
@@ -5755,8 +5785,11 @@ ORDER BY e.ChangedAt DESC
       updatedBy?: string
     }> = []
     const denoms = ['200', '100', '50', '20', '10', '5', '1']
+    // Saklanan ayrıntısı bozuk hesaplar; rapor eksik kalır, sessizce doğruymuş gibi görünmesin.
+    const okunamayan = new Set<string>()
 
     for (const row of mutabakatRes.recordset ?? []) {
+      if (row.DekontlarJson && !Array.isArray(jsonCoz(row.DekontlarJson))) okunamayan.add(String(row.PositionCode ?? '').trim())
       // Banka toplamı dekontlardan gelir; bir hesapta aynı bankaya birden çok yatırma tek hesap sayılır.
       const hesaptaki = new Set<string>()
       for (const d of dekontlariOku(row)) {
@@ -5779,11 +5812,9 @@ ORDER BY e.ChangedAt DESC
       }
       let banknoteCounts: Record<string, unknown> = {}
       if (row.CashJson) {
-        try {
-          const parsed = JSON.parse(String(row.CashJson)) as { banknoteCounts?: Record<string, unknown> }
-          if (parsed && parsed.banknoteCounts && typeof parsed.banknoteCounts === 'object')
-            banknoteCounts = parsed.banknoteCounts
-        } catch {}
+        const sayim = jsonCoz(row.CashJson) as { banknoteCounts?: Record<string, unknown> } | undefined
+        if (!sayim || typeof sayim !== 'object') okunamayan.add(positionCode)
+        else if (sayim.banknoteCounts && typeof sayim.banknoteCounts === 'object') banknoteCounts = sayim.banknoteCounts
       }
       for (const d of denoms) {
         const entered = Number(banknoteCounts[d] ?? 0) || 0
@@ -5803,17 +5834,9 @@ ORDER BY e.ChangedAt DESC
         cariAd?: unknown
       }> = []
       if (row.AdjustmentsJson) {
-        try {
-          const parsed = JSON.parse(String(row.AdjustmentsJson))
-          if (Array.isArray(parsed))
-            adjustments = parsed as Array<{
-              type?: unknown
-              description?: unknown
-              amount?: unknown
-              cariKod?: unknown
-              cariAd?: unknown
-            }>
-        } catch {}
+        const l = jsonCoz(row.AdjustmentsJson)
+        if (Array.isArray(l)) adjustments = l
+        else okunamayan.add(positionCode)
       }
       for (const a of adjustments) {
         const amount = Number(a?.amount ?? 0) || 0
@@ -5872,6 +5895,7 @@ ORDER BY e.ChangedAt DESC
         depotCode,
         satis: await gunSonuSatisi(pool, parsedDate.date, depotCode),
         completedMutabakatCount: (mutabakatRes.recordset ?? []).length,
+        okunamayan: [...okunamayan].sort(),
         totalBankDeposit,
         bankTotals: bankTotalsRows,
         cashByPosition: cashByPositionRows,
@@ -6024,6 +6048,7 @@ yedekUclari(app, yedekKapi.durum, {
   },
   yuklemeVar: () => [...importJobs.values()].some((j) => j.status === 'queued' || j.status === 'running'),
   unut: () => activeUserCache.clear(),
+  otomatik: process.env.OTOMATIK_YEDEK === 'false' ? null : { ilkMs: Number(process.env.OTOMATIK_YEDEK_ILK_MS) || 2 * 60_000 },
 })
 
 const server = http.createServer(app)

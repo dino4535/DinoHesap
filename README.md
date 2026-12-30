@@ -16,7 +16,7 @@ Tasarım: `../DinoAktarim/docs/tek-uygulama-tasarimi.md`, aşama 3–5 planı: `
 - Para sayma cihazı uygulamadaki cihaz ayarlarından tanımlanır.
 - **Şifre unutulursa** `DinoHesap-Sifre-Yenile.bat` dosyasına çift tıklayın: kullanıcıyı seçip yeni şifreyi yazarsınız. Başka hiçbir veri değişmez, uygulama açıkken de çalışır (yalnızca bu bilgisayardaki kurulum için).
 - **Yedek ve veritabanı yapısı:** `DinoHesap-Yedekle.bat` dosyasına çift tıklayın (uygulama açık olabilir). `veritabani` klasörüne yapıyı (`yapi.sql`), Türkçe açıklamalı belgeyi (`yapi.md`) ve `yedek` alt klasörüne verilerle birlikte tam yedeği (`.bak`) yazar. Yedekler gerçek müşteri verisi içerir, git'e girmez.
-- **Yedek alma ve geri dönme (uygulamadan):** Yönetim > Yedekler bölümünde Admin yedek alır ya da bir yedeğe döner. Geri dönmeden önce şimdiki hâlin yedeği kendiliğinden alınır; dönülemezse veriler önceki hâline getirilir. BAT ile alınan yedekler de aynı listede görünür. Netsis'teki kayıtlar değişmez.
+- **Yedek alma ve geri dönme (uygulamadan):** Uygulama açıkken her gün kendiliğinden bir yedek alınır; eskiler silinmez, alınamazsa nedeni ekranda yazar. Yönetim > Yedekler bölümünde Admin ayrıca yedek alır ya da bir yedeğe döner. Yedekler tek diskte kalmasın diye `YEDEK_DIZINI` başka bir diskteki klasör yapılabilir (yerelde `yerel-ayar.txt`). Kapatmak için `OTOMATIK_YEDEK=false`. Geri dönmeden önce şimdiki hâlin yedeği kendiliğinden alınır; dönülemezse veriler önceki hâline getirilir. BAT ile alınan yedekler de aynı listede görünür. Netsis'teki kayıtlar değişmez.
 - **Uygulama hiç açılmıyorsa** yedekten SSMS ile dönülür: uygulamayı kapatın, `(localdb)\DinoHesap` sunucusuna bağlanıp Veritabanları > Geri Yükle > Aygıt bölümünden `.bak` dosyasını seçin, hedefe `DinoHesap` yazıp Seçenekler'de "Var olan veritabanının üzerine yaz"ı işaretleyin.
 
 ## Kurulum (Ubuntu, Docker)
@@ -44,6 +44,7 @@ Uygulama `http://sunucu:8090` adresinde açılır ve sunucu yeniden başlayınca
 - **Güncelleme:** `git pull && ./kur.sh`. `.env`, `netsis-yedek` ve veritabanı korunur.
 - **Bu bilgisayardaki verileri taşımak:** uygulamayı kapatın, `DinoHesap-Yedekle.bat` ile yedek alın ve `.bak` dosyasını kurulumdan **önce** yeni SQL Server'a `DinoHesap` adıyla geri yükleyin (SSMS). Kurulumda veritabanı adına `DinoHesap` yazın; veriler korunur, kullanıcının yetkisi kendiliğinden verilir. Kullanıcılar, ayarlar ve hesaplar birlikte gelir.
 - **Eski SQL Server:** Netsis servisi "SSL Handshake" ya da "pre-login" hatası verirse `kur.sh` eski şifreleme sürümüne izin vermeyi önerir (yalnızca Netsis bağlantısında; `.env` içinde `NETSIS_OPENSSL_CONF`).
+- **İzleme:** `/api/health/veritabani` veritabanına ulaşılamıyorsa 503 döner; girişsiz okunur, ayrıntı vermez.
 - **Yedek:** `DinoHesap` veritabanını, `.env` dosyasını ve `netsis-yedek` klasörünü yedekleyin.
 - **Günlükler:** `docker compose logs --tail 100 api` (ya da `aktarim`, `web`).
 - **Dış ağdan kullanım:** aşağıdaki bölüme bakın. `8090` bağlantı noktasını (http) internete açmayın.
@@ -77,7 +78,7 @@ Gün ve depo bazında rapor: satış dosyasındaki her fatura **e-Logo'da** ve *
 1. Pozisyonun hesabı kapanınca kendiliğinden kontrol edilir.
 2. **Netsis Aktarımı** sayfasında pozisyonları seçip **Aktar** deyin. Uyarılı belgeler ancak onay penceresinde işaretlenirse yazılır. Sorunlu belge diğerlerini durdurmaz.
 3. Aynı pozisyonu yeniden aktarmak güvenlidir: yazılmış belge ikinci kez yazılmaz.
-4. Aktarılan pozisyonun hesabı açılamaz, günü ve dosyası silinemez. Önce yönetici pozisyonun **Belgeler** düğmesinden **… aktarımını geri al** der (her şirket ayrı); test şirketinde pozisyon listesinin altındaki **Günün … aktarımını geri al** düğmesi günün hepsini birden geri alır; silinen satırlar `netsis-yedek` klasörüne XML olarak yedeklenir. Resmî deftere işlenmiş, e-fatura olarak gönderilmiş ya da Netsis'te değiştirilmiş belge silinmez.
+4. Aktarılan pozisyonun hesabı açılamaz, günü ve dosyası silinemez. Önce yönetici pozisyonun **Belgeler** düğmesinden **… aktarımını geri al** der (her şirket ayrı); test şirketinde pozisyon listesinin altındaki **Günün … aktarımını geri al** düğmesi günün hepsini birden geri alır; silinen satırlar `netsis-yedek` klasörüne sıkıştırılmış XML (`.xml.gz`) olarak yedeklenir. Resmî deftere işlenmiş, e-fatura olarak gönderilmiş ya da Netsis'te değiştirilmiş belge silinmez.
 5. **Yönetim > Kayıt doğrulama** (yönetici) birer örnek belgeyi yazıp geri alır ve Netsis'in kendi kayıtlarıyla karşılaştırır.
 
 **Muhasebe hesapları** Yönetim > Depolar bölümünde her depo için ayrı girilir. İskontolu faturada satış hesabına iskonto öncesi tutar alacak, **İskonto** hesabına iskonto borç yazılır; toplam KDV değişmez. Fatura başlığında iskonto **Genel iskonto 1** alanındadır. Hesaplanan KDV, iskonto düşülmüş KDV'siz satışın %20'sidir; toplam KDV'nin kalanı özel matrah KDV hesabına yazılır. İskonto hesabı boşsa yalnızca iskontolu faturalar aktarılmaz.

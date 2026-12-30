@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -140,7 +141,8 @@ namespace DinoAktarim
             using (var d = new DataSet("belge"))
             {
                 foreach (var t in kopya.Values) d.Tables.Add(t.Copy());
-                d.WriteXml(Path.Combine(yer, Regex.Replace($"{sirket}_{b.Tur}_{b.BelgeNo}_{b.CariKod}_{DateTime.Now:HHmmssfff}", @"[^\w-]", "_") + ".xml"), XmlWriteMode.WriteSchema);
+                // Şema her dosyada yinelendiği için sıkıştırınca yaklaşık 9 kat küçülür.
+                using (var f = File.Create(Path.Combine(yer, Regex.Replace($"{sirket}_{b.Tur}_{b.BelgeNo}_{b.CariKod}_{DateTime.Now:HHmmssfff}", @"[^\w-]", "_") + ".xml.gz"))) using (var z = new GZipStream(f, CompressionLevel.Optimal)) d.WriteXml(z, XmlWriteMode.WriteSchema);
             }
         }
     }

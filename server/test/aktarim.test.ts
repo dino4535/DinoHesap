@@ -96,7 +96,7 @@ it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, ger
   expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(200)
   expect((await bitsin(21, 'D2KDR01')).aktarim).toMatchObject({ tur: 'GERIAL', durum: 'GERIALINDI', yazilan: 0 })
   expect(await netsis('SELECT (SELECT COUNT(*) FROM TBLFATUIRS) + (SELECT COUNT(*) FROM TBLKASA) + (SELECT COUNT(*) FROM TBLCAHAR) + (SELECT COUNT(*) FROM TBLMUHFIS)')).toBe(0)
-  expect(fs.readdirSync(s.yedek, { recursive: true }).filter((x) => String(x).endsWith('.xml'))).toHaveLength(4)
+  expect(fs.readdirSync(s.yedek, { recursive: true }).filter((x) => String(x).endsWith('.xml.gz'))).toHaveLength(4)
   expect((await iste('/api/mutabakat/reopen', h, 'yonetici')).durum).toBe(200)
 })
 

@@ -16,7 +16,7 @@ export class YedekHatasi extends Error {
   }
 }
 
-export type YedekTuru = 'ELLE' | 'GERI_DONUS_ONCESI' | 'DIGER'
+export type YedekTuru = 'ELLE' | 'OTOMATIK' | 'GERI_DONUS_ONCESI' | 'DIGER'
 /** zaman: yedeğin bittiği an, SQL Server'ın yerel saatiyle (YYYY-MM-DDTHH:mm:ss) */
 export type Yedek = { ad: string; zaman: string; boyut: number; tur: YedekTuru; alan: string }
 /** Yedekten sonra yapılmış, geri dönünce kaybolacak işler. netsis: Netsis'e yazılmış ve orada kalacak belge sayısı */
@@ -24,7 +24,8 @@ export type YedekEtkisi = { dosya: number; hesap: number; netsis: number }
 export const GERI_DON_ONAYI = 'GERİ DÖN'
 
 const EN_COK = 100
-const ETIKET: Record<Exclude<YedekTuru, 'DIGER'>, string> = { ELLE: 'Elle', GERI_DONUS_ONCESI: 'Geri donmeden once' }
+const ETIKET: Record<Exclude<YedekTuru, 'DIGER'>, string> = { ELLE: 'Elle', OTOMATIK: 'Otomatik', GERI_DONUS_ONCESI: 'Geri donmeden once' }
+const DOSYA_EKI: Record<Exclude<YedekTuru, 'DIGER'>, string> = { ELLE: '', OTOMATIK: '_otomatik', GERI_DONUS_ONCESI: '_geri-donus-oncesi' }
 
 const parantez = (x: string) => `[${x.replaceAll(']', ']]')}]`
 const metin = (x: string) => `N'${x.replaceAll("'", "''")}'`
@@ -95,7 +96,7 @@ function damga(t = new Date()) {
 /** Tam yedek alır ve okunabildiğini doğrular. */
 export async function yedekAl(ana: AnaBaglanti, veritabani: string, ayar: string, kullanici: string, tur: keyof typeof ETIKET = 'ELLE') {
   const klasor = await klasorBul(ana, ayar)
-  const ad = `${veritabani}_${damga()}${tur === 'ELLE' ? '' : '_geri-donus-oncesi'}.bak`
+  const ad = `${veritabani}_${damga()}${DOSYA_EKI[tur]}.bak`
   const dosya = metin(birlestir(klasor, ad))
   try {
     // INIT yok: aynı adda dosya varsa üzerine yazılmaz.
@@ -108,6 +109,22 @@ export async function yedekAl(ana: AnaBaglanti, veritabani: string, ayar: string
     throw new YedekHatasi(`Yedek alınamadı. SQL Server'ın bu klasöre yazabildiğini ve diskte yer olduğunu denetleyin: ${klasor}`, 500)
   }
   return ad
+}
+
+const GUNLUK_ARALIK = 20 * 3_600_000
+
+/** Son yedeğin üzerinden 20 saat geçtiyse yenisi gerekir. Saati ileri görünen yedek sayılmaz, yoksa yedekleme durur. */
+export function gunlukGerekli(zamanlar: string[], simdi: string) {
+  const an = Date.parse(`${simdi}Z`)
+  const son = Math.max(0, ...zamanlar.map((z) => Date.parse(`${z}Z`)).filter((z) => z <= an + 3_600_000))
+  return an - son >= GUNLUK_ARALIK
+}
+
+/** Gerekiyorsa günün yedeğini alır ve adını döner. Elle alınan yedek de sayılır; eski yedekler silinmez. */
+export async function gunlukYedek(ana: AnaBaglanti, veritabani: string, ayar: string) {
+  const simdi = String((await ana.request().query('SELECT CONVERT(NVARCHAR(19), SYSDATETIME(), 126) AS an')).recordset[0].an)
+  const l = (await yedekler(ana, veritabani, ayar)).yedekler.map((y) => y.zaman)
+  return gunlukGerekli(l, simdi) ? yedekAl(ana, veritabani, ayar, 'gunluk', 'OTOMATIK') : null
 }
 
 /** Listede olmayan dosya adı kabul edilmez; dışarıdan yol verilemez. */

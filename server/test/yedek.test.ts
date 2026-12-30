@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { dosya, fatura } from './ornek.js'
 import { sunucuAc } from './yerelSunucu.mjs'
-import type { Yedek } from '../src/yedek.js'
+import { gunlukGerekli, type Yedek } from '../src/yedek.js'
 
 // Bütün yedek ve geri dönme işlemleri LocalDB'deki geçici veritabanında yapılır.
 let s: Awaited<ReturnType<typeof sunucuAc>>
@@ -62,6 +62,8 @@ it('yalnızca Admin görür, alır ve geri döner', async () => {
 
 it('yedek alınır, sonra yapılanlar geri dönünce gider; önceki hâl ayrıca saklanır', async () => {
   await yukle('20261221_DIST2K_SALES.json')
+  // Yedeğin saati saniyeye yuvarlanır; aynı saniyedeki yükleme yedekten sonra sayılır.
+  await new Promise((r) => setTimeout(r, 1100))
   const { durum, veri } = await iste('/api/admin/yedekler', 'yonetici', 'POST', {})
   expect(durum).toBe(200)
   const [y] = await liste()
@@ -154,4 +156,50 @@ it('Netsis aktarımı sürerken geri dönülmez', async () => {
   await p.close()
   // Bakım durumu kalkmış olmalı
   expect((await iste('/api/import-files')).durum).toBe(200)
+})
+
+it('günlük yedek yalnızca son yedek eskiyince gerekir', () => {
+  const simdi = '2026-12-31T09:00:00'
+  expect(gunlukGerekli([], simdi)).toBe(true)
+  expect(gunlukGerekli(['2026-12-30T12:59:00', '2026-12-20T09:00:00'], simdi)).toBe(true)
+  expect(gunlukGerekli(['2026-12-20T09:00:00', '2026-12-30T13:30:00'], simdi)).toBe(false)
+  // Saati ileri görünen yedek yedeklemeyi durdurmasın
+  expect(gunlukGerekli(['2027-05-01T00:00:00'], simdi)).toBe(true)
+  expect(gunlukGerekli(['2027-05-01T00:00:00', '2026-12-31T08:00:00'], simdi)).toBe(false)
+})
+
+it('uygulama açılınca günün yedeği kendiliğinden alınır; alınamazsa Admin nedenini görür', async () => {
+  const yer = fs.mkdtempSync(path.join(os.tmpdir(), 'dinohesap-gunluk-'))
+  const ac = async (port: number, dizin: string) => {
+    const x = await sunucuAc(port, { YEDEK_DIZINI: dizin, ELOGO_OTOMATIK: 'false', OTOMATIK_YEDEK: 'true', OTOMATIK_YEDEK_ILK_MS: '300' })
+    await fetch(`${x.adres}/api/users`, { method: 'POST', headers: { ...json, 'x-admin-secret': x.adminSecret }, body: JSON.stringify({ userName: 'a', password: 'deneme-1234', roleCode: 'ADMIN' }) })
+    const { token: t } = (await (await fetch(`${x.adres}/api/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ userName: 'a', password: 'deneme-1234' }) })).json()) as { token: string }
+    const oku = async () => (await (await fetch(`${x.adres}/api/admin/yedekler`, { headers: { Authorization: `Bearer ${t}` } })).json()) as { yedekler?: Yedek[]; otomatik?: { acik: boolean; hata: string } }
+    return { x, oku }
+  }
+  const bekle = async <T>(is: () => Promise<T | false | undefined>) => {
+    for (let i = 0; i < 100; i++) {
+      const v = await is()
+      if (v) return v
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    throw new Error('beklenen olmadı')
+  }
+  const [iyi, kotu] = await Promise.all([ac(3241, yer), ac(3251, path.join(yer, 'olmayan'))])
+  try {
+    const v = await bekle(async () => { const r = await iyi.oku(); return r.yedekler?.length ? r : false })
+    expect(v.yedekler).toEqual([expect.objectContaining({ tur: 'OTOMATIK', ad: expect.stringMatching(/_otomatik\.bak$/) })])
+    expect(v.otomatik).toEqual({ acik: true, hata: '' })
+    await bekle(async () => kotu.x.cikti().includes('Yedek alınamadı'))
+    const h = await bekle(async () => { const r = await kotu.oku(); return r.otomatik?.hata ? r : false })
+    expect(h.otomatik!.hata).toContain('yazabildiğini')
+  } finally {
+    await Promise.all([iyi.x.kapat(), kotu.x.kapat()])
+    fs.rmSync(yer, { recursive: true, force: true })
+  }
+})
+
+it('veritabanı sağlığı girişsiz okunur; ayrıntı vermez', async () => {
+  const r = await fetch(`${s.adres}/api/health/veritabani`)
+  expect([r.status, await r.json()]).toEqual([200, { ok: true }])
 })

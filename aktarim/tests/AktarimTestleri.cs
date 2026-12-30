@@ -93,7 +93,9 @@ public class AktarimTestleri : IDisposable
     public void Geri_alinca_kayitlar_baslangica_doner_ve_yedegi_kalir()
     {
         var once = Sayilar(); var l = Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler); Assert.NotEqual(once, Sayilar());
-        var g = GeriAlma(l); Assert.Equal(new Dictionary<string, int> { ["Silindi"] = 6 }, Durumlar(g)); Assert.Equal(once, Sayilar()); Assert.Equal(6, Directory.GetFiles(_yedek, "*.xml", SearchOption.AllDirectories).Length);
+        var g = GeriAlma(l); Assert.Equal(new Dictionary<string, int> { ["Silindi"] = 6 }, Durumlar(g)); Assert.Equal(once, Sayilar()); var dosyalar = Directory.GetFiles(_yedek, "*.xml.gz", SearchOption.AllDirectories); Assert.Equal(6, dosyalar.Length);
+        var okunan = dosyalar.Select(x => { var d = new System.Data.DataSet(); using (var z = new System.IO.Compression.GZipStream(File.OpenRead(x), System.IO.Compression.CompressionMode.Decompress)) d.ReadXml(z); return d; }).ToList();
+        Assert.Equal(2, okunan.Count(d => d.Tables.Contains("TBLFATUIRS"))); Assert.All(okunan, d => Assert.True(d.Tables["TBLMUHFIS"].Rows.Count >= 2));
         Assert.All(GeriAlma(l).Where(x => x.Olay == "sonuc"), x => Assert.Contains("zaten yok", x.Mesaj));
         Assert.Equal(new Dictionary<string, int> { ["Aktarildi"] = 6 }, Durumlar(Aktar(1250, new[] { F(1), F(2, null) }, new[] { T("T1") }, false, Ekler)));
     }

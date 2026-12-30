@@ -5,7 +5,7 @@ const sayi = (n: number) => n.toLocaleString('tr-TR')
 export const boyutMetni = (bayt: number) => `${(bayt / 1_048_576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`
 
 export const turMetni = (y: Pick<Yedek, 'tur' | 'alan'>) =>
-  y.tur === 'ELLE' ? `Uygulamadan alındı${y.alan ? `, ${y.alan}` : ''}` : y.tur === 'GERI_DONUS_ONCESI' ? 'Geri dönmeden önceki hâl, kendiliğinden' : 'Yedekle dosyasıyla alındı'
+  y.tur === 'ELLE' ? `Uygulamadan alındı${y.alan ? `, ${y.alan}` : ''}` : y.tur === 'OTOMATIK' ? 'Günlük yedek, kendiliğinden' : y.tur === 'GERI_DONUS_ONCESI' ? 'Geri dönmeden önceki hâl, kendiliğinden' : 'Yedekle dosyasıyla alındı'
 
 /** Geri dönünce kaybolacak işler; hiçbiri yoksa boş. */
 export const kaybolacaklar = (e: YedekEtkisi) =>

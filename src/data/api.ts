@@ -696,6 +696,8 @@ export interface EndOfDayReport {
   depotCode: string
   satis: SatisVerisi
   completedMutabakatCount: number
+  /** Sayım, dekont ya da düzeltme ayrıntısı okunamayan pozisyonlar; rapor bunlarda eksiktir. */
+  okunamayan: string[]
   totalBankDeposit: number
   bankTotals: EndOfDayBankTotalRow[]
   cashByPosition: EndOfDayCashByPositionRow[]

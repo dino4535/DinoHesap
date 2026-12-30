@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GERI_DON_ONAYI, yedegeDon, yedekAl, yedekEtkisiGetir, yedekleriGetir, type Yedek, type YedekEtkisi } from '../data/yedek'
+import { GERI_DON_ONAYI, yedegeDon, yedekAl, yedekEtkisiGetir, yedekleriGetir, type Yedek, type YedekEtkisi, type YedekListesi } from '../data/yedek'
 import { formatDateTimeTr } from '../domain/format'
 import { boyutMetni, kaybolacaklar, onayUygun, turMetni } from '../domain/yedek'
 import { Modal } from './Modal'
@@ -10,7 +10,7 @@ const hataMetni = (e: unknown, yoksa: string) => (e instanceof Error && e.messag
 
 /** Uygulamanın kendi verisinin yedeği: alma ve geri dönme. */
 export function Yedekler({ bildir }: { bildir: Bildir }) {
-  const [veri, setVeri] = useState<{ klasor: string; yedekler: Yedek[]; hata: string } | null>(null)
+  const [veri, setVeri] = useState<(YedekListesi & { hata: string }) | null>(null)
   const [surum, setSurum] = useState(0)
   const [sinir, setSinir] = useState(SAYFA)
   const [aliniyor, setAliniyor] = useState(false)
@@ -20,7 +20,7 @@ export function Yedekler({ bildir }: { bildir: Bildir }) {
     let gecerli = true
     yedekleriGetir()
       .then((v) => gecerli && setVeri({ ...v, hata: '' }))
-      .catch((e: unknown) => gecerli && setVeri({ klasor: '', yedekler: [], hata: hataMetni(e, 'Yedekler alınamadı') }))
+      .catch((e: unknown) => gecerli && setVeri({ klasor: '', yedekler: [], otomatik: { acik: true, hata: '' }, hata: hataMetni(e, 'Yedekler alınamadı') }))
     return () => {
       gecerli = false
     }
@@ -55,6 +55,8 @@ export function Yedekler({ bildir }: { bildir: Bildir }) {
           Klasör: <strong>{veri.klasor}</strong>. Disk bozulursa yedek de gider; ara sıra başka bir diske kopyalayın. Dosyada gerçek müşteri verisi vardır.
         </p>
       ) : null}
+      {veri?.klasor ? <p className="netsis-alt yedek-klasor">{veri.otomatik.acik ? 'Uygulama açıkken her gün kendiliğinden bir yedek alınır. Eski yedekler silinmez.' : 'Günlük otomatik yedek kapalı.'}</p> : null}
+      {veri?.otomatik.hata ? <div className="netsis-bildirim sorun" role="alert">Günlük yedek alınamadı. {veri.otomatik.hata}</div> : null}
       {veri?.hata ? <div className="netsis-bildirim sorun" role="alert">{veri.hata}</div> : null}
       {!veri ? <p className="netsis-bos" role="status">Yedekler alınıyor…</p> : null}
       {veri && !veri.hata && veri.yedekler.length === 0 ? <p className="netsis-bos">Henüz yedek yok.</p> : null}

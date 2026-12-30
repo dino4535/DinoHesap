@@ -114,6 +114,7 @@ function Rapor(props: { rapor: EndOfDayReport; ozet: GunSonuOzeti; hazirlayan: s
           <dt>Hesaplar</dt><dd>{o.hesap.kapanan} / {o.pozisyonlar.length} pozisyon kapandı</dd>
         </dl>
       </header>
+      {r.okunamayan.length > 0 ? <p className="rapor-gecici" role="alert">Eksik rapor: {r.okunamayan.join(', ')} hesabının kayıtlı ayrıntısı okunamadı. Kupür, banka ve düzeltme listelerinde bu hesap eksik olabilir; hesabı açıp yeniden kaydedin.</p> : null}
       {o.acik.length > 0 ? (
         <p className="rapor-gecici">Geçici rapor: {o.acik.length > 6 ? `${o.acik.length} pozisyonun` : `${o.acik.join(', ')}`} hesabı kapanmadı. Hesap rakamları yalnızca kapananları içerir, satış rakamları günün tamamıdır.</p>
       ) : null}

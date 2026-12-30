@@ -109,4 +109,9 @@ it('bir pozisyona birden çok dekont kaydedilir; gün sonu raporu bankalara ayı
   // Tek dekontlu eski kayıt da aynı biçimde okunur
   await s.db.pool.request().query("UPDATE dbo.Mutabakat SET DekontlarJson = NULL, BankName = 'Akbank', DekontNo = 'E1' WHERE PositionCode = 'D2KDR02'")
   expect((await iste('/api/mutabakat?date=2026-12-21&depot=DIST2K&position=D2KDR02')).veri.record.dekontlar).toEqual([expect.objectContaining({ banka: 'Akbank', tutar: 100, dekontNo: 'E1' })])
+  // Bozulmuş ayrıntı sessizce sıfır sayılmaz; rapor hangi hesabın eksik olduğunu söyler
+  expect(rapor.okunamayan).toEqual([])
+  await s.db.pool.request().query("UPDATE dbo.Mutabakat SET CashJson = N'{bozuk', AdjustmentsJson = N'{}' WHERE PositionCode = 'D2KDR02'")
+  expect((await iste('/api/reports/end-of-day?date=2026-12-21&depot=DIST2K')).veri.report.okunamayan).toEqual(['D2KDR02'])
+  await s.db.pool.request().query("UPDATE dbo.Mutabakat SET CashJson = NULL, AdjustmentsJson = NULL WHERE PositionCode = 'D2KDR02'")
 })

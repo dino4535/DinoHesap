@@ -6,6 +6,7 @@ it('yedeğin boyutu ve nereden geldiği', () => {
   expect(boyutMetni(49_541_120)).toBe('47,2 MB')
   expect(turMetni({ tur: 'ELLE', alan: 'admin' })).toBe('Uygulamadan alındı, admin')
   expect(turMetni({ tur: 'GERI_DONUS_ONCESI', alan: 'admin' })).toContain('kendiliğinden')
+  expect(turMetni({ tur: 'OTOMATIK', alan: 'gunluk' })).toBe('Günlük yedek, kendiliğinden')
   expect(turMetni({ tur: 'DIGER', alan: '' })).toContain('Yedekle')
 })
 it('kaybolacak işler; Netsis belgeleri kaybolmaz, burada sayılmaz', () => {
