@@ -20,7 +20,7 @@ export async function sunucuAc(port, ekOrtam = {}) {
 INSERT TBLCASABIT (SUBE_KODU, ISLETME_KODU, CARI_KOD, CARI_ISIM, VERGI_NUMARASI, M_KOD) VALUES (4, 1, 'D2K0001', N'ÞÝRÝN BÜFE', '1111111111', '120-04-99-0001'), (4, 1, 'D2K0002', N'IÞIK MARKET', '2222222222', '120-04-99-0002'), (4, 1, 'P001', N'AHMET YILMAZ', NULL, '195-01'), (4, 1, 'P002', N'AYÞE DEMÝR', NULL, '195-02');
 INSERT TBLSTSABIT (SUBE_KODU, ISLETME_KODU, STOK_KODU, STOK_ADI, SATIS_FIAT4) VALUES (4, 1, 'URUN1', N'URUN 1', 104.71);
 INSERT TBLKASAMAS (SUBE_KODU, KSMAS_KOD, KSMAS_NAME, MUH_KOD) VALUES (0, 'GAZ01', N'GAZÝEMÝR KASA', '100-04');
-INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES (4, 1, '600-04-01-0001', 'H', 12), (4, 1, '391-04-01-0003', 'H', 12), (4, 1, '391-04-01-0004', 'H', 12), (4, 1, '100-04', 'H', 12), (4, 1, '120-04-99-0001', 'H', 12), (4, 1, '120-04-99-0002', 'H', 12), (4, 1, '195-01', 'H', 12), (4, 1, '195-02', 'H', 12);`)
+INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES (4, 1, '600-04-01-0001', 'H', 12), (4, 1, '391-04-01-0003', 'H', 12), (4, 1, '611-04-01-0001', 'H', 12), (4, 1, '391-04-01-0004', 'H', 12), (4, 1, '100-04', 'H', 12), (4, 1, '120-04-99-0001', 'H', 12), (4, 1, '120-04-99-0002', 'H', 12), (4, 1, '195-01', 'H', 12), (4, 1, '195-02', 'H', 12);`)
   const yedek = fs.mkdtempSync(path.join(os.tmpdir(), 'dinohesap-yedek-'))
   const aktarimAnahtar = crypto.randomBytes(24).toString('hex')
   const ortak = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, TEMP: process.env.TEMP }

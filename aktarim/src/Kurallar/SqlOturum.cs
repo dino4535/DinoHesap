@@ -395,10 +395,16 @@ namespace DinoAktarim
             HesaplariDenetle(); var (genelKdv, ozelKdv) = Kurallar.KdvAyir(f.BeklenenToplam, f.BeklenenKdv, f.KdvOrani);
             var fis = new List<FisSatiri>
             {
-                new FisSatiri { Hesap = _s.SatisHesabi, HesapAdi = HesapAdi(_s.SatisHesabi, "Satış"), Ba = "2", Tutar = net, Aciklama = Kurallar.Kes(ad, 23) + ".FT.MIZ NO:" + f.No },
+                new FisSatiri { Hesap = _s.SatisHesabi, HesapAdi = HesapAdi(_s.SatisHesabi, "Satış"), Ba = "2", Tutar = brut, Aciklama = Kurallar.Kes(ad, 23) + ".FT.MIZ NO:" + f.No },
                 new FisSatiri { Hesap = _s.OzelMatrahHesabi, HesapAdi = HesapAdi(_s.OzelMatrahHesabi, "Özel matrah"), Ba = "2", Tutar = ozelKdv, Aciklama = Kurallar.Kes(ad, 15) + ".FT.MIZ NO:" + f.No + " KDVSI" },
                 new FisSatiri { Hesap = _s.KdvHesabi, HesapAdi = HesapAdi(_s.KdvHesabi, "Hesaplanan KDV"), Ba = "2", Tutar = genelKdv, Aciklama = Kurallar.Kes(ad, 15) + ".FT.MIZ NO:" + f.No + " KDVSI" }
             };
+            // Satış iskonto öncesi tutardan yazılır, iskonto kendi hesabında borçta durur. KDV perakende fiyattan geldiği için iskontodan etkilenmez.
+            if (f.IskontoTutari > 0)
+            {
+                if (string.IsNullOrWhiteSpace(_s.IskontoHesabi)) throw new AktarimHatasi(Kurallar.IskontoHesabiYok);
+                fis.Add(new FisSatiri { Hesap = _s.IskontoHesabi, HesapAdi = HesapAdi(_s.IskontoHesabi, "İskonto"), Ba = "1", Tutar = f.IskontoTutari, Aciklama = Kurallar.Kes(ad, 15) + ".FT.MIZ NO:" + f.No + " ISK." });
+            }
             FisSatiri Musteri(string ba) => new FisSatiri { Hesap = musteri, HesapAdi = musteriAdi, Ba = ba, Tutar = f.BeklenenToplam, Aciklama = f.CariKod + " " + f.No };
             if (f.Kapali)
             {
@@ -602,6 +608,7 @@ namespace DinoAktarim
         {
             if (_s.EksikHesap() is string e) throw new AktarimHatasi($"Şube {_s.Sube} için {e} Yönetim > Depolar bölümünde tanımlayın.");
             HesapAdi(_s.SatisHesabi, "Satış"); HesapAdi(_s.KdvHesabi, "Hesaplanan KDV"); HesapAdi(_s.OzelMatrahHesabi, "Özel matrah");
+            if (!string.IsNullOrWhiteSpace(_s.IskontoHesabi)) HesapAdi(_s.IskontoHesabi, "İskonto");
         }
 
         public Dictionary<string, string> HesapAdlari(IEnumerable<string> kodlar) => Parcali("SELECT HESAP_KODU, ISNULL(HS_ADI,'') FROM TBLMUPLAN WHERE HESAP_KODU IN ({0})", kodlar).ToDictionary(r => ((string)r[0]).Trim(), r => ((string)r[1]).Trim(), StringComparer.OrdinalIgnoreCase);
@@ -658,7 +665,7 @@ namespace DinoAktarim
             }
             if (Sayi("SELECT COUNT(*) WHERE OBJECT_ID('EFATCARIEKR') IS NOT NULL") == 0) e.Add("EFATCARIEKR (e-fatura mükellef listesi) bulunamadı");
             void Dene(Action a) { try { a(); } catch (Exception ex) when (ex is AktarimHatasi || ex is SqlException) { e.Add(ex.Message); } }
-            Dene(() => HesapAdi(_s.SatisHesabi, "Satış")); Dene(() => HesapAdi(_s.KdvHesabi, "Hesaplanan KDV")); Dene(() => HesapAdi(_s.OzelMatrahHesabi, "Özel matrah")); Dene(() => KasaHesabi(_s.Kasa));
+            Dene(() => HesapAdi(_s.SatisHesabi, "Satış")); Dene(() => HesapAdi(_s.KdvHesabi, "Hesaplanan KDV")); Dene(() => HesapAdi(_s.OzelMatrahHesabi, "Özel matrah")); if (!string.IsNullOrWhiteSpace(_s.IskontoHesabi)) Dene(() => HesapAdi(_s.IskontoHesabi, "İskonto")); Dene(() => KasaHesabi(_s.Kasa));
             foreach (var s in SurumeBagli.OrderBy(x => x)) { var p = s.Split('.'); if (_sema.TryGetValue(p[0], out var k) && !k.ContainsKey(p[1])) bilgi.Add($"{s} bu sürümde yok, yazılmayacak"); }
             var tetik = Satirlar("SELECT OBJECT_NAME(parent_id), name FROM sys.triggers WHERE is_disabled=0 AND parent_id IN (OBJECT_ID('TBLSTHAR'),OBJECT_ID('TBLCAHAR'),OBJECT_ID('TBLKASA'),OBJECT_ID('TBLFATUIRS'))").ToList();
             bilgi.Add(tetik.Any(x => (string)x[0] == "TBLSTHAR") ? "Stok bakiyesi tetikleyicisi var" : "TBLSTHAR üzerinde tetikleyici görünmüyor: stok bakiyesi (TBLSTOKPH) güncellenmeyebilir ya da görme yetkisi yok");

@@ -19,6 +19,8 @@ namespace DinoAktarim
         public string KdvHesabi { get; set; } = "";
         /// <summary>391: bayi kârının KDV'si.</summary>
         public string OzelMatrahHesabi { get; set; } = "";
+        /// <summary>Satış iskontoları (borç çalışır). Boşsa iskontolu fatura yazılmaz.</summary>
+        public string IskontoHesabi { get; set; } = "";
         /// <summary>Yeni açılan cari hesaplarının başlangıcı, ör. 120-04-99-</summary>
         public string CariHesapOneki { get; set; } = "";
         /// <summary>E-fatura dizaynı; boşsa eski programdaki eşleme.</summary>

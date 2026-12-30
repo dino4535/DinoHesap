@@ -77,8 +77,10 @@ Gün ve depo bazında rapor: satış dosyasındaki her fatura **e-Logo'da** ve *
 1. Pozisyonun hesabı kapanınca kendiliğinden kontrol edilir.
 2. **Netsis Aktarımı** sayfasında pozisyonları seçip **Aktar** deyin. Uyarılı belgeler ancak onay penceresinde işaretlenirse yazılır. Sorunlu belge diğerlerini durdurmaz.
 3. Aynı pozisyonu yeniden aktarmak güvenlidir: yazılmış belge ikinci kez yazılmaz.
-4. Aktarılan pozisyonun hesabı açılamaz, günü ve dosyası silinemez. Önce yönetici pozisyonun **Belgeler** düğmesinden **… aktarımını geri al** der (her şirket ayrı); silinen satırlar `netsis-yedek` klasörüne XML olarak yedeklenir. Resmî deftere işlenmiş, e-fatura olarak gönderilmiş ya da Netsis'te değiştirilmiş belge silinmez.
+4. Aktarılan pozisyonun hesabı açılamaz, günü ve dosyası silinemez. Önce yönetici pozisyonun **Belgeler** düğmesinden **… aktarımını geri al** der (her şirket ayrı); test şirketinde pozisyon listesinin altındaki **Günün … aktarımını geri al** düğmesi günün hepsini birden geri alır; silinen satırlar `netsis-yedek` klasörüne XML olarak yedeklenir. Resmî deftere işlenmiş, e-fatura olarak gönderilmiş ya da Netsis'te değiştirilmiş belge silinmez.
 5. **Yönetim > Kayıt doğrulama** (yönetici) birer örnek belgeyi yazıp geri alır ve Netsis'in kendi kayıtlarıyla karşılaştırır.
+
+**Muhasebe hesapları** Yönetim > Depolar bölümünde her depo için ayrı girilir. İskontolu faturada satış hesabına iskonto öncesi tutar alacak, **İskonto** hesabına iskonto borç yazılır; KDV değişmez. İskonto hesabı boşsa yalnızca iskontolu faturalar aktarılmaz.
 
 **Otomatik aktarım** Yönetim > Veritabanı bölümünden açılır (varsayılan kapalı): yalnızca hatasız, uyarısız ve torbası tutan pozisyon kendiliğinden yazılır.
 

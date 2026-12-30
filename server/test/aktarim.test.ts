@@ -90,7 +90,7 @@ it('kapanan pozisyon aktarılır, kilitlenir, yeniden aktarınca çoğalmaz, ger
   expect((await bitsin(21, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 4, kayitli: 0 })
   expect(await netsis('SELECT COUNT(*) FROM TBLFATUIRS')).toBe(2)
 
-  const geri = { date: '2026-12-21', depot: 'DIST2K', position: 'D2KDR01', reason: 'Yanlış cari', company: s.netsis.ad }
+  const geri = { date: '2026-12-21', depot: 'DIST2K', positions: ['D2KDR01'], reason: 'Yanlış cari', company: s.netsis.ad }
   expect((await iste('/api/netsis/gerial', geri)).durum).toBe(403)
   expect((await iste('/api/netsis/gerial', { ...geri, reason: 'x' }, 'yonetici')).durum).toBe(400)
   expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(200)
@@ -112,7 +112,7 @@ it('cevabı kaybolan belge ikinci kez yazılmaz ve bizim yazdığımız olarak t
   await aktar(22, ['D2KDR01'])
   expect((await bitsin(22, 'D2KDR01')).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 1, kayitli: 1 })
   const once = await netsis("SELECT COUNT(*) FROM TBLFATUIRS")
-  await iste('/api/netsis/gerial', { date: '2026-12-22', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri', company: s.netsis.ad }, 'yonetici')
+  await iste('/api/netsis/gerial', { date: '2026-12-22', depot: 'DIST2K', positions: ['D2KDR01'], reason: 'deneme geri', company: s.netsis.ad }, 'yonetici')
   await bitsin(22, 'D2KDR01')
   expect(await netsis("SELECT COUNT(*) FROM TBLFATUIRS")).toBe(once - 1)
 })
@@ -125,7 +125,7 @@ it('geri alma yalnızca seçilen şirkette çalışır; öteki şirketin belgele
   // Aynı pozisyon daha önce canlı şirkete de yazılmış olsun
   await s.db.pool.request().query(`INSERT dbo.NetsisAktarim (Tur, Sirket, FileDate, DepotCode, PositionCode, Durum, SubeJson, Kullanici) SELECT 'AKTAR', 'DINO2026', FileDate, DepotCode, PositionCode, 'TAMAM', SubeJson, 'x' FROM dbo.NetsisAktarim WHERE FileDate='2026-12-26';
 INSERT dbo.NetsisAktarimBelge (Sirket, FileDate, DepotCode, PositionCode, Tur, BelgeNo, CariKod, Tutar, Kasa, Durum, AktarimId) SELECT 'DINO2026', FileDate, DepotCode, PositionCode, Tur, BelgeNo, CariKod, Tutar, Kasa, Durum, (SELECT MAX(Id) FROM dbo.NetsisAktarim) FROM dbo.NetsisAktarimBelge WHERE FileDate='2026-12-26'`)
-  const geri = { date: '2026-12-26', depot: 'DIST2K', position: 'D2KDR01', reason: 'deneme geri' }
+  const geri = { date: '2026-12-26', depot: 'DIST2K', positions: ['D2KDR01'], reason: 'deneme geri' }
   expect((await iste('/api/netsis/gerial', geri, 'yonetici')).durum).toBe(400)
   expect(await iste('/api/netsis/gerial', { ...geri, company: 'DINO2026' }, 'yonetici')).toMatchObject({ durum: 400, metin: expect.stringContaining('DINO2026 yazın') })
   expect((await poz(26, 'D2KDR01')).digerSirketler).toEqual([{ sirket: 'DINO2026', canli: true, sayi: 1, suruyor: false }])
@@ -208,4 +208,32 @@ it('ekrandaki şirket değişmişse aktarmaz; doğrulama raporu iz bırakmaz', a
   expect(r.durum, r.metin).toBe(200)
   expect(r.veri.rapor.join('\n')).toContain('Kasa çıkışı')
   expect(await say()).toBe(once)
+})
+
+it('iskonto kendi hesabına borç yazılır; hesap yoksa iskontolu fatura beklemede kalır; gün topluca geri alınır', async () => {
+  const fisSay = "SELECT COUNT(*) FROM TBLMUHFIS"
+  const once = await netsis(fisSay)
+  await yukle(30, dosya([fatura('K1', { tutar: 90, iskonto: 10 }), fatura('K2', { pozisyon: 'D2KDR02' })]))
+  await kapat(30, 'D2KDR01', 90)
+  await kapat(30, 'D2KDR02', 100)
+  const gunu = { date: '2026-12-30', depot: 'DIST2K' }
+  await iste('/api/netsis/kontrol', gunu)
+  expect((await poz(30, 'D2KDR01')).kontrol.durumlar).toMatchObject({ Hata: 1 })
+
+  const depolar = { DIST2K: { ...VARSAYILAN_AYAR.depolar.DIST2K, iskontoHesabi: '611-04-01-0001' } }
+  expect((await ayarla({ depolar })).durum).toBe(200)
+  await iste('/api/netsis/kontrol', gunu)
+  expect((await aktar(30, ['D2KDR01', 'D2KDR02'])).veri.baslamayan).toEqual([])
+  for (const k of ['D2KDR01', 'D2KDR02']) expect((await bitsin(30, k)).aktarim).toMatchObject({ durum: 'TAMAM', yazilan: 1 })
+  expect(await netsis("SELECT SUM(TUTAR) FROM TBLMUHFIS WHERE HES_KOD = '611-04-01-0001' AND BA = '1'")).toBe(10)
+  expect(await netsis("SELECT SUM(CASE BA WHEN '1' THEN TUTAR ELSE -TUTAR END) FROM TBLMUHFIS")).toBe(0)
+
+  const geri = { ...gunu, company: s.netsis.ad, reason: 'iskonto hesabı' }
+  expect((await iste('/api/netsis/gerial', { ...geri, positions: [] }, 'yonetici')).durum).toBe(400)
+  expect(await iste('/api/netsis/gerial', { ...geri, positions: ['D2KDR01', 'D2KDR02'], company: 'DINO2026', confirm: 'DINO2026' }, 'yonetici')).toMatchObject({ durum: 400 })
+  const r = await iste('/api/netsis/gerial', { ...geri, positions: ['D2KDR01', 'D2KDR02', 'D2KDR09'] }, 'yonetici')
+  expect(r.veri.baslamayan.map((x: any) => x.kod)).toEqual(['D2KDR09'])
+  for (const k of ['D2KDR01', 'D2KDR02']) expect((await bitsin(30, k)).aktarim).toMatchObject({ durum: 'GERIALINDI', yazilan: 0 })
+  expect(await netsis(fisSay)).toBe(once)
+  await ayarla()
 })

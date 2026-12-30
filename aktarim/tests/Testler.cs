@@ -12,7 +12,7 @@ public class Testler
     readonly ITestOutputHelper _cikti;
     public Testler(ITestOutputHelper c) { _cikti = c; Gunluk.Kapali = true; }
 
-    static readonly SubeAyari Sube = new SubeAyari { Sube = 2, Kasa = "MNS01", Proje = "1" };
+    static readonly SubeAyari Sube = new SubeAyari { Sube = 2, Kasa = "MNS01", Proje = "1", IskontoHesabi = "611-01" };
 
     static DosyaFatura Fatura(string no = "D242026000000123", string cari = "D2K000001", string tur = "VADELISATIS", params (string kod, decimal tutar)[] odeme) => new DosyaFatura
     {
@@ -238,7 +238,7 @@ public class RaporTestleri
 public class SqlTestleri : IDisposable
 {
     const string Srv = @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;Pooling=false;Connect Timeout=30;";
-    static readonly SubeAyari Sube = new SubeAyari { Sube = 2, Kasa = "MNS01", KasaSubesi = 3 };
+    static readonly SubeAyari Sube = new SubeAyari { Sube = 2, Kasa = "MNS01", KasaSubesi = 3, IskontoHesabi = "611-01" };
     readonly string _db = "DinoTest_" + Guid.NewGuid().ToString("N"); readonly SqlOturum _n;
 
     void Sql(string s, string db = null) { using (var c = new System.Data.SqlClient.SqlConnection(Srv + "Database=" + (db ?? _db))) { c.Open(); new System.Data.SqlClient.SqlCommand(s, c).ExecuteNonQuery(); } }
@@ -249,7 +249,7 @@ public class SqlTestleri : IDisposable
     {
         Sql($"CREATE DATABASE {_db} COLLATE Turkish_CI_AS", "master");
         Sql(File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "netsis-sema.sql")));
-        foreach (var h in new[] { "600-02-01-0001", "391-02-01-0004", "391-02-01-0003", "100-02", "120-02-99-0001" }) Sql($"INSERT TBLMUPLAN(SUBE_KODU,ISLETME_KODU,HESAP_KODU,HS_ADI,HS_GRKOD) VALUES(2,1,'{h}','H',12)");
+        foreach (var h in new[] { "600-02-01-0001", "391-02-01-0004", "391-02-01-0003", "611-01", "100-02", "120-02-99-0001" }) Sql($"INSERT TBLMUPLAN(SUBE_KODU,ISLETME_KODU,HESAP_KODU,HS_ADI,HS_GRKOD) VALUES(2,1,'{h}','H',12)");
         Sql("INSERT TBLKASAMAS(SUBE_KODU,KSMAS_KOD,MUH_KOD) VALUES(2,'MNS01','100-02'); INSERT TBLCASABIT(SUBE_KODU,ISLETME_KODU,CARI_KOD,CARI_ISIM,M_KOD) VALUES(2,1,'C1','ALİ','120-02-99-0001'); INSERT EFATCARIEKR VALUES('1234567890')");
         _n = new SqlOturum(new Ayarlar(), Sube, Srv + "Database=" + _db);
     }
@@ -320,7 +320,15 @@ public class SqlTestleri : IDisposable
     {
         var f = F(); f.IskontoTutari = 25.33m; f.BeklenenToplam = 1216.17m; f.Kalemler[0].IskontoTutari = 25.33m; _n.FaturaIsle(f, true);
         Assert.Equal(0.00020403m, Oku("SELECT STHAR_SATISK FROM TBLSTHAR")); Assert.Equal(124.15m, Oku("SELECT STHAR_BF FROM TBLSTHAR")); Assert.Equal(99.9503m, Math.Round(Oku("SELECT STHAR_NF FROM TBLSTHAR"), 4)); Assert.Equal(999.50m, Math.Round(Oku("SELECT SUM(STHAR_NF*STHAR_GCMIK) FROM TBLSTHAR"), 2));
-        Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS WHERE SAT_ISKT=25.33 AND GEN_ISK1T=0 AND GEN_ISK1O=0 AND BRUTTUTAR=1024.83 AND GENELTOPLAM=1216.17")); Assert.Equal(999.50m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001'"));
+        Assert.Equal(1, Oku("SELECT COUNT(*) FROM TBLFATUIRS WHERE SAT_ISKT=25.33 AND GEN_ISK1T=0 AND GEN_ISK1O=0 AND BRUTTUTAR=1024.83 AND GENELTOPLAM=1216.17")); Assert.Equal(1024.83m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='600-02-01-0001' AND BA='2'"));
+        Assert.Equal(25.33m, Oku("SELECT TUTAR FROM TBLMUHFIS WHERE HES_KOD='611-01' AND BA='1'")); Assert.Equal(0, Oku("SELECT SUM(CASE BA WHEN '1' THEN TUTAR ELSE -TUTAR END) FROM TBLMUHFIS")); Assert.Equal(5, Satir("TBLMUHFIS"));
+    }
+    [Fact]
+    public void Iskonto_hesabi_bossa_iskontolu_fatura_hic_yazilmaz()
+    {
+        var f = F(); f.IskontoTutari = 25.33m; f.BeklenenToplam = 1216.17m; f.Kalemler[0].IskontoTutari = 25.33m;
+        using var o = new SqlOturum(new Ayarlar(), new SubeAyari { Sube = 2, Kasa = "MNS01", KasaSubesi = 3 }, Srv + "Database=" + _db);
+        Assert.Contains("iskonto hesabı", Assert.Throws<AktarimHatasi>(() => o.FaturaIsle(f, true)).Message); Assert.Equal(0, Satir("TBLFATUIRS")); Assert.Equal(0, Satir("TBLMUHFIS"));
     }
     [Fact]
     public void Perakende_fiyat_yoksa_yazilmaz()

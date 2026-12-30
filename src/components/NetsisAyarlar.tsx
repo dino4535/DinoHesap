@@ -344,6 +344,7 @@ function DepoAlanlari(props: { ad: string; deger: SubeAyari | undefined; kasalar
           {alan('satisHesabi', 'Satış')}
           {alan('kdvHesabi', 'Hesaplanan KDV')}
           {alan('ozelMatrahHesabi', 'Özel matrah KDV')}
+          {alan('iskontoHesabi', 'İskonto', 'Boşsa iskontolu faturalar aktarılmaz.')}
           {alan('cariHesapOneki', 'Yeni müşteri hesabının başı', "Netsis'te olmayan müşteri açılırken kullanılır.")}
         </div>
       </fieldset>

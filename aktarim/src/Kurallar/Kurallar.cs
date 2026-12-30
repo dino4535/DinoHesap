@@ -168,6 +168,8 @@ namespace DinoAktarim
             return Math.Round(k.Fiyat - (k.Miktar > 0 ? k.IskontoTutari / k.Miktar : 0) - k.PerakendeFiyat * oran / (100 + oran), 8);
         }
 
+        public const string IskontoHesabiYok = "Faturada iskonto var ama iskonto hesabı tanımlı değil. Yönetim > Depolar bölümünde yazın";
+
         const decimal KdvPayi = 0.10m;
 
         /// <summary>

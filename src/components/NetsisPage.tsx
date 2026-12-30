@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { netsisAktar, netsisDurum, netsisGecmis, netsisGunBelgeleri, netsisKontrol, type AktarimBelgesi, type AktarimIsi, type BelgeTuru, type GunDurumu, type KontrolSatiri, type PozisyonDurumu } from '../data/netsis'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatDateTr, formatMoney } from '../domain/format'
-import { GRUPLAR, POZISYON_GRUPLARI, TUR_ADI, aktarilabilir, aktarimOzeti, aranan, belgeDokumu, isSonucu, kasaOzeti, pozisyonGruplari, pozisyonSonucu, suruyorMu, type BelgeGrubu, type PozisyonGrubu } from '../domain/netsisDurum'
-import { BelgeTablosu, PozisyonBelgeleri, Rozet, type BelgeSuzgeci } from './NetsisBelgeler'
+import { GRUPLAR, POZISYON_GRUPLARI, TUR_ADI, aktarilabilir, aktarimOzeti, geriAlinabilir, aranan, belgeDokumu, isSonucu, kasaOzeti, pozisyonGruplari, pozisyonSonucu, suruyorMu, type BelgeGrubu, type PozisyonGrubu } from '../domain/netsisDurum'
+import { BelgeTablosu, GeriAl, PozisyonBelgeleri, Rozet, type BelgeSuzgeci } from './NetsisBelgeler'
 import { AktarOnayi } from './NetsisOnay'
 
 type Sekme = 'pozisyonlar' | 'belgeler' | 'gecmis'
@@ -66,11 +66,12 @@ export function NetsisPage(props: {
   // Belge listesi ve geçmiş yalnızca bir şey değişince yeniden istenir.
   const surum = `${anahtar}|${gun?.sirket ?? ''}|${pozisyonlar.map((p) => `${p.kontrol?.zaman ?? ''}${p.aktarim?.zaman ?? ''}${p.aktarim?.durum ?? ''}`).join()}`
 
+  const bitenler = (l: Array<{ kod: string; neden: string }>, ne: string) => setBilgi(l.length > 0 ? `${ne}: ${l.map((x) => `${x.kod} (${x.neden})`).join(', ')}` : '')
   const aktar = async (uyarililar: boolean, sirketOnayi: string) => {
     if (!gun) return
     const r = await netsisAktar({ date: tarih, depot: depo, company: gun.sirket, positions: secilenler.map((p) => p.kod), includeWarnings: uyarililar, confirm: sirketOnayi })
     setVeri({ anahtar, gun: r })
-    setBilgi(r.baslamayan.length > 0 ? `Başlatılamayan pozisyonlar: ${r.baslamayan.map((x) => `${x.kod} (${x.neden})`).join(', ')}` : '')
+    bitenler(r.baslamayan, 'Başlatılamayan pozisyonlar')
     setSecili(new Set())
     setTakip(6)
     setOnay(false)
@@ -96,6 +97,7 @@ export function NetsisPage(props: {
   const sonKontrol = kontrolluler.map((p) => p.kontrol!.zaman).sort().at(-1)
   const acik = pozisyonlar.find((p) => p.kod === incelenen && p.kontrol)
   const secilenOzet = aktarimOzeti(secilenler)
+  const geriAlinacak = props.yonetici && gun && !gun.canli ? pozisyonlar.filter(geriAlinabilir) : []
 
   return (
     <div className="netsis">
@@ -171,7 +173,27 @@ export function NetsisPage(props: {
               ))}
             </div>
             {sekme === 'pozisyonlar' ? (
-              <Pozisyonlar pozisyonlar={pozisyonlar} secili={secili} onSecili={setSecili} onIncele={setIncelenen} onHesap={props.onPozisyon} />
+              <>
+                <Pozisyonlar pozisyonlar={pozisyonlar} secili={secili} onSecili={setSecili} onIncele={setIncelenen} onHesap={props.onPozisyon} />
+                {geriAlinacak.length > 1 && !suren ? (
+                  <div className="netsis-gerialmalar liste">
+                    <GeriAl
+                      key={surum}
+                      tarih={tarih}
+                      depo={depo}
+                      pozisyonlar={geriAlinacak.map((p) => p.kod)}
+                      sirket={gun.sirket}
+                      canli={false}
+                      sayi={geriAlinacak.reduce((t, p) => t + (p.aktarim?.yazilan ?? 0) + (p.aktarim?.belirsiz ?? 0), 0)}
+                      onBitti={(g) => {
+                        setVeri({ anahtar, gun: g })
+                        bitenler(g.baslamayan, 'Geri alınamayan pozisyonlar')
+                        setTakip(6)
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </>
             ) : sekme === 'belgeler' ? (
               <GunBelgeleri tarih={tarih} depo={depo} surum={surum} suzgec={suzgec} onSuzgec={setSuzgec} onPozisyon={setIncelenen} />
             ) : (

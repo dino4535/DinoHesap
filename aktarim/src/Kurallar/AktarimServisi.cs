@@ -49,6 +49,7 @@ namespace DinoAktarim
                 }
                 if (s.NakitKasada) { s.Uyarilar.Clear(); s.Bilgiler.Add("Nakdi kasada zaten var, yalnızca fatura yazılır"); }
                 s.Stoklar = stok;
+                if (s.Kaynak.TOTAL_DISCOUNT > 0 && string.IsNullOrWhiteSpace(_sube.IskontoHesabi)) s.Hatalar.Add(Kurallar.IskontoHesabiYok);
                 if (Kurallar.YilUyumsuz(_sirket, s.Tarih)) s.Hatalar.Add($"Fatura yılı {s.Tarih.Year}, seçili şirket {_sirket}");
                 var eksik = s.Kaynak.DETAILS.Where(d => d.QUANTITY > 0).Select(d => d.PRODUCT.CODE.Trim()).Where(k => !stok.ContainsKey(k)).Distinct().ToList();
                 if (eksik.Count > 0) s.Hatalar.Add("Stok kartı yok: " + string.Join(", ", eksik));

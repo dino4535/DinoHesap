@@ -11,6 +11,7 @@ export type SubeAyari = {
   satisHesabi: string
   kdvHesabi: string
   ozelMatrahHesabi: string
+  iskontoHesabi?: string
   cariHesapOneki: string
 }
 export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; otomatikAktar?: boolean; cariVeritabani?: string }
@@ -125,7 +126,7 @@ export const netsisGunBelgeleri = (date: string, depot: string) => iste<{ satirl
 export const netsisGecmis = (date: string, depot: string) => iste<{ isler: AktarimIsi[] }>(`gecmis?${gun(date, depot)}`).then((x) => x.isler)
 export const netsisAktar = (x: { date: string; depot: string; company: string; positions: string[]; includeWarnings: boolean; confirm?: string }) =>
   iste<GunDurumu & { baslamayan: Array<{ kod: string; neden: string }> }>('aktar', 'POST', x)
-export const netsisGeriAl = (x: { date: string; depot: string; position: string; company: string; reason: string; confirm?: string }) => iste<GunDurumu>('gerial', 'POST', x)
+export const netsisGeriAl = (x: { date: string; depot: string; positions: string[]; company: string; reason: string; confirm?: string }) => iste<GunDurumu & { baslamayan: Array<{ kod: string; neden: string }> }>('gerial', 'POST', x)
 export const netsisDogrula = (date: string, depot: string) => iste<{ rapor: string[] }>('dogrula', 'POST', { date, depot }).then((x) => x.rapor)
 export const netsisAyarOku = () => iste<{ ayar: NetsisAyar; yazmaAcik: boolean; sunucu: string; servis: boolean; cariVarsayilan: string }>('ayar')
 export const netsisVeritabani = (ad: string) => iste<VeritabaniBilgisi>(`veritabani?ad=${encodeURIComponent(ad)}`)

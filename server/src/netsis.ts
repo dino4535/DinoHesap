@@ -15,6 +15,8 @@ export type SubeAyari = {
   satisHesabi: string
   kdvHesabi: string
   ozelMatrahHesabi: string
+  /** Boşsa iskontolu fatura aktarılmaz. Eski kayıtlı ayarda bulunmaz. */
+  iskontoHesabi?: string
   cariHesapOneki: string
 }
 export type NetsisAyar = { sirket: string; depolar: Record<string, SubeAyari>; odemeKodlari: Record<string, string>; /** Hesap kapanınca temiz pozisyonu kendiliğinden aktar. */ otomatikAktar?: boolean; /** Bakiye ve cari aramanın baktığı Netsis veritabanı; boşsa kurulumdaki (CARI_SQL_DATABASE). */ cariVeritabani?: string }
@@ -59,7 +61,7 @@ export function ayarDenetle(x: unknown): NetsisAyar {
     if (no == null || !kasa) throw new Error(`${kod}: şube ve kasa kodu zorunlu`)
     depolar[kod] = {
       sube: no, kasa, kasaSubesi: tam(v.kasaSubesi), depo: tam(v.depo) ?? 0, proje: yazi(v.proje, 15) || '1',
-      satisHesabi: yazi(v.satisHesabi), kdvHesabi: yazi(v.kdvHesabi), ozelMatrahHesabi: yazi(v.ozelMatrahHesabi), cariHesapOneki: yazi(v.cariHesapOneki),
+      satisHesabi: yazi(v.satisHesabi), kdvHesabi: yazi(v.kdvHesabi), ozelMatrahHesabi: yazi(v.ozelMatrahHesabi), iskontoHesabi: yazi(v.iskontoHesabi), cariHesapOneki: yazi(v.cariHesapOneki),
     }
     if (!depolar[kod].satisHesabi || !depolar[kod].kdvHesabi || !depolar[kod].ozelMatrahHesabi) throw new Error(`${kod}: satış, KDV ve özel matrah hesapları zorunlu`)
   }

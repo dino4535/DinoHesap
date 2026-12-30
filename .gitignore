@@ -40,3 +40,4 @@ netsis-yedek
 
 # Veritabanı yedekleri (gerçek müşteri verisi)
 veritabani/yedek
+*.tsbuildinfo

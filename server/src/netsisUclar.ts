@@ -171,10 +171,19 @@ export function netsisUclari(app: Express, b: Bagimlilik) {
     if (!sirket) throw new GirdiHatasi('Geri alınacak şirketi belirtin')
     canliOnayi(sirket, req.body?.confirm, 'geri alma')
     await yazilabilirMi(sirket)
-    const r = await geriAlBaslat(pool, g, metin(req.body?.position), sirket, gerekce, kullanici)
-    if ('neden' in r) throw new GirdiHatasi(r.neden)
-    isleriKuyrugaKoy(g, [r.id], kullanici)
-    return durum(pool, g)
+    const pozisyonlar = Array.isArray(req.body?.positions) ? Array.from(new Set<string>(req.body.positions.map(metin).filter(Boolean))) : []
+    if (pozisyonlar.length === 0) throw new GirdiHatasi('Geri alınacak pozisyon seçin')
+    if (pozisyonlar.length > 1 && canliMi(sirket)) throw new GirdiHatasi('Canlı şirkette aktarımlar pozisyon pozisyon geri alınır')
+    const idler: number[] = []
+    const baslamayan: Array<{ kod: string; neden: string }> = []
+    for (const kod of pozisyonlar) {
+      const r = await geriAlBaslat(pool, g, kod, sirket, gerekce, kullanici)
+      if ('id' in r) idler.push(r.id)
+      else baslamayan.push({ kod, neden: r.neden })
+    }
+    if (idler.length === 0) throw new GirdiHatasi(baslamayan[0].neden)
+    isleriKuyrugaKoy(g, idler, kullanici)
+    return { baslamayan, ...(await durum(pool, g)) }
   }))
   app.post('/api/netsis/dogrula', uc(true, async (req, pool) => {
     const g = gun(req.body ?? {})

@@ -3367,6 +3367,7 @@ td.fark-var {
 .netsis-dugmeler .btn { margin-left: 0; }
 .netsis-gerialmalar { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 14px; }
 .netsis-gerialmalar .netsis-gerial { width: 100%; margin-top: 0; }
+.netsis-gerialmalar.liste { margin: 0; padding: 14px 16px; border-top: 1px solid var(--line-soft); }
 .netsis-rapor { max-height: 60vh; padding: 14px; overflow: auto; border-radius: var(--radius-sm); background: var(--bg-subtle); font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; }
 
 /* Ayarlar */
