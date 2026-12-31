@@ -24,44 +24,12 @@ let ayarDosyasi = ''
 
 function ayarOku() {
   ayarDosyasi = deneme || ayarDosyasiniBul(kok, yaz)
-  if (!fs.existsSync(ayarDosyasi)) {
-    fs.writeFileSync(
-      ayarDosyasi,
-      `# Dino Hesap: bu bilgisayardaki ayarlar. Kaydettikten sonra uygulamayı kapatıp yeniden açın.
-# Bu dosya şifre içerir; kimseye göndermeyin.
-
-# Netsis SQL Server. Kontrol için okuma, aktarım için TEST şirketinde yazma yetkili kullanıcı gerekir.
-# Şifrede # ya da boşluk varsa tek tırnak içine alın: '...'
-NETSIS_SQL_SERVER=192.168.12.192
-NETSIS_SQL_USER=
-NETSIS_SQL_PASSWORD=
-NETSIS_SIRKET=TEST2026
-
-# Manim ve ISMS bilgileri eski Hesap Kapatma'nın bu ayar dosyasından okunur (yalnızca MANIM_ ve CARI2_ alanları).
-# Boş bırakılırsa bağlanmaz.
-ESKI_HESAP_KAPATMA_AYARI=
-
-# e-Logo web servisi: iptal e-Faturaların durumu sorgulanır, belge gönderilmez. Boş bırakılırsa bağlanmaz.
-# Test adresi: https://pb-demo.elogo.com.tr/PostBoxService.svc   Canlı adresi e-Logo'dan öğrenin.
-ELOGO_URL=
-ELOGO_USER=
-ELOGO_PASSWORD=
-`,
-    )
-  }
+  if (!fs.existsSync(ayarDosyasi)) fs.copyFileSync(path.join(kok, '.env.example'), ayarDosyasi)
   return dotenv.parse(fs.readFileSync(ayarDosyasi))
 }
 
-/** Eski Hesap Kapatma ayarından yalnızca Manim ve ISMS alanları alınır; veritabanı ve yönetici bilgileri alınmaz. */
-function disBaglantilar(ayar) {
-  const izinli = (x) => Object.fromEntries(Object.entries(x).filter(([k, v]) => /^(MANIM|CARI2)_/.test(k) && v))
-  const elogo = Object.fromEntries(Object.entries(ayar).filter(([k, v]) => /^ELOGO_/.test(k) && v))
-  const yol = ayar.ESKI_HESAP_KAPATMA_AYARI
-  let eski = {}
-  if (yol && fs.existsSync(yol)) eski = izinli(dotenv.parse(fs.readFileSync(yol)))
-  else if (yol) yaz(`Uyarı: ESKI_HESAP_KAPATMA_AYARI dosyası bulunamadı: ${yol}`)
-  return { CARI2_SQL_ENCRYPT: 'false', ...eski, ...izinli(ayar), ...elogo }
-}
+/** Uygulama sunucusuna verilen dış bağlantılar: Manim, ISMS ve e-Logo. Veritabanı ve anahtarlar yerelde ayrıca belirlenir. */
+const disBaglantilar = (ayar) => ({ CARI2_SQL_ENCRYPT: 'false', ...Object.fromEntries(Object.entries(ayar).filter(([k, v]) => /^(MANIM|CARI2|ELOGO)_/.test(k) && v)) })
 
 const portAcik = (port) =>
   new Promise((tamam) => {

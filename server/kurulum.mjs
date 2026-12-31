@@ -1,4 +1,4 @@
-// İlk yöneticiyi oluşturur ve bağlantıların durumunu yazar. Hem yerel açılış (yerel/baslat.mjs) hem Docker kurulumu (kur.sh) kullanır.
+// İlk yöneticiyi oluşturur (yerel/baslat.mjs) ve bağlantıların durumunu yazar (kur.sh de kullanır).
 import readline from 'node:readline'
 import { Writable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
@@ -68,7 +68,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const api = `http://127.0.0.1:${process.env.PORT || 3001}`
   const anahtar = process.env.ADMIN_SECRET ?? ''
   try {
-    await ilkYonetici(api, anahtar)
+    // İlk yöneticiyi sunucu açılır açılmaz .env'den kurar; ona kısa bir süre tanınır.
+    let kullanici = 0
+    for (let i = 0; i < 10 && !kullanici; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1000))
+      const r = await fetch(`${api}/api/users`, { headers: { 'x-admin-secret': anahtar } })
+      if (!r.ok) throw new Error(`Veritabanı hazırlanamadı: ${await r.text()}`)
+      kullanici = (await r.json()).users.length
+    }
+    if (!kullanici) yaz('\nHenüz kullanıcı yok. .env içine YONETICI_ADI ve en az 8 karakterli YONETICI_SIFRE yazıp yeniden çalıştırın: ./kur.sh')
     await baglantilariYaz(api, anahtar)
     if (await eskiSunucuMu()) process.exit(ESKI_SUNUCU)
   } catch (e) {

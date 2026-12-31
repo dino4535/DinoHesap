@@ -28,6 +28,7 @@ import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
 import { ortamDosyalari } from './ortamDosyalari.js'
+import { ilkYoneticiyiKur, veritabaniniBekle } from './ilkKurulum.js'
 import { AKTARILMIS_MESAJI, LOOMIS_HESAP_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
 import { yedekKapisi, yedekUclari } from './yedekUclar.js'
 import { silinecekler, veriSil, type SilmeKapsami } from './veriSil.js'
@@ -5889,25 +5890,26 @@ iptalUclari(app, { havuz: havuzVeSema, rol: rolSor })
 faturaKontrolUclari(app, { havuz: havuzVeSema, rol: rolSor })
 faturaEslestirmeUclari(app, { havuz: havuzVeSema, rol: rolSor })
 const YEDEK_SURESI = 30 * 60_000
+const anaAc = async () => {
+  const ana = await new mssql.ConnectionPool({
+    ...sqlAdresi(env.sqlServer, env.sqlPort),
+    user: env.sqlUser,
+    password: env.sqlPassword,
+    database: 'master',
+    requestTimeout: YEDEK_SURESI,
+    pool: { max: 1, min: 0 },
+    options: sqlSifreleme(env.sqlServer, env.sqlEncrypt, env.sqlTrustServerCertificate),
+  }).connect()
+  // Yereldeki sürücü süreyi bağlantı ayarından almaz.
+  ;(ana as unknown as { config: { requestTimeout: number } }).config.requestTimeout = YEDEK_SURESI
+  return ana
+}
 yedekUclari(app, yedekKapi.durum, {
   veritabani: env.sqlDatabase.trim(),
   klasor: process.env.YEDEK_DIZINI ?? '',
   havuz: havuzVeSema,
   yonetici: requireAdminUser,
-  anaAc: async () => {
-    const ana = await new mssql.ConnectionPool({
-      ...sqlAdresi(env.sqlServer, env.sqlPort),
-      user: env.sqlUser,
-      password: env.sqlPassword,
-      database: 'master',
-      requestTimeout: YEDEK_SURESI,
-      pool: { max: 1, min: 0 },
-      options: sqlSifreleme(env.sqlServer, env.sqlEncrypt, env.sqlTrustServerCertificate),
-    }).connect()
-    // Yereldeki sürücü süreyi bağlantı ayarından almaz.
-    ;(ana as unknown as { config: { requestTimeout: number } }).config.requestTimeout = YEDEK_SURESI
-    return ana
-  },
+  anaAc,
   havuzuAc: () => {
     havuzKapali = false
   },
@@ -5927,7 +5929,18 @@ server.requestTimeout = env.httpRequestTimeoutMs
 server.headersTimeout = env.httpHeadersTimeoutMs
 server.keepAliveTimeout = env.httpKeepAliveTimeoutMs
 
+// Docker kurulumunda veritabanı hazır olmadan istek alınmaz; yanlış veritabanına tablo kurulmasın.
+const ilkKurulum = process.env.ILK_KURULUM === 'acik'
+if (ilkKurulum) {
+  await veritabaniniBekle({ ac: anaAc, ad: env.sqlDatabase.trim(), yaz: (x) => console.log(x) }).catch((e) => {
+    console.error(e instanceof Error ? e.message : e)
+    process.exit(1)
+  })
+}
+
 // HOST verilirse yalnızca o adresten dinler (yerelde 127.0.0.1); verilmezse tüm ağdan.
 server.listen({ port: env.port, host: process.env.HOST || undefined }, () => {
   process.stdout.write(`API listening on http://localhost:${env.port}\n`)
+  if (ilkKurulum)
+    void ilkYoneticiyiKur({ api: `http://127.0.0.1:${env.port}`, anahtar: env.adminSecret, ad: process.env.YONETICI_ADI, sifre: process.env.YONETICI_SIFRE, yaz: (x) => console.log(x) }).catch((e) => console.error('İlk yönetici:', e))
 })

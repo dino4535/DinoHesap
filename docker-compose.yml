@@ -1,4 +1,4 @@
-# Kurulum: ./kur.sh   Ayarlar: .env (şablonu .env.example)
+# Kurulum: .env dosyasını doldurun (şablonu .env.example), sonra ./kur.sh
 name: dino-hesap
 
 x-ortak: &ortak
@@ -11,37 +11,14 @@ x-ortak: &ortak
 
 # Yığının kendi ağı (dino-hesap_default) ve kendi volume'ları vardır; sunucudaki başka yığınlarla paylaşılmaz.
 services:
-  # Uygulamanın veritabanı. Ağdaki başka bir SQL Server seçilirse açılmaz. Dışarıya kapalıdır; yalnızca bu yığın erişir.
-  mssql:
-    <<: *ortak
-    profiles: [veritabani]
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    environment:
-      ACCEPT_EULA: ${MSSQL_EULA:-}
-      MSSQL_PID: Express
-      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-}
-      MSSQL_COLLATION: Turkish_CI_AS
-      TZ: Europe/Istanbul
-    healthcheck:
-      test: ["CMD-SHELL", 'SQLCMDPASSWORD="$$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S 127.0.0.1 -U sa -l 5 -b -Q "SELECT 1"']
-      interval: 10s
-      timeout: 10s
-      start_period: 90s
-      retries: 6
-    # Kapanırken yazdıklarını diske indirsin
-    stop_grace_period: 60s
-    volumes:
-      - veritabani:/var/opt/mssql
-      - yedek:/yedek
-
   api:
     <<: *ortak
     build: ./server
     env_file: .env
     environment:
       PORT: 3001
-      # SQL yöneticisinin şifresi uygulamaya verilmez.
-      MSSQL_SA_PASSWORD: ""
+      # Veritabanı yoksa oluşturulur, ilk yönetici .env'den kurulur.
+      ILK_KURULUM: acik
       AKTARIM_URL: http://aktarim:8080
       # Cari arama, Netsis'e aktarımla aynı sunucu ve kullanıcıyı kullanır.
       CARI_SQL_SERVER: ${NETSIS_SQL_SERVER:-}
@@ -57,9 +34,6 @@ services:
     depends_on:
       aktarim:
         condition: service_healthy
-      mssql:
-        condition: service_healthy
-        required: false
 
   # Netsis kontrol ve aktarım servisi. Dışarıya açılmaz; yalnızca api erişir.
   aktarim:
@@ -115,9 +89,6 @@ services:
         condition: service_healthy
 
 volumes:
-  # Uygulamanın verileri
-  veritabani:
-  # Yönetim > Yedekler
-  yedek:
+  # Netsis'ten geri alınan belgelerin yedeği
   netsis-yedek:
   sertifika:
