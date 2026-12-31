@@ -1,6 +1,9 @@
+import zlib from 'node:zlib'
+
 /**
  * e-Logo PostBoxService (SOAP). Belge: "e-Logo Webservis Döküman2.pdf".
- * Yalnızca okuyan metotlar çağrılır: Login, GetDocumentList, GetDocumentStatus, getInvoiceApplicationResponse, Logout.
+ * Yalnızca okuyan metotlar çağrılır: Login, GetDocumentList, GetDocumentStatus, GetDocumentData, getInvoiceApplicationResponse, Logout.
+ * GetDocument ve GetDocumentDone çağrılmaz: gelen belgeyi "alındı" diye işaretler, başka programın alacağı fatura kaçar.
  */
 
 /** Kullanıcıya olduğu gibi gösterilen hata. */
@@ -167,12 +170,12 @@ async function belgeListesi(ayar: ElogoAyari, oturum: string, istek: string[]) {
   return etiketler(xml, 'Document')
 }
 
-async function iptalListesi(ayar: ElogoAyari, oturum: string, aralik: { bas: string; bit: string }) {
+async function iptalListesi(ayar: ElogoAyari, oturum: string, aralik: { bas: string; bit: string }, yon: 1 | 2 = 1) {
   const belgeler = await belgeListesi(ayar, oturum, [
     'DOCUMENTTYPE=EINVOICE',
     `BEGINDATE=${aralik.bas}`,
     `ENDDATE=${aralik.bit}`,
-    'OPTYPE=1',
+    `OPTYPE=${yon}`,
     'DATEBY=2',
     'KEPCANCELLED=1',
   ])
@@ -348,3 +351,100 @@ export async function elogoGunu(
     return belgeler.length
   })
 }
+
+// ---- Fatura Eşleştirme: gelen faturalar ve toplu yanıt
+
+let zincir: Promise<unknown> = Promise.resolve()
+/** İki ekranın taraması aynı hesaba aynı anda yüklenmesin; işler sırayla yapılır. */
+export function elogoSirasi<T>(is: () => Promise<T>): Promise<T> {
+  const p = zincir.then(is)
+  zincir = p.catch(() => undefined)
+  return p
+}
+
+/** vergiNo: VKN ya da TCKN. gun: faturanın tarihi. senaryo: TEMELFATURA, TICARIFATURA… */
+export type GelenFatura = { ettn: string; no: string; gun: string; vergiNo: string; unvan: string; tutar: number; paraBirimi: string; senaryo: string }
+
+/** Zip dosyasının ilk kaydı. */
+function zipIlk(b: Buffer): Buffer {
+  const son = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
+  if (son < 0) throw new Error('zip değil')
+  const m = b.readUInt32LE(son + 16)
+  if (b.readUInt32LE(m) !== 0x02014b50) throw new Error('zip dizini okunamadı')
+  const [yontem, boy, yer] = [b.readUInt16LE(m + 10), b.readUInt32LE(m + 20), b.readUInt32LE(m + 42)]
+  const bas = yer + 30 + b.readUInt16LE(yer + 26) + b.readUInt16LE(yer + 28)
+  const veri = b.subarray(bas, bas + boy)
+  if (yontem === 0) return veri
+  if (yontem !== 8) throw new Error(`zip yöntemi ${yontem}`)
+  return zlib.inflateRawSync(veri, { maxOutputLength: 50 * 1024 * 1024 })
+}
+
+/** Faturanın kendisinden (UBL) satıcı, numara ve tutar. */
+export function ublOku(ettn: string, xml: string): GelenFatura {
+  let x = xml
+  // Görsel tasarım ve imza yüzlerce KB'tır; içlerindeki aynı adlı alanlar da karışmasın.
+  for (const ad of ['UBLExtensions', 'Signature', 'AdditionalDocumentReference', 'InvoiceLine']) x = x.replace(new RegExp(`<(?:\\w+:)?${ad}[\\s>][\\s\\S]*?</(?:\\w+:)?${ad}>`, 'g'), '')
+  const satici = etiketler(x, 'AccountingSupplierParty')[0] ?? ''
+  const vergiNo = /<(?:\w+:)?ID[^>]*schemeID="(?:VKN|TCKN)"[^>]*>\s*(\d{10,11})\s*</.exec(satici)?.[1] ?? ''
+  const unvan = etiket(etiketler(satici, 'PartyName')[0] ?? '', 'Name') || [etiket(satici, 'FirstName'), etiket(satici, 'FamilyName')].filter(Boolean).join(' ')
+  const odenecek = Number(etiket(x, 'PayableAmount'))
+  const f = { ettn, no: etiket(x, 'ID').toUpperCase(), gun: gunOku(etiket(x, 'IssueDate')), vergiNo, unvan, tutar: odenecek, paraBirimi: etiket(x, 'DocumentCurrencyCode') || 'TRY', senaryo: etiket(x, 'ProfileID') }
+  if (!f.no || !f.gun || !Number.isFinite(odenecek)) throw new Error('fatura alanları eksik')
+  return f
+}
+
+/** Aralıktaki (belge tarihine göre) gelen e-Faturaların ETTN'leri. Gelen e-Arşiv e-Logo'da listelenmez. */
+export const elogoGelenleri = (ayar: ElogoAyari, aralik: { bas: string; bit: string }) =>
+  oturumda(ayar, async (oturum) =>
+    (await sirayla(parcalar(aralik), 2, (p) => belgeListesi(ayar, oturum, ['DOCUMENTTYPE=EINVOICE', `BEGINDATE=${p.bas}`, `ENDDATE=${p.bit}`, 'OPTYPE=2', 'DATEBY=1'])))
+      .flat()
+      .map((d) => etiket(d, 'documentUuid'))
+      .filter(Boolean),
+  )
+
+/** Gelen faturada durum sorgusu numara vermez; numara, satıcı ve tutar faturanın içinden okunur. Fatura "alındı" diye işaretlenmez. Okunamayan belge sayısını döner. */
+export async function elogoGelenIcerikleri(ayar: ElogoAyari, ettnler: string[], yaz: (f: GelenFatura) => Promise<void>, ilerleme: (yapilan: number, toplam: number) => void) {
+  if (ettnler.length === 0) return 0
+  return oturumda(ayar, async (oturum) => {
+    let [yapilan, okunamayan] = [0, 0]
+    ilerleme(0, ettnler.length)
+    const al = async (ettn: string) => {
+      const xml = await cagir(ayar, 'GetDocumentData', `${oturum}<tem:uuid>${kacis(ettn)}</tem:uuid>${parametreler(['DOCUMENTTYPE=EINVOICE', 'DATAFORMAT=UBL'])}`)
+      const veri = etiketler(xml, 'Value')[0] ?? etiketler(xml, 'value')[0] ?? ''
+      try {
+        return ublOku(ettn, zipIlk(Buffer.from(veri, 'base64')).toString('utf8'))
+      } catch (e) {
+        // Bozuk tek belge taramayı durdurmasın; sayısı ekranda uyarılır.
+        console.error(`Gelen fatura okunamadı ${ettn}:`, etiket(xml, 'resultMsg'), (e as Error).message)
+        return null
+      }
+    }
+    await sirayla(ettnler, 4, async (ettn) => {
+      const f = await al(ettn).catch(() => al(ettn))
+      if (f) await yaz(f)
+      else okunamayan++
+      ilerleme(++yapilan, ettnler.length)
+    })
+    return okunamayan
+  })
+}
+
+/** Faturaların alıcı yanıtları. Servisin yanıt vermediği fatura sayısını döner; onlar sonra yeniden sorulur. */
+export async function elogoYanitTopla(ayar: ElogoAyari, ettnler: string[], yaz: (ettn: string, yanit: ElogoYaniti) => Promise<void>, ilerleme: (yapilan: number, toplam: number) => void) {
+  if (ettnler.length === 0) return 0
+  return oturumda(ayar, async (oturum) => {
+    let [yapilan, eksik] = [0, 0]
+    ilerleme(0, ettnler.length)
+    await sirayla(ettnler, 6, async (ettn) => {
+      const { yanit } = await yanitSor(ayar, oturum, ettn).catch(() => yanitSor(ayar, oturum, ettn))
+      if (yanit === null) eksik++
+      else await yaz(ettn, yanit)
+      ilerleme(++yapilan, ettnler.length)
+    })
+    return eksik
+  })
+}
+
+/** KEP, noter ya da GİB Portal ile iptal edilmiş e-Faturaların ETTN'leri. yon: 1 giden, 2 gelen. */
+export const elogoKepIptalleri = (ayar: ElogoAyari, aralik: { bas: string; bit: string }, yon: 1 | 2) =>
+  oturumda(ayar, async (oturum) => (await sirayla(parcalar(aralik), 2, (p) => iptalListesi(ayar, oturum, p, yon))).flat().map((x) => x.ettn))

@@ -58,6 +58,12 @@ namespace DinoAktarim
                 if (i?.Nolar == null) return Yanit(400, new { hata = "Eksik istek" });
                 return await Calistir(i.Sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { kayitlar = o.Faturalar(i.Nolar) });
             });
+            app.MapPost("/fatura-listesi", async (HttpRequest r) =>
+            {
+                var i = await Oku<FaturaListesiIstegi>(r); if (i == null || i.Yon != "1" && i.Yon != "2") return Yanit(400, new { hata = "Eksik istek" });
+                if (i.Nolar != null) return await Calistir(i.Sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { faturalar = o.FaturaBul(i.Yon, i.Nolar) });
+                return KasaIstegiHatasi("-", i.Bas, i.Bit, out var ilk, out var son) is string hata ? Yanit(400, new { hata }) : await Calistir(i.Sirket, () => new SubeAyari { Sube = -1 }, (o, _) => new { faturalar = o.FaturaListesi(i.Yon, ilk, son) });
+            });
             app.MapPost("/kontrol", async (HttpRequest r) =>
             {
                 var i = await Oku<KontrolIstegi>(r);

@@ -66,11 +66,20 @@ Telefonda adresi açtıktan sonra tarayıcı menüsünden **Ana ekrana ekle** de
 - **Şef:** hesap kapatma. Temsilcinin girdiği hesabı kapatamaz.
 - **Temsilci:** yalnızca Yönetim > Kullanıcılar'da kendisine verilen pozisyonları görür, hesabını girip onaya gönderir. İzinleri sunucuda beyaz listeyle sınırlıdır (`server/src/temsilci.ts`); yeni eklenen uçlar temsilciye kendiliğinden kapalıdır.
 
+### Ekran izinleri
+Yönetim > Kullanıcılar'da menüdeki her ekran kullanıcıya ayrı açılır ya da kapatılır; kural sunucuda da uygulanır (`server/src/ekranIzni.ts`). Rol seçilince o rolün olağan ekranları işaretlenir. İzin ekranı **görmeyi** sağlar; e-Logo taraması, iptal faturasına durum ekleme ve Loomis işlemleri ayrıca Admin ya da Planlama/Muhasebe rolü ister. Yönetim yalnızca Admin'dedir, temsilcinin ekranları sabittir.
+
 ## Fatura Kontrol
 Gün ve depo bazında rapor: satış dosyasındaki her fatura **e-Logo'da** ve **Netsis'te** var mı, e-Logo durumu ne. Sorunlular ayrı listelenir, Excel'e aktarılır. Netsis'ten ve e-Logo'dan **yalnızca okunur**. "e-Logo'yu tara" arka planda çalışır; biten her gün, uygulama açıksa ertesi sabah 06.00'dan sonra bir kez kendiliğinden taranır (kapatmak için `ELOGO_OTOMATIK=false`).
 
+## Fatura Eşleştirme
+Olağan olarak Admin ve Planlama/Muhasebe'ye açıktır. Seçilen aralıkta (en çok 31 gün, tek yıl) Netsis'teki **bütün şubelerin** giden ve gelen faturaları ile e-Logo iki yönlü karşılaştırılır: hangisinde yok, reddedilmiş mi, iptal mi, zarfı hatalı mı, tutarı farklı mı. Netsis'ten ve e-Logo'dan **yalnızca okunur**; hangi Netsis veritabanına bakılacağı ekrandan seçilir ve aktarım ayarını değiştirmez.
+- Numara Netsis'te 15, resmî faturada 16 hanedir (`D11202600011859` = `D112026000011859`); iki yazılış aynı sayılır. Gelen faturada aynı numara başka satıcılarda da olabildiği için satıcının vergi numarasına, o boşsa tutara da bakılır.
+- **e-Logo'yu tara** öğrendiğini saklar; ikinci tarama yalnızca yeni, yanıtı kesinleşmemiş ve sonradan iptal edilebilen (e-Arşiv) faturaları sorar. Taranmamış günün faturası "yok" değil "bakılmadı" görünür.
+- Gelen e-Arşiv faturaları e-Logo'da listelenmez; böyle bir alış faturası "e-Logo'da yok" görünür.
+
 ## Nakit Takibi ve İptal E-Faturalar
-- **Nakit Takibi** (Admin, Planlama/Muhasebe): kapanan hesapların nakdi gün ve temsilci bazında; seçilenler "Loomis'e gönderildi" işaretlenir. Gönderilmiş hesap, gönderim geri alınmadan açılamaz ve silinemez. **Loomis gönderimleri** sekmesindeki "Yazdır / PDF", hesap kapanışında sayılan banknotlarla teslim formunu basar.
+- **Nakit Takibi** (değişiklik: Admin, Planlama/Muhasebe): kapanan hesapların nakdi gün ve temsilci bazında; seçilenler "Loomis'e gönderildi" işaretlenir. Gönderilmiş hesap, gönderim geri alınmadan açılamaz ve silinemez. **Loomis gönderimleri** sekmesindeki "Yazdır / PDF", hesap kapanışında sayılan banknotlarla teslim formunu basar.
 - **Netsis kasası ile karşılaştır:** depoda olması gereken nakit ile Netsis kasa bakiyesi gün gün. Depo için bir kez **başlangıç tutarı** girilir. Uygulama Netsis'e yazmaz; Loomis ve bankaya yatırma çıkışını muhasebe girer. Netsis kasa kartındaki devir bakiyeye dahildir. Her şubenin kasası ayrıdır; iki depoya aynı kasa seçilemez, şubelerin tutarları ekranda birleştirilmez.
 - **İptal E-Faturalar:** yalnızca iptal edilen e-Faturalar (`D` serisi); `I`/`S`/`M` serileri e-Arşiv olduğu için listelenmez. Admin ve Planlama/Muhasebe her faturaya **manuel durum** ekler ("Faturaya iade kesildi", "GİB üzerinden iptal edildi"); Excel'e aktarılır. **e-Logo'dan sorgula** düğmesi, faturanın e-Logo'da KEP, noter ya da GİB Portal ile iptal edilip edilmediğini gösterir; `ELOGO_URL`, `ELOGO_USER`, `ELOGO_PASSWORD` ayarları gerekir (yerelde `yerel-ayar.txt`, Docker'da `.env`). e-Logo'ya belge gönderilmez, yalnızca sorgulanır. Ayrıntı: `docs/plan-nakit-ve-iptal.md`.
 

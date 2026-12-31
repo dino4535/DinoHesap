@@ -219,6 +219,14 @@ namespace DinoAktarim
             Parcali("SELECT CARI_KOD FROM TBLCASABIT WHERE CARI_KOD IN ({0})", kodlar).Select(r => ((string)r[0]).Trim()), StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Faturalar(IEnumerable<string> nolar) => new HashSet<string>(
             Parcali("SELECT FATIRS_NO, CARI_KODU FROM TBLFATUIRS WHERE FTIRSIP='1' AND FATIRS_NO IN ({0})", nolar).Select(r => ((string)r[0]).Trim() + "|" + ((string)r[1]).Trim()), StringComparer.OrdinalIgnoreCase);
+        const string FaturaAlanlari = "SELECT A.SUBE_KODU, A.FTIRSIP, A.FATIRS_NO, ISNULL(A.GIB_FATIRS_NO,''), A.CARI_KODU, ISNULL(C.CARI_ISIM,''), CASE WHEN LTRIM(RTRIM(ISNULL(C.VERGI_NUMARASI,'')))<>'' THEN C.VERGI_NUMARASI ELSE ISNULL(E.TCKIMLIKNO,'') END, A.TARIH, ISNULL(A.TIPI,0), CONVERT(decimal(18,2), ISNULL(A.GENELTOPLAM,0)) " +
+            "FROM TBLFATUIRS A WITH (NOLOCK) LEFT JOIN TBLCASABIT C WITH (NOLOCK) ON C.CARI_KOD=A.CARI_KODU LEFT JOIN TBLCASABITEK E WITH (NOLOCK) ON E.CARI_KOD=A.CARI_KODU ";
+        static NetsisFaturasi FaturaOku(object[] r) => new NetsisFaturasi { Sube = Convert.ToInt32(r[0]), Yon = ((string)r[1]).Trim(), No = ((string)r[2]).Trim(), GibNo = ((string)r[3]).Trim(), CariKod = ((string)r[4]).Trim(), CariAd = ((string)r[5]).Trim(),
+            VergiNo = ((string)r[6]).Trim(), Tarih = Convert.ToDateTime(r[7]).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Tipi = Convert.ToInt32(r[8]), Tutar = (decimal)r[9] };
+        /// <summary>Bütün şubelerin faturaları, yalnızca okunur. yon: 1 satış, 2 alış.</summary>
+        public List<NetsisFaturasi> FaturaListesi(string yon, DateTime ilk, DateTime son) => Satirlar(FaturaAlanlari + "WHERE A.FTIRSIP=@0 AND A.TARIH>=@1 AND A.TARIH<@2", yon, ilk.Date, son.Date.AddDays(1)).Select(FaturaOku).ToList();
+        /// <summary>Verilen numaralar, tarihi ne olursa olsun. Alışta 16 haneli resmî numara GIB_FATIRS_NO'da da aranır; satışta orada GİB'in değil programın numarası durur.</summary>
+        public List<NetsisFaturasi> FaturaBul(string yon, IEnumerable<string> nolar) => Parcali(FaturaAlanlari + "WHERE A.FTIRSIP='" + (yon == "2" ? "2" : "1") + "' AND (A.FATIRS_NO IN ({0})" + (yon == "2" ? " OR A.GIB_FATIRS_NO IN ({0})" : "") + ")", nolar).Select(FaturaOku).ToList();
         public List<KasaHareketi> KasaFisleri(IEnumerable<string> nolar) => Parcali("SELECT ISNULL(FISNO,''), ISNULL(KOD,''), TARIH, CONVERT(decimal(18,4), ISNULL(TUTAR,0)) FROM TBLKASA WHERE IO='G' AND FISNO IN ({0})", nolar)
             .Select(r => new KasaHareketi { FisNo = ((string)r[0]).Trim(), CariKod = ((string)r[1]).Trim(), Tarih = Convert.ToDateTime(r[2]), Tutar = (decimal)r[3] }).ToList();
         public List<KasaHareketi> KasaTahsilatlari(string kasa, DateTime ilk, DateTime son) =>

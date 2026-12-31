@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createUserAsAdmin, deleteUserAsAdmin, fetchPositionRepresentatives, fetchPositions, fetchUsers, updateUserAsAdmin, type RoleCode, type ScreenPermissions, type UserRow } from '../data/api'
 import { formatDateTr } from '../domain/format'
 import { aranan } from '../domain/netsisDurum'
-import { EKRANLAR, ROLLER, defaultPermissionsForRole, roleLabel } from '../domain/roller'
+import { EKRANLAR, ROLLER, izinleriCoz, roleLabel } from '../domain/roller'
 import { Modal } from './Modal'
 import type { Bildir } from './YonetimPage'
 
@@ -90,7 +90,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
   const [ad, setAd] = useState(kisi?.userName ?? '')
   const [sifre, setSifre] = useState('')
   const [rol, setRol] = useState<RoleCode>(kisi?.roleCode ?? 'SHEF')
-  const [izin, setIzin] = useState<ScreenPermissions>(kisi?.permissions ?? defaultPermissionsForRole('SHEF'))
+  const [izin, setIzin] = useState<ScreenPermissions>(kisi?.permissions ?? izinleriCoz('SHEF'))
   const [aktif, setAktif] = useState(kisi?.isActive ?? true)
   const [pozisyonlar, setPozisyonlar] = useState<string[]>(kisi?.pozisyonlar ?? [])
   const [silOnay, setSilOnay] = useState(false)
@@ -150,7 +150,7 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
                 checked={rol === r.kod}
                 onChange={() => {
                   setRol(r.kod)
-                  setIzin(defaultPermissionsForRole(r.kod))
+                  setIzin(izinleriCoz(r.kod))
                 }}
               />
               <span>
@@ -160,15 +160,9 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
             </label>
           ))}
         </fieldset>
-        {rol === 'TEMSILCI' ? <PozisyonSecimi userName={userName} secili={pozisyonlar} onSecili={setPozisyonlar} /> : <fieldset className="yonetim-izinler">
-          <legend>Açabileceği ekranlar</legend>
-          {EKRANLAR.map((e) => (
-            <label key={e.izin}>
-              <input type="checkbox" checked={izin[e.izin]} onChange={(x) => setIzin({ ...izin, [e.izin]: x.target.checked })} />
-              {e.ad}
-            </label>
-          ))}
-        </fieldset>}
+        {rol === 'TEMSILCI' ? <PozisyonSecimi userName={userName} secili={pozisyonlar} onSecili={setPozisyonlar} /> : (
+          <EkranSecimi rol={rol} izin={izin} onIzin={setIzin} />
+        )}
         {kisi && !kendisi ? (
           <label className="netsis-onay-kutu">
             <input type="checkbox" checked={aktif} onChange={(e) => setAktif(e.target.checked)} />
@@ -190,11 +184,38 @@ function KullaniciPenceresi(props: { userName: string; kisi: UserRow | null; onK
           <div className="netsis-dugmeler">
             {kisi && !kendisi ? <button className="btn btn-secondary yonetim-sil" type="button" disabled={mesgul} onClick={() => setSilOnay(true)}>Sil</button> : null}
             <button className="btn btn-secondary" type="button" disabled={mesgul} onClick={props.onKapat}>Vazgeç</button>
-            <button className="btn btn-primary" type="submit" disabled={mesgul || (!kisi && (!ad.trim() || !sifre)) || (sifre !== '' && sifre.length < EN_KISA_SIFRE) || (rol === 'TEMSILCI' && pozisyonlar.length === 0)}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
+            <button className="btn btn-primary" type="submit" disabled={mesgul || (rol !== 'TEMSILCI' && !EKRANLAR.some((e) => izin[e.izin])) || (!kisi && (!ad.trim() || !sifre)) || (sifre !== '' && sifre.length < EN_KISA_SIFRE) || (rol === 'TEMSILCI' && pozisyonlar.length === 0)}>{mesgul ? 'Kaydediliyor…' : kisi ? 'Kaydet' : 'Kullanıcıyı ekle'}</button>
           </div>
         )}
       </form>
     </Modal>
+  )
+}
+
+/** Menüdeki her ekran ayrı açılır. Rol seçilince o rolün olağan ekranları işaretlenir, sonra tek tek değiştirilebilir. */
+function EkranSecimi(props: { rol: RoleCode; izin: ScreenPermissions; onIzin: (x: ScreenPermissions) => void }) {
+  const { rol, izin, onIzin } = props
+  const adet = EKRANLAR.filter((e) => izin[e.izin]).length
+  const hepsi = (acik: boolean) => onIzin({ ...izin, ...Object.fromEntries(EKRANLAR.map((e) => [e.izin, acik])) })
+  return (
+    <fieldset className="yonetim-izinler">
+      <legend>Göreceği ekranlar</legend>
+      <div className="yonetim-izin-ust">
+        <span className="netsis-alt" role="status">{adet === 0 ? 'En az bir ekran seçin.' : `${EKRANLAR.length} ekrandan ${adet} tanesi seçili`}</span>
+        <button className="netsis-baglanti" type="button" onClick={() => hepsi(adet < EKRANLAR.length)}>{adet < EKRANLAR.length ? 'Hepsini seç' : 'Hiçbirini seçme'}</button>
+        <button className="netsis-baglanti" type="button" onClick={() => onIzin(izinleriCoz(rol))}>Rolün olağan ekranları</button>
+      </div>
+      {EKRANLAR.map((e) => (
+        <label key={e.izin}>
+          <input type="checkbox" checked={izin[e.izin]} onChange={(x) => onIzin({ ...izin, [e.izin]: x.target.checked })} />
+          <span>
+            {e.ad}
+            {rol === 'SHEF' && e.salt ? <span className="netsis-alt">{e.salt}</span> : null}
+          </span>
+        </label>
+      ))}
+      <p className="netsis-alt">{rol === 'ADMIN' ? 'Yönetim ekranı Admin rolüyle birlikte gelir. ' : ''}Menü, kullanıcı bir sonraki girişinde değişir; kapatılan ekranın bilgisi hemen kesilir.</p>
+    </fieldset>
   )
 }
 

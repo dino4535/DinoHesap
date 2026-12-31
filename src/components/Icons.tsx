@@ -138,6 +138,15 @@ export function IconFaturaKontrol(p: IconProps) {
     </Svg>
   )
 }
+export function IconFaturaEslestirme(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 4h7v16H4z" />
+      <path d="M13 4h7v16h-7z" />
+      <path d="M6.5 9h2M6.5 13h2M15.5 9h2M15.5 13h2" />
+    </Svg>
+  )
+}
 export function IconIptal(p: IconProps) {
   return (
     <Svg {...p}>

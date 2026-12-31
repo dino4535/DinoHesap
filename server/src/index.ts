@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { cihazBilgisiHatasi, fetchKisanReceiptsFromDevice } from './kisan/client.js'
-import { ekranEngeli, type EkranIzinleri } from './ekranIzni.js'
+import { EKRAN_IZINLERI, ekranEngeli, izinSutunu, izinleriCoz, type EkranIzinleri, type EkranIzniVeYonetim } from './ekranIzni.js'
 import { ensureSchema } from './schema.js'
 import { SAYFA as MANIM_SAYFA, manimDeposu } from './manimDepo.js'
 import { cariVeritabaniOku } from './netsis.js'
@@ -20,6 +20,7 @@ import { dekontlariHazirla, dekontlariOku } from './dekontlar.js'
 import { gunSonuSatisi } from './gunSonu.js'
 import { netsisUclari } from './netsisUclar.js'
 import { nakitUclari } from './nakitUclar.js'
+import { faturaEslestirmeUclari } from './faturaEslestirmeUclar.js'
 import { faturaKontrolUclari } from './faturaKontrolUclar.js'
 import { iptalUclari } from './iptalUclar.js'
 import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdlari, temsilciCarileri, temsilciEngeli, temsilciGunleri, temsilciIzi, type Temsilci } from './temsilci.js'
@@ -1064,14 +1065,6 @@ const EN_KISA_SIFRE = 8
 const SIFRE_KISA = `Şifre en az ${EN_KISA_SIFRE} karakter olmalı`
 
 type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF' | 'TEMSILCI'
-type ScreenPermissions = {
-  canMain: boolean
-  canMutabakat: boolean
-  canBayiHavaleMatch: boolean
-  canPositionRepresentative: boolean
-  canNetsisAktarim: boolean
-  canUserAdmin: boolean
-}
 
 function normalizeRoleCode(value: string): RoleCode {
   const v = value.trim().toUpperCase()
@@ -1079,30 +1072,6 @@ function normalizeRoleCode(value: string): RoleCode {
   if (v === 'PLAN_MUHASEBE') return 'PLAN_MUHASEBE'
   if (v === 'TEMSILCI') return 'TEMSILCI'
   return 'SHEF'
-}
-
-function defaultPermissionsForRole(roleCode: RoleCode): ScreenPermissions {
-  if (roleCode === 'ADMIN') {
-    return {
-      canMain: true,
-      canMutabakat: true,
-      canBayiHavaleMatch: true,
-      canPositionRepresentative: true,
-      canNetsisAktarim: true,
-      canUserAdmin: true,
-    }
-  }
-  if (roleCode === 'TEMSILCI') {
-    return { canMain: true, canMutabakat: true, canBayiHavaleMatch: false, canPositionRepresentative: false, canNetsisAktarim: false, canUserAdmin: false }
-  }
-  return {
-    canMain: true,
-    canMutabakat: true,
-    canBayiHavaleMatch: true,
-    canPositionRepresentative: true,
-    canNetsisAktarim: roleCode === 'PLAN_MUHASEBE',
-    canUserAdmin: false,
-  }
 }
 
 const MUTABAKAT_DIFF_LIMIT_SETTING_KEY = 'MutabakatDiffLimitTl'
@@ -1115,64 +1084,31 @@ function normalizeMutabakatDiffLimitTl(value: unknown, fallback = DEFAULT_MUTABA
   return Math.round(clamped * 100) / 100
 }
 
-function normalizePermissions(input: unknown, fallback: ScreenPermissions): ScreenPermissions {
-  const obj = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null
-  if (!obj) return fallback
-  return {
-    canMain: typeof obj.canMain === 'boolean' ? obj.canMain : fallback.canMain,
-    canMutabakat: typeof obj.canMutabakat === 'boolean' ? obj.canMutabakat : fallback.canMutabakat,
-    canBayiHavaleMatch:
-      typeof obj.canBayiHavaleMatch === 'boolean' ? obj.canBayiHavaleMatch : fallback.canBayiHavaleMatch,
-    canPositionRepresentative:
-      typeof obj.canPositionRepresentative === 'boolean'
-        ? obj.canPositionRepresentative
-        : fallback.canPositionRepresentative,
-    canNetsisAktarim: typeof obj.canNetsisAktarim === 'boolean' ? obj.canNetsisAktarim : fallback.canNetsisAktarim,
-    canUserAdmin: typeof obj.canUserAdmin === 'boolean' ? obj.canUserAdmin : fallback.canUserAdmin,
-  }
-}
+const IZIN_SUTUNLARI = [...EKRAN_IZINLERI, 'canUserAdmin'] as const
+/** p: dbo.UserScreenPermissions. Sütunlar izin adıyla döner. */
+const IZIN_SEC = IZIN_SUTUNLARI.map((x) => `p.${izinSutunu(x)} AS ${x}`).join(', ')
 
 async function upsertUserPermissions(
   pool: mssql.ConnectionPool,
   userName: string,
-  permissions: ScreenPermissions,
+  permissions: EkranIzniVeYonetim,
   actorUserName: string | null,
 ) {
-  await pool
+  const istek = pool
     .request()
     .input('UserName', mssql.NVarChar(64), userName)
-    .input('CanMain', mssql.Bit, permissions.canMain)
-    .input('CanMutabakat', mssql.Bit, permissions.canMutabakat)
-    .input('CanBayiHavaleMatch', mssql.Bit, permissions.canBayiHavaleMatch)
-    .input('CanPositionRepresentative', mssql.Bit, permissions.canPositionRepresentative)
-    .input('CanNetsisAktarim', mssql.Bit, permissions.canNetsisAktarim)
-    .input('CanUserAdmin', mssql.Bit, permissions.canUserAdmin)
-    .input('UpdatedBy', mssql.NVarChar(64), actorUserName).query(`
+    .input('UpdatedBy', mssql.NVarChar(64), actorUserName)
+  for (const x of IZIN_SUTUNLARI) istek.input(izinSutunu(x), mssql.Bit, permissions[x])
+  const adlar = IZIN_SUTUNLARI.map(izinSutunu)
+  await istek.query(`
 MERGE dbo.UserScreenPermissions WITH (HOLDLOCK) AS t
-USING (SELECT
-  @UserName AS UserName,
-  @CanMain AS CanMain,
-  @CanMutabakat AS CanMutabakat,
-  @CanBayiHavaleMatch AS CanBayiHavaleMatch,
-  @CanPositionRepresentative AS CanPositionRepresentative,
-  @CanNetsisAktarim AS CanNetsisAktarim,
-  @CanUserAdmin AS CanUserAdmin,
-  @UpdatedBy AS UpdatedBy
-) AS s
+USING (SELECT @UserName AS UserName) AS s
 ON t.UserName = s.UserName
 WHEN MATCHED THEN
-  UPDATE SET
-    CanMain = s.CanMain,
-    CanMutabakat = s.CanMutabakat,
-    CanBayiHavaleMatch = s.CanBayiHavaleMatch,
-    CanPositionRepresentative = s.CanPositionRepresentative,
-    CanNetsisAktarim = s.CanNetsisAktarim,
-    CanUserAdmin = s.CanUserAdmin,
-    UpdatedBy = s.UpdatedBy,
-    UpdatedAt = SYSUTCDATETIME()
+  UPDATE SET ${adlar.map((x) => `${x} = @${x}`).join(', ')}, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN
-  INSERT (UserName, CanMain, CanMutabakat, CanBayiHavaleMatch, CanPositionRepresentative, CanNetsisAktarim, CanUserAdmin, UpdatedBy)
-  VALUES (s.UserName, s.CanMain, s.CanMutabakat, s.CanBayiHavaleMatch, s.CanPositionRepresentative, s.CanNetsisAktarim, s.CanUserAdmin, s.UpdatedBy);
+  INSERT (UserName, ${adlar.join(', ')}, UpdatedBy)
+  VALUES (@UserName, ${adlar.map((x) => `@${x}`).join(', ')}, @UpdatedBy);
 `)
 }
 
@@ -1185,12 +1121,7 @@ SELECT TOP 1
   u.IsActive,
   u.IsAdmin,
   u.RoleCode,
-  p.CanMain,
-  p.CanMutabakat,
-  p.CanBayiHavaleMatch,
-  p.CanPositionRepresentative,
-  p.CanNetsisAktarim,
-  p.CanUserAdmin
+  ${IZIN_SEC}
 FROM dbo.Users u
 LEFT JOIN dbo.UserScreenPermissions p ON p.UserName = u.UserName
 WHERE u.UserName = @UserName
@@ -1204,12 +1135,6 @@ WHERE u.UserName = @UserName
         IsActive: boolean
         IsAdmin: boolean
         RoleCode: string | null
-        CanMain: boolean | null
-        CanMutabakat: boolean | null
-        CanBayiHavaleMatch: boolean | null
-        CanPositionRepresentative: boolean | null
-        CanNetsisAktarim: boolean | null
-        CanUserAdmin: boolean | null
       }
     | undefined
 
@@ -1218,19 +1143,7 @@ WHERE u.UserName = @UserName
   if (!row || !row.IsActive) return null
   if (!crypto.timingSafeEqual(computed, row.PasswordHash)) return null
   const roleCode = normalizeRoleCode(String(row.RoleCode ?? (row.IsAdmin ? 'ADMIN' : 'SHEF')))
-  const defaults = defaultPermissionsForRole(roleCode)
-  const permissions = {
-    canMain: row.CanMain == null ? defaults.canMain : Boolean(row.CanMain),
-    canMutabakat: row.CanMutabakat == null ? defaults.canMutabakat : Boolean(row.CanMutabakat),
-    canBayiHavaleMatch: row.CanBayiHavaleMatch == null ? defaults.canBayiHavaleMatch : Boolean(row.CanBayiHavaleMatch),
-    canPositionRepresentative:
-      row.CanPositionRepresentative == null
-        ? defaults.canPositionRepresentative
-        : Boolean(row.CanPositionRepresentative),
-    canNetsisAktarim: row.CanNetsisAktarim == null ? defaults.canNetsisAktarim : Boolean(row.CanNetsisAktarim),
-    canUserAdmin: row.CanUserAdmin == null ? defaults.canUserAdmin : Boolean(row.CanUserAdmin),
-  }
-  return { userName: row.UserName, roleCode, isAdmin: roleCode === 'ADMIN', permissions }
+  return { userName: row.UserName, roleCode, isAdmin: roleCode === 'ADMIN', permissions: izinleriCoz(roleCode, row) }
 }
 
 async function createUser(
@@ -1238,7 +1151,7 @@ async function createUser(
   userName: string,
   password: string,
   roleCode: RoleCode,
-  permissions: ScreenPermissions,
+  permissions: EkranIzniVeYonetim,
   actorUserName: string | null,
 ) {
   const salt = crypto.randomBytes(16)
@@ -1326,12 +1239,12 @@ function verifyAuthToken(token: string): { ad: string; verildi: number } | null 
 const ACTIVE_USER_CACHE_MS = 30_000
 const activeUserCache = new Map<string, { active: boolean; temsilci: Temsilci | null; ekranlar: EkranIzinleri | null; sifreZamani: number; at: number }>()
 
-async function ekranIzinleriOku(pool: mssql.ConnectionPool, userName: string, roleCode: RoleCode): Promise<EkranIzinleri> {
-  const r = await pool.request().input('UserName', mssql.NVarChar(64), userName).query(`
-SELECT CanMain AS canMain, CanMutabakat AS canMutabakat, CanBayiHavaleMatch AS canBayiHavaleMatch, CanPositionRepresentative AS canPositionRepresentative, CanNetsisAktarim AS canNetsisAktarim
-FROM dbo.UserScreenPermissions WHERE UserName = @UserName`)
-  const kayit = Object.entries((r.recordset?.[0] ?? {}) as Record<string, boolean | null>).filter(([, x]) => x != null)
-  return { ...defaultPermissionsForRole(roleCode), ...Object.fromEntries(kayit) }
+async function ekranIzinleriOku(pool: mssql.ConnectionPool, userName: string, roleCode: RoleCode) {
+  const r = await pool
+    .request()
+    .input('UserName', mssql.NVarChar(64), userName)
+    .query(`SELECT ${IZIN_SEC} FROM dbo.UserScreenPermissions p WHERE p.UserName = @UserName`)
+  return izinleriCoz(roleCode, r.recordset?.[0])
 }
 
 async function oturumDurumu(userName: string) {
@@ -1902,7 +1815,7 @@ app.post('/api/users', async (req, res) => {
     const password = String(req.body?.password ?? '')
     const roleCode = normalizeRoleCode(String(req.body?.roleCode ?? (Boolean(req.body?.isAdmin) ? 'ADMIN' : 'SHEF')))
     // Temsilcinin ekranları sabittir; istekle genişletilemez.
-    const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
+    const permissions = izinleriCoz(roleCode, req.body?.permissions)
     if (!userName || !password) {
       res.status(400).send('Eksik alan')
       return
@@ -1974,12 +1887,7 @@ SELECT
   u.IsActive,
   u.RoleCode,
   u.CreatedAt,
-  p.CanMain,
-  p.CanMutabakat,
-  p.CanBayiHavaleMatch,
-  p.CanPositionRepresentative,
-  p.CanNetsisAktarim,
-  p.CanUserAdmin
+  ${IZIN_SEC}
 FROM dbo.Users u
 LEFT JOIN dbo.UserScreenPermissions p ON p.UserName = u.UserName
 ORDER BY u.UserName
@@ -1987,7 +1895,6 @@ ORDER BY u.UserName
     const pozisyonlar = await pozisyonlariOku(pool)
     const users = (r.recordset ?? []).map((row) => {
       const roleCode = normalizeRoleCode(String(row.RoleCode ?? (row.IsAdmin ? 'ADMIN' : 'SHEF')))
-      const defaults = defaultPermissionsForRole(roleCode)
       return {
         userName: String(row.UserName ?? ''),
         roleCode,
@@ -1995,18 +1902,7 @@ ORDER BY u.UserName
         isActive: Boolean(row.IsActive),
         pozisyonlar: pozisyonlar.get(String(row.UserName ?? '').toLowerCase()) ?? [],
         createdAt: row.CreatedAt ? new Date(row.CreatedAt).toISOString() : undefined,
-        permissions: {
-          canMain: row.CanMain == null ? defaults.canMain : Boolean(row.CanMain),
-          canMutabakat: row.CanMutabakat == null ? defaults.canMutabakat : Boolean(row.CanMutabakat),
-          canBayiHavaleMatch:
-            row.CanBayiHavaleMatch == null ? defaults.canBayiHavaleMatch : Boolean(row.CanBayiHavaleMatch),
-          canPositionRepresentative:
-            row.CanPositionRepresentative == null
-              ? defaults.canPositionRepresentative
-              : Boolean(row.CanPositionRepresentative),
-          canNetsisAktarim: row.CanNetsisAktarim == null ? defaults.canNetsisAktarim : Boolean(row.CanNetsisAktarim),
-          canUserAdmin: row.CanUserAdmin == null ? defaults.canUserAdmin : Boolean(row.CanUserAdmin),
-        },
+        permissions: izinleriCoz(roleCode, row),
       }
     })
     res.json({ ok: true, users })
@@ -2039,7 +1935,7 @@ app.put('/api/users/:userName', async (req, res) => {
 
     const roleCode = normalizeRoleCode(String(req.body?.roleCode ?? 'SHEF'))
     // Temsilcinin ekranları sabittir; istekle genişletilemez.
-    const permissions = normalizePermissions(roleCode === 'TEMSILCI' ? null : req.body?.permissions, defaultPermissionsForRole(roleCode))
+    const permissions = izinleriCoz(roleCode, req.body?.permissions)
     const isActiveRaw = req.body?.isActive
     const isActive = typeof isActiveRaw === 'boolean' ? isActiveRaw : true
     // Boşsa şifre değişmez. Yeni şifre verilince kullanıcının bütün cihazlardaki oturumu kapanır.
@@ -5995,9 +5891,7 @@ const netsis = netsisUclari(app, {
   yetkili: async (pool, userName) => {
     const u = await requireActiveUser(pool, userName)
     if (!u.active) return { bak: false, yonet: false }
-    const r = await pool.request().input('UserName', mssql.NVarChar(64), userName).query('SELECT CanNetsisAktarim FROM dbo.UserScreenPermissions WHERE UserName = @UserName')
-    const izin = r.recordset?.[0]?.CanNetsisAktarim as boolean | null | undefined
-    return { bak: izin ?? defaultPermissionsForRole(u.roleCode).canNetsisAktarim, yonet: u.isAdmin }
+    return { bak: (await ekranIzinleriOku(pool, userName, u.roleCode)).canNetsisAktarim, yonet: u.isAdmin }
   },
   tarihOku: (x) => {
     const p = parseQueryDate(x)
@@ -6017,6 +5911,7 @@ const rolSor = async (pool: mssql.ConnectionPool, userName: string) => {
 nakitUclari(app, { havuz: havuzVeSema, rol: rolSor })
 iptalUclari(app, { havuz: havuzVeSema, rol: rolSor })
 faturaKontrolUclari(app, { havuz: havuzVeSema, rol: rolSor })
+faturaEslestirmeUclari(app, { havuz: havuzVeSema, rol: rolSor })
 const YEDEK_SURESI = 30 * 60_000
 yedekUclari(app, yedekKapi.durum, {
   veritabani: env.sqlDatabase.trim(),

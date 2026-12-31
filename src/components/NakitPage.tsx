@@ -10,7 +10,7 @@ const SEKMELER = [['gunler', 'Günlük nakit'], ['loomis', 'Loomis gönderimleri
 type Sekme = (typeof SEKMELER)[number][0]
 
 /** Kapanan hesaplardan depoya giren nakit, Loomis'e gönderilmesi ve Netsis kasasıyla karşılaştırılması. */
-export function NakitPage(props: { tarih: string; depo: string; dosyalar: ImportFileRow[] }) {
+export function NakitPage(props: { yazabilir: boolean; tarih: string; depo: string; dosyalar: ImportFileRow[] }) {
   const [aralik, setAralik] = useState<Aralik>(() => ({ ...varsayilanAralik(props.tarih, bugun()), depo: props.depo }))
   const [sekme, setSekme] = useState<Sekme>('gunler')
   const [surum, setSurum] = useState(0)
@@ -64,12 +64,12 @@ export function NakitPage(props: { tarih: string; depo: string; dosyalar: Import
           ) : (
             <>
               {/* Öbür sekmelere bakıp dönünce seçim kaybolmasın diye açık kalır. */}
-              <div className="nakit-sekme" hidden={sekme !== 'gunler'}><NakitGunleri aralik={aralik} surum={surum} onDegisti={degisti} onYenile={yenile} /></div>
-              {sekme === 'loomis' ? <div className="nakit-sekme"><NakitLoomis aralik={aralik} surum={surum} onDegisti={degisti} onYenile={yenile} /></div> : null}
+              <div className="nakit-sekme" hidden={sekme !== 'gunler'}><NakitGunleri yazabilir={props.yazabilir} aralik={aralik} surum={surum} onDegisti={degisti} onYenile={yenile} /></div>
+              {sekme === 'loomis' ? <div className="nakit-sekme"><NakitLoomis yazabilir={props.yazabilir} aralik={aralik} surum={surum} onDegisti={degisti} onYenile={yenile} /></div> : null}
               {sekme === 'kasa' ? (
                 <div className="nakit-sekme">
                   {aralik.depo ? (
-                    <NakitKasa aralik={aralik} surum={surum} onDegisti={degisti} />
+                    <NakitKasa yazabilir={props.yazabilir} aralik={aralik} surum={surum} onDegisti={degisti} />
                   ) : (
                     <div className="nakit-depo-sor">
                       <p>Her deponun Netsis kasası ayrıdır. Hangi depoyu karşılaştıralım?</p>

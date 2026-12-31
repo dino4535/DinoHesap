@@ -1,6 +1,7 @@
 // Sahte e-Logo PostBoxService: "e-Logo Webservis Döküman2" belgesindeki örnek cevapların biçimiyle konuşur. Ağa çıkmaz.
 import http from 'node:http'
 import { once } from 'node:events'
+import zlib from 'node:zlib'
 
 const KULLANICI = 'ornek'
 const SIFRE = 'ornek&<1234>'
@@ -10,7 +11,28 @@ const NS =
 const sonuc = (kod, mesaj, cikti = '<a:outputList i:nil="true"/>') =>
   `${cikti}<a:resultCode>${kod}</a:resultCode><a:resultMsg>${mesaj}</a:resultMsg>`
 
-/** iptaller: [{ ettn, no, neden, aciklama, gun }]; belgeler: günün giden belgeleri [{ ettn, no, gun, kod, aciklama, tur, iptal, yanit }]. istekler: çağrılan metotlar sırayla. */
+/** Tek dosyalı zip (deflate) */
+function zip(metin) {
+  const veri = zlib.deflateRawSync(Buffer.from(metin))
+  const yerel = Buffer.alloc(35)
+  yerel.writeUInt32LE(0x04034b50, 0)
+  yerel.writeUInt16LE(5, 26)
+  yerel.write('x.xml', 30)
+  const dizin = Buffer.alloc(51)
+  dizin.writeUInt32LE(0x02014b50, 0)
+  dizin.writeUInt16LE(8, 10)
+  dizin.writeUInt32LE(veri.length, 20)
+  dizin.writeUInt16LE(5, 28)
+  dizin.write('x.xml', 46)
+  const son = Buffer.alloc(22)
+  son.writeUInt32LE(0x06054b50, 0)
+  son.writeUInt32LE(35 + veri.length, 16)
+  return Buffer.concat([yerel, veri, dizin, son])
+}
+/** Gelen fatura; asıl alanlarla karışabilecek aynı adlı alanlar da vardır */
+const ubl = (x) => `<Invoice xmlns:cac="a" xmlns:cbc="b" xmlns:ext="e"><ext:UBLExtensions><ds:Signature Id="1"><cbc:ID>IMZA</cbc:ID></ds:Signature></ext:UBLExtensions><cbc:ProfileID>${x.senaryo ?? 'TEMELFATURA'}</cbc:ProfileID><cbc:ID>${x.no}</cbc:ID><cbc:UUID>${x.ettn}</cbc:UUID><cbc:IssueDate>${x.gun}</cbc:IssueDate><cbc:DocumentCurrencyCode>${x.para ?? 'TRY'}</cbc:DocumentCurrencyCode><cac:AdditionalDocumentReference><cbc:ID>EK</cbc:ID><cbc:IssueDate>2000-01-01</cbc:IssueDate></cac:AdditionalDocumentReference><cac:Signature><cbc:ID schemeID="VKN_TCKN">9999999999</cbc:ID></cac:Signature><cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="MERSISNO">0123</cbc:ID></cac:PartyIdentification><cac:PartyIdentification><cbc:ID schemeID="${x.vergiNo.length === 11 ? 'TCKN' : 'VKN'}">${x.vergiNo}</cbc:ID></cac:PartyIdentification>${x.kisi ? `<cac:Person><cbc:FirstName>${x.kisi[0]}</cbc:FirstName><cbc:FamilyName>${x.kisi[1]}</cbc:FamilyName></cac:Person>` : `<cac:PartyName><cbc:Name>${x.unvan}</cbc:Name></cac:PartyName>`}</cac:Party></cac:AccountingSupplierParty><cac:LegalMonetaryTotal><cbc:PayableAmount currencyID="TRY">${x.tutar}</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:InvoiceLine><cbc:ID>1</cbc:ID></cac:InvoiceLine></Invoice>`
+
+/** iptaller: [{ ettn, no, neden, aciklama, gun }]; belgeler: günün giden belgeleri [{ ettn, no, gun, kod, aciklama, tur, iptal, yanit }]; yon: 'GELEN' olanlar gelen faturadır (ek olarak vergiNo, unvan ya da kisi, tutar). istekler: çağrılan metotlar sırayla. */
 export async function ornekElogo(iptaller, belgeler = []) {
   const istekler = []
   const sunucu = http.createServer(async (req, res) => {
@@ -47,16 +69,25 @@ export async function ornekElogo(iptaller, belgeler = []) {
           `<GetDocumentListResponse xmlns="http://tempuri.org/"><GetDocumentListResult ${NS}>${sonuc(-1, 'Başlangıç ve bitiş tarih aralığı 30 günden fazla olamaz!')}</GetDocumentListResult></GetDocumentListResponse>`,
         )
       const iptalSorgusu =
-        param.DOCUMENTTYPE === 'EINVOICE' && param.OPTYPE === '1' && param.DATEBY === '2' && param.KEPCANCELLED === '1'
-const gunluk = param.OPTYPE === '1' && param.DATEBY === '1' && !param.KEPCANCELLED
+        param.DOCUMENTTYPE === 'EINVOICE' && ['1', '2'].includes(param.OPTYPE) && param.DATEBY === '2' && param.KEPCANCELLED === '1'
+      const yonde = (x) => (x.yon === 'GELEN' ? '2' : '1') === param.OPTYPE
+      const gunluk = param.DATEBY === '1' && !param.KEPCANCELLED
       const kaynak = iptalSorgusu ? iptaller : gunluk ? belgeler.filter((x) => (x.tur ?? 'EINVOICE') === param.DOCUMENTTYPE) : []
-      const l = kaynak.filter((x) => x.gun >= param.BEGINDATE && x.gun <= param.ENDDATE)
+      const l = kaynak.filter((x) => yonde(x) && x.gun >= param.BEGINDATE && x.gun <= param.ENDDATE)
       const satirlar = l.map(
         (x) =>
           `<a:Document><a:docInfo xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ENVELOPEID=0c42b343</b:string><b:string>KepStatus=${x.neden}</b:string><b:string>KepStatusDesc=${x.aciklama ?? ''}</b:string><b:string>KepCanceledDate=${x.gun}T10:20:30</b:string></a:docInfo><a:documentId i:nil="true"/><a:documentJSon i:nil="true"/><a:documentUuid>${x.ettn}</a:documentUuid></a:Document>`,
       )
       return yaz(
         `<GetDocumentListResponse xmlns="http://tempuri.org/"><GetDocumentListResult ${NS}>${sonuc(1, 'Başarılı')}</GetDocumentListResult><docList ${NS}>${satirlar.join('')}</docList></GetDocumentListResponse>`,
+      )
+    }
+    if (metot === 'GetDocumentData') {
+      const x = belgeler.find((y) => y.yon === 'GELEN' && y.ettn === al('uuid'))
+      if (param.DATAFORMAT !== 'UBL' || !x) return hata('BelgeYok', 'Belge bulunamadı')
+      const veri = x.bozuk ? 'AAAA' : zip(ubl(x)).toString('base64')
+      return yaz(
+        `<GetDocumentDataResponse xmlns="http://tempuri.org/"><GetDocumentDataResult ${NS}>${sonuc(1, 'Başarılı')}</GetDocumentDataResult><document ${NS}><a:binaryData><a:Value>${veri}</a:Value></a:binaryData></document></GetDocumentDataResponse>`,
       )
     }
     // yanit: sayı ya da hata metni
@@ -68,7 +99,7 @@ const gunluk = param.OPTYPE === '1' && param.DATEBY === '1' && !param.KEPCANCELL
       )
     }
     if (metot === 'GetDocumentStatus') {
-      const x = [...iptaller, ...belgeler].find((y) => y.ettn === al('uuid') && (y.tur ?? 'EINVOICE') === param.DOCUMENTTYPE)
+      const x = [...iptaller, ...belgeler].find((y) => y.ettn === al('uuid') && y.yon !== 'GELEN' && (y.tur ?? 'EINVOICE') === param.DOCUMENTTYPE)
       const cikti = `<a:outputList xmlns:b="http://schemas.microsoft.com/2003/10/Serialization/Arrays"><b:string>ElementId=${x?.no}</b:string></a:outputList>`
       return yaz(
         `<GetDocumentStatusResponse xmlns="http://tempuri.org/"><GetDocumentStatusResult ${NS}>${x?.no ? sonuc(1, 'Başarılı', cikti) : sonuc(-1, 'Belge bulunamadı')}</GetDocumentStatusResult><statusInfo ${NS}><a:code>${x?.kod ?? 1300}</a:code><a:description>${x?.aciklama ?? ''}</a:description><a:isCancel>${!!x?.iptal}</a:isCancel><a:status>1</a:status></statusInfo></GetDocumentStatusResponse>`,

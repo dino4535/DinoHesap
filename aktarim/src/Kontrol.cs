@@ -10,6 +10,10 @@ namespace DinoAktarim
     public class EkKayit { public string Id, Tip, CariKod, CariAd; public decimal Tutar; }
     public class PozisyonIstegi { public string Kod; public List<EkKayit> Ekler = new List<EkKayit>(); /// <summary>Kaydedilmiş mutabakattaki torba; hesap kaydedilmemişse null.</summary>
         public decimal? Torba; }
+    /// <summary>Netsis'teki bir fatura. Yon: 1 satış, 2 alış. Tipi: 1 kapalı, 2 açık, 4 iade.</summary>
+    public class NetsisFaturasi { public int Sube, Tipi; public string Yon, No, GibNo, CariKod, CariAd, VergiNo, Tarih; public decimal Tutar; }
+    /// <summary>Nolar doluysa tarih aralığına bakılmaz.</summary>
+    public class FaturaListesiIstegi { public string Sirket, Yon, Bas, Bit; public List<string> Nolar; }
     public class FaturaSorgusu { public string Sirket; public List<string> Nolar; }
     public class KontrolIstegi
     {

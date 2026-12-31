@@ -3428,6 +3428,10 @@ td.fark-var {
 .yonetim-secim input, .yonetim-izinler input { width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--primary); }
 .yonetim-izinler { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 16px; margin: 18px 0; }
 .yonetim-izinler label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.yonetim-izinler label > span { display: flex; flex-direction: column; }
+.yonetim-izinler > .yonetim-izin-ust, .yonetim-izinler > p { grid-column: 1 / -1; }
+.yonetim-izin-ust { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.yonetim-izin-ust > span { flex: 1; }
 .yonetim-sil.btn-secondary { color: var(--bad); }
 .netsis-dugmeler .yonetim-sil { margin-right: auto; }
 .yonetim-onay { display: flex; align-items: center; gap: 10px; margin-top: 20px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bad-soft); }

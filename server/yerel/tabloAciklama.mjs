@@ -42,7 +42,7 @@ export const BOLUMLER = [
       IsAdmin: 'Yönetici mi', IsActive: 'Girişi açık mı', SifreZamani: 'Şifrenin verildiği an (epoch, ms); daha önce açılmış oturumlar geçersizdir', RoleCode: 'Rol: ADMIN, PLAN_MUHASEBE, SHEF, TEMSILCI',
     }],
     'dbo.UserScreenPermissions': ['Kullanıcının hangi ekranları görebildiği.', {
-      CanMain: 'Ana ekran', CanMutabakat: 'Mutabakat', CanBayiHavaleMatch: 'Bayi havale eşleştirme', CanPositionRepresentative: 'Pozisyon–temsilci tanımları', CanUserAdmin: 'Kullanıcı yönetimi', CanNetsisAktarim: 'Netsis aktarımı; boşsa role göre belirlenir',
+      CanMain: 'Ana ekran', CanMutabakat: 'Mutabakat', CanGunSonu: 'Gün Sonu Raporu', CanFaturaKontrol: 'Fatura Kontrol', CanFaturaEslestirme: 'Fatura Eşleştirme', CanIptal: 'İptal E-Faturalar', CanNakit: 'Nakit Takibi', CanBayiHavaleMatch: 'Bayi havale eşleştirme', CanPositionRepresentative: 'Pozisyon–temsilci tanımları', CanUserAdmin: 'Kullanıcı yönetimi', CanNetsisAktarim: 'Netsis aktarımı; boşsa role göre belirlenir',
     }],
     'dbo.KullaniciPozisyon': ['Temsilci rolündeki kullanıcının kapatabildiği pozisyonlar.', {}],
   }],
@@ -104,8 +104,10 @@ export const BOLUMLER = [
     'dbo.IptalFaturaDurum': ['İptal e-Faturaya elle eklenen durum. Geçmiş silinmez, geçerli olan en son satırdır.', { Id: 'Sıra numarası', FaturaNo: 'Resmî fatura numarası', Durum: 'IADE_KESILDI: faturaya iade kesildi, GIB_IPTAL: GİB üzerinden iptal edildi, boş: durum kaldırıldı', Ekleyen: 'Ekleyen kullanıcı', Zaman: 'Ekleme zamanı (UTC)' }],
     'dbo.IptalFaturaElogo': ['Faturanın son e-Logo sorgusundaki durumu: alıcının yanıtı ve varsa iptal bilgisi.', { FaturaNo: 'Resmî fatura numarası', Iptal: '1: e-Logo’da iptal edilmiş, 0: değil', Bulundu: '1: e-Logo’da var, 0: yok, boş: alıcı yanıtı henüz sorulmadı', Yanit: 'Alıcının yanıtı. 0: yok, 1: kabul, 2: red, 3: 8 gün geçtiği için otomatik kabul, 4: iade edilmiş ya da temel fatura, boş: öğrenilemedi', BelgeKodu: 'GİB durum kodu (1300: tamamlandı)', BelgeAciklama: 'GİB durum açıklaması ya da yanıtın öğrenilememe nedeni', Ettn: 'Faturanın ETTN’si', Neden: '1: KEP, 2: noter, 3: GİB Portal', Aciklama: 'e-Logo’daki açıklama', IptalGunu: 'İptal günü', Sorgulayan: 'Sorgulayan kullanıcı', Zaman: 'Sorgu zamanı (UTC)' }],
   }],
-  ['Fatura Kontrol', {
-    'dbo.ElogoBelge': ['e-Logo’dan öğrenilen giden e-Fatura ve e-Arşiv belgeleri.', { Ettn: 'Belgenin ETTN’si', FaturaNo: 'Resmî fatura numarası', Tur: 'E_FATURA ya da E_ARSIV', Gun: 'Belge günü', Kod: 'e-Logo durum kodu (1300: tamamlandı)', Aciklama: 'Durum açıklaması', Iptal: '1 ise e-Logo’da iptal', Zaman: 'Son sorgu zamanı (UTC)' }],
+  ['Fatura Kontrol ve Fatura Eşleştirme', {
+    'dbo.ElogoBelge': ['e-Logo’dan öğrenilen giden e-Fatura ve e-Arşiv belgeleri.', { Ettn: 'Belgenin ETTN’si', FaturaNo: 'Resmî fatura numarası', Tur: 'E_FATURA ya da E_ARSIV', Gun: 'Belge günü', Kod: 'e-Logo durum kodu (1300: tamamlandı)', Aciklama: 'Durum açıklaması', Iptal: '1 ise e-Logo’da iptal', Zaman: 'Son sorgu zamanı (UTC)', Yanit: 'Alıcının yanıtı. 0: yok, 1: kabul, 2: red, 3: otomatik kabul, 4: temel ya da iade edilmiş fatura, boş: sorulmadı', KepIptal: '1 ise KEP, noter ya da GİB Portal ile iptal' }],
+    'dbo.ElogoGelen': ['e-Logo’ya gelen e-Faturalar; bilgiler faturanın içinden okunur.', { Ettn: 'Faturanın ETTN’si', FaturaNo: 'Resmî fatura numarası', Gun: 'Fatura tarihi', VergiNo: 'Satıcının vergi ya da TC numarası', Unvan: 'Satıcının adı', Tutar: 'Ödenecek tutar', ParaBirimi: 'Para birimi', Senaryo: 'TEMELFATURA, TICARIFATURA…', Yanit: 'Verilen yanıt; ElogoBelge ile aynı kodlar', KepIptal: '1 ise KEP, noter ya da GİB Portal ile iptal', Zaman: 'Öğrenildiği an (UTC)' }],
+    'dbo.ElogoGelenTarama': ['Hangi günün gelen faturaları e-Logo’dan ne zaman tarandı.', { Gun: 'Taranan gün', Zaman: 'Taramanın bittiği an (UTC)' }],
     'dbo.ElogoTarama': ['Hangi günün belgeleri e-Logo’dan ne zaman tarandı.', { Gun: 'Taranan gün', Belge: 'O günün e-Logo’daki belge sayısı', Zaman: 'Taramanın bittiği an (UTC)' }],
   }],
   ['Ayar ve kayıt', {

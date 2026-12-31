@@ -1,5 +1,5 @@
-import { defaultPermissionsForRole, rolCoz } from '../domain/roller'
-import type { RoleCode } from './api'
+import { izinleriCoz, rolCoz } from '../domain/roller'
+import type { RoleCode, ScreenPermissions } from './api'
 
 import type { Collection, Invoice } from '../domain/models'
 import type { Allocation } from '../domain/allocations'
@@ -18,14 +18,7 @@ export type SessionUser = {
   token: string
   isAdmin: boolean
   roleCode: RoleCode
-  permissions: {
-    canMain: boolean
-    canMutabakat: boolean
-    canBayiHavaleMatch: boolean
-    canPositionRepresentative: boolean
-    canNetsisAktarim: boolean
-    canUserAdmin: boolean
-  }
+  permissions: ScreenPermissions
 }
 
 export function loadSessionUser(): SessionUser | null {
@@ -46,19 +39,7 @@ export function loadSessionUser(): SessionUser | null {
       const token = typeof parsed?.token === 'string' ? parsed.token.trim() : ''
       if (!token) return null
       const roleCode = rolCoz(parsed?.roleCode)
-      const fallbackPermissions = defaultPermissionsForRole(roleCode)
-      const p = (parsed.permissions && typeof parsed.permissions === 'object' ? parsed.permissions : null) as
-        | Partial<SessionUser['permissions']>
-        | null
-      const permissions: SessionUser['permissions'] = {
-        canMain: typeof p?.canMain === 'boolean' ? p.canMain : fallbackPermissions.canMain,
-        canMutabakat: typeof p?.canMutabakat === 'boolean' ? p.canMutabakat : fallbackPermissions.canMutabakat,
-        canBayiHavaleMatch: typeof p?.canBayiHavaleMatch === 'boolean' ? p.canBayiHavaleMatch : fallbackPermissions.canBayiHavaleMatch,
-        canPositionRepresentative:
-          typeof p?.canPositionRepresentative === 'boolean' ? p.canPositionRepresentative : fallbackPermissions.canPositionRepresentative,
-        canNetsisAktarim: typeof p?.canNetsisAktarim === 'boolean' ? p.canNetsisAktarim : fallbackPermissions.canNetsisAktarim,
-        canUserAdmin: typeof p?.canUserAdmin === 'boolean' ? p.canUserAdmin : roleCode === 'ADMIN',
-      }
+      const permissions = izinleriCoz(roleCode, parsed.permissions as Partial<ScreenPermissions> | null)
       return { userName, token, isAdmin: roleCode === 'ADMIN' || Boolean(parsed.isAdmin), roleCode, permissions }
     } catch {
       return null

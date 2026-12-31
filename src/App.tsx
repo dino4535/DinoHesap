@@ -47,13 +47,14 @@ import { OnayAdimi } from './components/OnayAdimi'
 import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
 import { NakitPage } from './components/NakitPage'
+import { FaturaEslestirmePage } from './components/FaturaEslestirmePage'
 import { FaturaKontrolPage } from './components/FaturaKontrolPage'
 import { IptalPage } from './components/IptalPage'
 import { YonetimPage, type YonetimBolumu } from './components/YonetimPage'
 import { dekontEksigi, dekontToplami, type Dekont } from './domain/bankaEslesme'
 import { depotLabel } from './domain/depo'
 import { gunSonuOzeti } from './domain/gunSonu'
-import { defaultPermissionsForRole, onaylayabilir, rolCoz, roleLabel } from './domain/roller'
+import { ekranSayfalari, izinleriCoz, onaylayabilir, rolCoz, roleLabel } from './domain/roller'
 import { faturaDosyaNakdi, faturaNakdi, tahsilatNakdi, torbaHesapla } from './domain/torba'
 import { clearSessionUser, loadSessionUser, saveSessionUser, type SessionUser } from './data/local'
 import { allocateGroupFifoByDue, cappedLateTransfer, computeBayiLiveBalance, type GroupMember } from './domain/bayiBalance'
@@ -66,7 +67,7 @@ import {
   summarizeQueue,
   type QueueStatus,
 } from './domain/workQueue'
-import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconFaturaKontrol, IconIptal, IconNakit, IconNetsis } from './components/Icons'
+import { IconPerson, IconPositions, IconReconcile, IconReport, IconTransfer, IconUpload, IconUsers, IconFaturaKontrol, IconFaturaEslestirme, IconIptal, IconNakit, IconNetsis } from './components/Icons'
 import {
   transferAmount,
   type Allocation,
@@ -354,22 +355,12 @@ function LoginPage(props: { onLogin: (user: SessionUser) => void }) {
                     }
                     if (!json.ok || !json.token) throw new Error('Giriş başarısız')
                     const roleCode: RoleCode = rolCoz(json.roleCode)
-                    const base = defaultPermissionsForRole(roleCode)
-                    const p = json.permissions
                     props.onLogin({
                       userName: json.userName,
                       token: json.token,
                       isAdmin: roleCode === 'ADMIN' || Boolean(json.isAdmin),
                       roleCode,
-                      permissions: {
-                        canMain: typeof p?.canMain === 'boolean' ? p.canMain : base.canMain,
-                        canMutabakat: typeof p?.canMutabakat === 'boolean' ? p.canMutabakat : base.canMutabakat,
-                        canBayiHavaleMatch: typeof p?.canBayiHavaleMatch === 'boolean' ? p.canBayiHavaleMatch : base.canBayiHavaleMatch,
-                        canPositionRepresentative:
-                          typeof p?.canPositionRepresentative === 'boolean' ? p.canPositionRepresentative : base.canPositionRepresentative,
-                        canNetsisAktarim: typeof p?.canNetsisAktarim === 'boolean' ? p.canNetsisAktarim : base.canNetsisAktarim,
-                        canUserAdmin: typeof p?.canUserAdmin === 'boolean' ? p.canUserAdmin : roleCode === 'ADMIN',
-                      },
+                      permissions: izinleriCoz(roleCode, json.permissions),
                     })
                   } catch (e) {
                     const msg = e instanceof Error ? e.message : 'Giriş sırasında hata oluştu'
@@ -1018,35 +1009,20 @@ export default function App() {
     return m?.cariKod ? { kod: m.cariKod, ad: m.cariAd ?? '' } : undefined
   }
 
-  const effectivePermissions = currentUser?.permissions ?? defaultPermissionsForRole('SHEF')
-  const canMainPage = effectivePermissions.canMain
-  const canMutabakatPage = effectivePermissions.canMutabakat
-  const canBayiHavaleMatchPage = effectivePermissions.canBayiHavaleMatch
-  const canPositionRepresentativePage = effectivePermissions.canPositionRepresentative
-  const canNetsisPage = effectivePermissions.canNetsisAktarim
-  const canUserAdminPage = currentUser?.roleCode === 'ADMIN'
-  const canReportPage = canMutabakatPage && !temsilciGirisi
-  const canNakitPage = currentUser != null && onaylayabilir(currentUser.roleCode)
+  const effectivePermissions = currentUser?.permissions ?? izinleriCoz('SHEF')
+  const acikEkranlar = useMemo(() => ekranSayfalari(effectivePermissions), [effectivePermissions])
+  const gorur = (p: AppPage) => acikEkranlar.includes(p)
 
   useEffect(() => {
     if (!currentUser) return
-    const allowedPages: AppPage[] = []
-    if (canMainPage) allowedPages.push('main')
-    if (canMutabakatPage) allowedPages.push('mutabakat')
-    if (canBayiHavaleMatchPage) allowedPages.push('bayi-havale-match')
-    if (canReportPage) allowedPages.push('end-of-day-report', 'iptal', 'fatura-kontrol')
-    if (canNakitPage) allowedPages.push('nakit')
-    if (canPositionRepresentativePage) allowedPages.push('position-representative')
-    if (canNetsisPage) allowedPages.push('netsis')
-    if (canUserAdminPage) allowedPages.push('user-admin')
-    if (allowedPages.length === 0) {
+    if (acikEkranlar.length === 0) {
       onLogout()
       return
     }
-    if (!allowedPages.includes(page)) {
-      setPage(allowedPages[0])
+    if (!acikEkranlar.includes(page)) {
+      setPage(acikEkranlar[0])
     }
-  }, [currentUser, page, canMainPage, canMutabakatPage, canReportPage, canBayiHavaleMatchPage, canPositionRepresentativePage, canNetsisPage, canNakitPage, canUserAdminPage])
+  }, [currentUser, page, acikEkranlar])
 
   // --- Adres çubuğu senkronizasyonu -------------------------------------
   const navState: NavState = useMemo(
@@ -2470,6 +2446,8 @@ export default function App() {
         ? 'Nakit Takibi'
       : page === 'fatura-kontrol'
         ? 'Fatura Kontrol'
+      : page === 'fatura-eslestirme'
+        ? 'Fatura Eşleştirme'
       : page === 'iptal'
         ? 'İptal E-Faturalar'
       : page === 'netsis'
@@ -2512,7 +2490,7 @@ export default function App() {
           </div>
 
           <nav className="sidebar-nav">
-            {canMainPage ? (
+            {gorur('main') ? (
               <button
                 className={`nav-item ${page === 'main' ? 'active' : ''}`}
                 type="button"
@@ -2524,7 +2502,7 @@ export default function App() {
                 <span>Pozisyon Hesabı</span>
               </button>
             ) : null}
-            {canMutabakatPage ? (
+            {gorur('mutabakat') ? (
               <button
                 className={`nav-item ${page === 'mutabakat' ? 'active' : ''}`}
                 type="button"
@@ -2537,7 +2515,7 @@ export default function App() {
                 <span>Mutabakat</span>
               </button>
             ) : null}
-            {canReportPage ? (
+            {gorur('end-of-day-report') ? (
               <button
                 className={`nav-item ${page === 'end-of-day-report' ? 'active' : ''}`}
                 type="button"
@@ -2549,7 +2527,7 @@ export default function App() {
                 <span>Gün Sonu Raporu</span>
               </button>
             ) : null}
-            {canReportPage ? (
+            {gorur('fatura-kontrol') ? (
               <button
                 className={`nav-item ${page === 'fatura-kontrol' ? 'active' : ''}`}
                 type="button"
@@ -2562,7 +2540,20 @@ export default function App() {
                 <span>Fatura Kontrol</span>
               </button>
             ) : null}
-            {canReportPage ? (
+            {gorur('fatura-eslestirme') ? (
+              <button
+                className={`nav-item ${page === 'fatura-eslestirme' ? 'active' : ''}`}
+                type="button"
+                onClick={() => {
+                  setSelectedPosition(null)
+                  setPage('fatura-eslestirme')
+                }}
+              >
+                <span className="nav-icon"><IconFaturaEslestirme /></span>
+                <span>Fatura Eşleştirme</span>
+              </button>
+            ) : null}
+            {gorur('iptal') ? (
               <button
                 className={`nav-item ${page === 'iptal' ? 'active' : ''}`}
                 type="button"
@@ -2575,7 +2566,7 @@ export default function App() {
                 <span>İptal E-Faturalar</span>
               </button>
             ) : null}
-            {canNakitPage ? (
+            {gorur('nakit') ? (
               <button
                 className={`nav-item ${page === 'nakit' ? 'active' : ''}`}
                 type="button"
@@ -2588,7 +2579,7 @@ export default function App() {
                 <span>Nakit Takibi</span>
               </button>
             ) : null}
-            {canBayiHavaleMatchPage ? (
+            {gorur('bayi-havale-match') ? (
               <button
                 className={`nav-item ${page === 'bayi-havale-match' ? 'active' : ''}`}
                 type="button"
@@ -2603,7 +2594,7 @@ export default function App() {
                 <span>Bayi Havale Eşleme</span>
               </button>
             ) : null}
-            {canNetsisPage ? (
+            {gorur('netsis') ? (
               <button
                 className={`nav-item ${page === 'netsis' ? 'active' : ''}`}
                 type="button"
@@ -2616,7 +2607,7 @@ export default function App() {
                 <span>Netsis Aktarımı</span>
               </button>
             ) : null}
-            {canPositionRepresentativePage ? (
+            {gorur('position-representative') ? (
               <button
                 className={`nav-item ${page === 'position-representative' ? 'active' : ''}`}
                 type="button"
@@ -2632,7 +2623,7 @@ export default function App() {
                 <span>Pozisyon - Temsilci</span>
               </button>
             ) : null}
-            {canUserAdminPage ? (
+            {gorur('user-admin') ? (
               <button
                 className={`nav-item ${page === 'user-admin' ? 'active' : ''}`}
                 type="button"
@@ -2681,6 +2672,8 @@ export default function App() {
                     ? "Depodaki nakit, Loomis gönderimleri ve Netsis kasası"
                   : page === 'fatura-kontrol'
                     ? "Dosyadaki faturalar e-Logo'da ve Netsis'te var mı"
+                  : page === 'fatura-eslestirme'
+                    ? "Bütün şubelerin Netsis faturaları ile e-Logo'daki belgeler"
                   : page === 'iptal'
                     ? 'İptal edilen e-Faturalar ve durumları'
                   : page === 'mutabakat'
@@ -2727,9 +2720,11 @@ export default function App() {
             {page === 'end-of-day-report' ? (
         <GunSonuPage userName={currentUser.userName} tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
       ) : page === 'nakit' ? (
-        <NakitPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
+        <NakitPage yazabilir={onaylayabilir(currentUser.roleCode)} tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} />
       ) : page === 'fatura-kontrol' ? (
         <FaturaKontrolPage tarih={selectedDataset.date ?? ''} depo={selectedDataset.depot ?? ''} dosyalar={importFiles} tarayabilir={onaylayabilir(currentUser.roleCode)} />
+      ) : page === 'fatura-eslestirme' ? (
+        <FaturaEslestirmePage tarayabilir={onaylayabilir(currentUser.roleCode)} tarih={selectedDataset.date ?? ''} />
       ) : page === 'iptal' ? (
         <IptalPage tarih={selectedDataset.date ?? ''} dosyalar={importFiles} durumEkleyebilir={onaylayabilir(currentUser.roleCode)} />
       ) : page === 'netsis' ? (
@@ -2919,7 +2914,7 @@ export default function App() {
           </div>
         </>
       ) : page === 'user-admin' ? (
-        canUserAdminPage ? (
+        gorur('user-admin') ? (
           <YonetimPage
             userName={currentUser.userName}
             bolum={yonetimBolumu}

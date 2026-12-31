@@ -1,23 +1,12 @@
 import fs from 'node:fs'
 import net from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ekranEngeli, type EkranIzinleri } from '../src/ekranIzni.js'
+import { EKRAN_IZINLERI, ekranEngeli, izinleriCoz, type EkranIzinleri } from '../src/ekranIzni.js'
 import { sunucuAc } from './yerelSunucu.mjs'
 
-const KAPALI: EkranIzinleri = {
-  canMain: false,
-  canMutabakat: false,
-  canBayiHavaleMatch: false,
-  canPositionRepresentative: false,
-  canNetsisAktarim: false,
-}
-const HEPSI: EkranIzinleri = {
-  canMain: true,
-  canMutabakat: true,
-  canBayiHavaleMatch: true,
-  canPositionRepresentative: true,
-  canNetsisAktarim: true,
-}
+const hepsi = (acik: boolean) => Object.fromEntries(EKRAN_IZINLERI.map((x) => [x, acik])) as EkranIzinleri
+const KAPALI = hepsi(false)
+const HEPSI = hepsi(true)
 
 /** Kaynak koddaki bütün uçlar; :id gibi parçalar örnek değerle doldurulur. */
 const src = new URL('../src/', import.meta.url)
@@ -51,6 +40,41 @@ describe('ekran izni kuralları', () => {
     expect(acik({ canMain: true }, 'POST', '/cari-balances')).toBe(false)
     for (const y of ['/IMPORT', '/import/', '/Import//']) expect(acik({}, 'POST', y), y).toBe(false)
     expect(acik({}, 'HEAD', '/reports/end-of-day')).toBe(false)
+  })
+  it('rapor ekranlarının her biri ayrı açılır; Mutabakat izni onları açmaz', () => {
+    const uclar: Array<[keyof EkranIzinleri, string, string]> = [
+      ['canGunSonu', 'GET', '/reports/end-of-day'],
+      ['canFaturaKontrol', 'GET', '/fatura-kontrol'],
+      ['canFaturaKontrol', 'POST', '/fatura-kontrol/tara'],
+      ['canFaturaEslestirme', 'GET', '/fatura-eslestirme/excel'],
+      ['canIptal', 'POST', '/iptal-faturalar/durum'],
+      ['canNakit', 'GET', '/nakit'],
+      ['canNakit', 'POST', '/nakit/loomis/1/geri-al'],
+    ]
+    for (const [izin, m, y] of uclar) {
+      expect(ekranEngeli({ ...KAPALI, [izin]: true }, m, y), y).toBe('')
+      expect(ekranEngeli({ ...HEPSI, [izin]: false }, m, y), y).not.toBe('')
+    }
+  })
+})
+
+describe('izin çözme', () => {
+  const acik = (rol: string, k?: object) => {
+    const x = izinleriCoz(rol, k)
+    return EKRAN_IZINLERI.filter((e) => x[e])
+  }
+  it('eski kayıtta kimse ekran kaybetmez ya da yeni ekran kazanmaz', () => {
+    // Yeni sütunlar boş: Gün Sonu, Fatura Kontrol, İptal Mutabakat iznine; Nakit ve Eşleştirme role uyar.
+    const eski = { canMain: true, canMutabakat: true, canBayiHavaleMatch: false, canPositionRepresentative: false, canNetsisAktarim: null, canNakit: null, canIptal: null }
+    expect(acik('SHEF', eski)).toEqual(['canMain', 'canMutabakat', 'canGunSonu', 'canFaturaKontrol', 'canIptal'])
+    expect(acik('SHEF', { ...eski, canMutabakat: false })).toEqual(['canMain'])
+    expect(acik('PLAN_MUHASEBE', { ...eski, canMutabakat: false })).toEqual(['canMain', 'canFaturaEslestirme', 'canNakit', 'canNetsisAktarim'])
+  })
+  it('belirtilen izin her zaman geçerlidir; Yönetim ve temsilcinin ekranları istekle açılamaz', () => {
+    expect(acik('SHEF', { ...KAPALI, canNakit: true })).toEqual(['canNakit'])
+    expect(izinleriCoz('SHEF', { canUserAdmin: true }).canUserAdmin).toBe(false)
+    expect(acik('TEMSILCI', HEPSI)).toEqual(['canMain', 'canMutabakat'])
+    expect(acik('ADMIN')).toEqual([...EKRAN_IZINLERI])
   })
 })
 
@@ -121,6 +145,19 @@ describe('sunucu', () => {
     expect((await izinVer('kisitli', { ...KAPALI, canPositionRepresentative: true })).durum).toBe(200)
     expect((await iste('kisitli', '/position-representatives', 'POST', temsilci)).durum).toBe(200)
     expect((await iste('kisitli', '/cari-balances', 'POST', {})).durum).toBe(403)
+  })
+  it('Şefe açılan Nakit ve Eşleştirme görünür ama değişiklik yaptırmaz; seçilen izinler kayıtta kalır', async () => {
+    const Q = '?bas=2026-12-01&bit=2026-12-01'
+    expect((await iste('sef', `/nakit${Q}`)).durum).toBe(403)
+    const izinler = { ...KAPALI, canNakit: true, canFaturaEslestirme: true }
+    await izinVer('kisitli', izinler)
+    expect((await iste('kisitli', `/nakit${Q}`)).durum).toBe(200)
+    expect((await iste('kisitli', '/nakit/loomis', 'POST', {})).metin).toContain('yalnızca Admin ya da Planlama/Muhasebe')
+    expect((await iste('kisitli', '/fatura-eslestirme/tarama')).durum).toBe(200)
+    expect((await iste('kisitli', '/fatura-eslestirme/tara', 'POST', {})).durum).toBe(403)
+    expect((await iste('kisitli', '/reports/end-of-day?date=2026-12-01&depot=DIST2K')).durum).toBe(403)
+    const { users } = JSON.parse((await iste('yonetici', '/users')).metin) as { users: Array<{ userName: string; permissions: object }> }
+    expect(users.find((u) => u.userName === 'kisitli')!.permissions).toEqual({ ...izinler, canUserAdmin: false })
   })
   it('yönetici, ekran izinleri kapatılmış olsa da kilitlenmez', async () => {
     await iste('yonetici', '/users/yonetici', 'PUT', { roleCode: 'ADMIN', isActive: true, permissions: KAPALI })

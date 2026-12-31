@@ -11,7 +11,7 @@ import { Rozet } from './NetsisBelgeler'
 const EN_AZ_NEDEN = 5
 
 /** Yapılan gönderimler. Geri alınan silinmez, soluk görünür ve toplama girmez. */
-export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void; onYenile: () => void }) {
+export function NakitLoomis(props: { yazabilir: boolean; aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void; onYenile: () => void }) {
   const { veri, hata, yukleniyor, yenidenDene } = useNakitVerisi(loomisGetir, props.aralik, props.surum)
   const [acik, setAcik] = useState<number | null>(null)
   const [geri, setGeri] = useState<LoomisGonderimi | null>(null)
@@ -60,7 +60,7 @@ export function NakitLoomis(props: { aralik: Aralik; surum: number; onDegisti: (
                         ) : (
                           <>
                             <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setForm(g)}>Yazdır / PDF</button>
-                            <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setGeri(g)}>Gönderimi geri al</button>
+                            {props.yazabilir ? <button className="btn btn-secondary" type="button" disabled={yukleniyor} onClick={() => setGeri(g)}>Gönderimi geri al</button> : null}
                           </>
                         )}
                       </td>

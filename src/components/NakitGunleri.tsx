@@ -16,7 +16,7 @@ const BOS: ReadonlySet<string> = new Set()
 const COK_DEPO = 'Birden çok depo var. Önce depo seçin ya da o depodan bir satır işaretleyin.'
 
 /** Gün gün, pozisyon pozisyon nakit. Depoda olanlar seçilip Loomis'e gönderilir. */
-export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void; onYenile: () => void }) {
+export function NakitGunleri(props: { yazabilir: boolean; aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void; onYenile: () => void }) {
   const { kapsam, veri, hata, yukleniyor, yenidenDene } = useNakitVerisi(nakitGetir, props.aralik, props.surum)
   const [suzgec, setSuzgec] = useState<NakitSuzgeci>('hepsi')
   const [ara, setAra] = useState('')
@@ -68,14 +68,16 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
       </div>
 
       <div className="nakit-toplu">
-        <SecimKutusu
-          ad={tumu.satirlar.length > 0 ? `Tümünü seç (${tumu.satirlar.length})` : 'Tümünü seç'}
-          gorunur
-          durum={tumu.durum}
-          kapali={tumu.satirlar.length === 0}
-          neden={tumu.cokDepo ? COK_DEPO : 'Listede depoda nakit yok.'}
-          onSec={(evet) => sec(tumu.satirlar, evet)}
-        />
+        {props.yazabilir ? (
+          <SecimKutusu
+            ad={tumu.satirlar.length > 0 ? `Tümünü seç (${tumu.satirlar.length})` : 'Tümünü seç'}
+            gorunur
+            durum={tumu.durum}
+            kapali={tumu.satirlar.length === 0}
+            neden={tumu.cokDepo ? COK_DEPO : 'Listede depoda nakit yok.'}
+            onSec={(evet) => sec(tumu.satirlar, evet)}
+          />
+        ) : null}
         <div className="nakit-depo-toplam">
           {/* Şubelerin parası ayrıdır, tek toplamda birleştirilmez. */}
           {depolaraAyir(gorunen).map((d) => {
@@ -84,7 +86,7 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
           })}
         </div>
       </div>
-      {butunDepolar && (depo || tumu.cokDepo) ? (
+      {props.yazabilir && butunDepolar && (depo || tumu.cokDepo) ? (
         <p className="nakit-tek-depo" role="status">
           {depo ? `Bir gönderim tek depodan yapılır. Şu an ${depotLabel(depo)} seçili; başka depodan seçmek için önce seçimi kaldırın.` : 'Bir gönderim tek depodan yapılır. Toplu seçmek için yukarıdan depo seçin ya da önce o depodan bir satır işaretleyin.'}
         </p>
@@ -110,7 +112,7 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
               <tbody key={g.anahtar}>
                 <tr className="nakit-gun">
                   <td className="netsis-secim-kutusu">
-                    {g.satirlar.some((s) => nakitDurumu(s) === 'depoda') ? (
+                    {props.yazabilir && g.satirlar.some((s) => nakitDurumu(s) === 'depoda') ? (
                       <SecimKutusu
                         ad={`${formatDateTr(g.tarih)} ${depotLabel(g.depo)} nakdini seç`}
                         durum={gunSecimi.durum}
@@ -137,7 +139,7 @@ export function NakitGunleri(props: { aralik: Aralik; surum: number; onDegisti: 
                   return (
                     <tr key={satirAnahtari(s)} className={isaretli ? 'secili' : undefined}>
                       <td className="netsis-secim-kutusu">
-                        {durum === 'depoda' ? (
+                        {props.yazabilir && durum === 'depoda' ? (
                           <SecimKutusu
                             ad={`${formatDateTr(s.tarih)} ${s.pozisyon} ${s.temsilci} seç`}
                             durum={isaretli ? 'hepsi' : 'bos'}

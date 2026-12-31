@@ -629,6 +629,11 @@ export type RoleCode = 'ADMIN' | 'PLAN_MUHASEBE' | 'SHEF' | 'TEMSILCI'
 export interface ScreenPermissions {
   canMain: boolean
   canMutabakat: boolean
+  canGunSonu: boolean
+  canFaturaKontrol: boolean
+  canFaturaEslestirme: boolean
+  canIptal: boolean
+  canNakit: boolean
   canBayiHavaleMatch: boolean
   canPositionRepresentative: boolean
   canNetsisAktarim: boolean

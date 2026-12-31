@@ -1,8 +1,20 @@
 import mssql from 'mssql'
 import { faturaSatiriKur } from './faturaSatiri.js'
 
+const suren = new WeakMap<mssql.ConnectionPool, Promise<void>>()
+
 /** Uygulamanın kendi veritabanını (DinoHesap) kurar ve günceller. Tekrar çalıştırmak güvenlidir. */
-export async function ensureSchema(pool: mssql.ConnectionPool) {
+export function ensureSchema(pool: mssql.ConnectionPool): Promise<void> {
+  // Aynı anda gelen istekler tek kurulumu bekler; ikisi birden sütun eklerse biri hata alır.
+  let is = suren.get(pool)
+  if (!is) {
+    is = semayiKur(pool).finally(() => suren.delete(pool))
+    suren.set(pool, is)
+  }
+  return is
+}
+
+async function semayiKur(pool: mssql.ConnectionPool) {
   const r = await pool.request().batch(`
 IF OBJECT_ID('dbo.Users', 'U') IS NULL
 BEGIN
@@ -376,6 +388,10 @@ END
 IF COL_LENGTH('dbo.UserScreenPermissions', 'CanNetsisAktarim') IS NULL
   ALTER TABLE dbo.UserScreenPermissions ADD CanNetsisAktarim BIT NULL;
 
+-- Boşsa eski kural sürer (server/src/ekranIzni.ts, izinleriCoz)
+IF COL_LENGTH('dbo.UserScreenPermissions', 'CanNakit') IS NULL
+  ALTER TABLE dbo.UserScreenPermissions ADD CanGunSonu BIT NULL, CanFaturaKontrol BIT NULL, CanFaturaEslestirme BIT NULL, CanIptal BIT NULL, CanNakit BIT NULL;
+
 IF OBJECT_ID('dbo.NetsisAyar', 'U') IS NULL
   CREATE TABLE dbo.NetsisAyar (
     Id INT NOT NULL CONSTRAINT PK_NetsisAyar PRIMARY KEY CONSTRAINT CK_NetsisAyar CHECK (Id = 1),
@@ -571,6 +587,36 @@ IF OBJECT_ID('dbo.ElogoTarama', 'U') IS NULL
     Gun DATE NOT NULL CONSTRAINT PK_ElogoTarama PRIMARY KEY,
     Belge INT NOT NULL,
     Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_ElogoTarama_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+
+-- Fatura Eşleştirme: alıcının yanıtı (0-4) ve KEP, noter ya da GİB Portal ile iptal
+IF COL_LENGTH('dbo.ElogoBelge', 'Yanit') IS NULL
+  ALTER TABLE dbo.ElogoBelge ADD Yanit TINYINT NULL, KepIptal BIT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.ElogoBelge') AND name = 'IX_ElogoBelge_Gun')
+  CREATE INDEX IX_ElogoBelge_Gun ON dbo.ElogoBelge (Gun);
+
+IF OBJECT_ID('dbo.ElogoGelen', 'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.ElogoGelen (
+    Ettn NVARCHAR(64) NOT NULL CONSTRAINT PK_ElogoGelen PRIMARY KEY,
+    FaturaNo NVARCHAR(64) NOT NULL,
+    Gun DATE NOT NULL,
+    VergiNo NVARCHAR(20) NOT NULL,
+    Unvan NVARCHAR(300) NOT NULL,
+    Tutar DECIMAL(18,2) NOT NULL,
+    ParaBirimi NVARCHAR(3) NOT NULL,
+    Senaryo NVARCHAR(40) NOT NULL,
+    Yanit TINYINT NULL,
+    KepIptal BIT NULL,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_ElogoGelen_Zaman DEFAULT (SYSUTCDATETIME())
+  );
+  CREATE INDEX IX_ElogoGelen_Gun ON dbo.ElogoGelen (Gun);
+END
+
+IF OBJECT_ID('dbo.ElogoGelenTarama', 'U') IS NULL
+  CREATE TABLE dbo.ElogoGelenTarama (
+    Gun DATE NOT NULL CONSTRAINT PK_ElogoGelenTarama PRIMARY KEY,
+    Zaman DATETIME2(0) NOT NULL CONSTRAINT DF_ElogoGelenTarama_Zaman DEFAULT (SYSUTCDATETIME())
   );
 
 IF OBJECT_ID('dist2k.DIM_POSITION', 'U') IS NULL

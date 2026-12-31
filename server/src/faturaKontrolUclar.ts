@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express'
 import type mssql from 'mssql'
-import { ElogoHatasi, elogoAyari } from './elogo.js'
+import { ElogoHatasi, elogoAyari, elogoSirasi } from './elogo.js'
 import { gunuTara, kesimGunleri, kontrolKitabi, kontrolListesi, taranacakGunler } from './faturaKontrol.js'
 import { NakitHatasi, aralikDenetle } from './nakit.js'
 import { xlsxYaz } from './xlsx.js'
@@ -24,7 +24,7 @@ export function faturaKontrolUclari(app: Express, b: Bagimlilik) {
     tarama = { suruyor: true, gun: gunler[0] ?? '', yapilan: 0, toplam: 0, hata: '' }
     try {
       for (const gun of gunler)
-        await gunuTara(pool, ayar, gun, (yapilan, toplam) => (tarama = { ...tarama, gun, yapilan, toplam }))
+        await elogoSirasi(() => gunuTara(pool, ayar, gun, (yapilan, toplam) => (tarama = { ...tarama, gun, yapilan, toplam })))
       tarama = { ...tarama, suruyor: false }
     } catch (e) {
       if (!(e instanceof ElogoHatasi)) console.error('e-Logo taraması:', e)

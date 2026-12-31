@@ -11,7 +11,7 @@ const ALINAMADI = 'alınamadı'
 const gunAdi = (d: string) => new Intl.DateTimeFormat('tr-TR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 
 /** İki kasa gibi: depodaki nakit ile Netsis kasa bakiyesi her gün eşit olmalı. Netsis'ten yalnızca okunur. */
-export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void }) {
+export function NakitKasa(props: { yazabilir: boolean; aralik: Aralik; surum: number; onDegisti: (mesaj: string) => void }) {
   const { veri, hata, yukleniyor, yenidenDene } = useNakitVerisi(kasaGetir, props.aralik, props.surum)
   const [acik, setAcik] = useState('')
   const [duzenle, setDuzenle] = useState(false)
@@ -49,7 +49,7 @@ export function NakitKasa(props: { aralik: Aralik; surum: number; onDegisti: (me
         <p>
           {baslangic ? <>Başlangıç: {formatDateTr(baslangic.tarih)} günü başında <strong>{formatMoney(baslangic.tutar)}</strong></> : 'Başlangıç girilmemiş: depo kasası sıfırdan, Netsis kasası kendi bakiyesinden başlıyor, bu yüzden eşit çıkmaz. İki kasayı aynı noktadan başlatmak için başlangıç girin.'}
         </p>
-        <button className="btn btn-secondary" type="button" onClick={() => setDuzenle(true)}>{baslangicDugmesi}</button>
+        {props.yazabilir ? <button className="btn btn-secondary" type="button" onClick={() => setDuzenle(true)}>{baslangicDugmesi}</button> : null}
       </div>
 
       <div className="netsis-kaydir" aria-busy={yukleniyor}>

@@ -8,7 +8,7 @@ type Bagimlilik = {
   rol: (pool: mssql.ConnectionPool, userName: string) => Promise<string | null>
 }
 
-/** Nakit Takibi ekranının uçları; yalnızca Admin ve Planlama/Muhasebe. */
+/** Nakit Takibi ekranının uçları. Ekranı izni olan görür (ekranIzni.ts); değişikliği Admin ve Planlama/Muhasebe yapar. */
 export function nakitUclari(app: Express, b: Bagimlilik) {
   const uc = (is: (req: Request, pool: mssql.ConnectionPool, kullanici: string) => Promise<object | void>) => async (req: Request, res: Response) => {
     try {
@@ -19,8 +19,8 @@ export function nakitUclari(app: Express, b: Bagimlilik) {
         res.status(401).send('Yetkisiz')
         return
       }
-      if (rol !== 'ADMIN' && rol !== 'PLAN_MUHASEBE') {
-        res.status(403).send('Nakit takibini yalnızca Admin ya da Planlama/Muhasebe kullanabilir')
+      if (rol === 'TEMSILCI' || (req.method !== 'GET' && rol !== 'ADMIN' && rol !== 'PLAN_MUHASEBE')) {
+        res.status(403).send('Nakit takibinde değişikliği yalnızca Admin ya da Planlama/Muhasebe yapabilir')
         return
       }
       res.json({ ok: true, ...(await is(req, pool, kullanici)) })

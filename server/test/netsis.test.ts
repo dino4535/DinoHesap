@@ -50,7 +50,11 @@ it('yetki: şef göremez, ayarı yalnızca yönetici değiştirir, kapalı şirk
   const ayar = { ...VARSAYILAN_AYAR, sirket: s.netsis.ad }
   expect((await iste('/api/netsis/ayar', { ayar }, 'muhasebe', 'PUT')).durum).toBe(403)
   expect((await iste('/api/netsis/veritabani?ad=x')).durum).toBe(403)
-  expect(await iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: 'YOK_BOYLE' } }, 'yonetici', 'PUT')).toMatchObject({ durum: 400, metin: expect.stringContaining('YOK_BOYLE veritabanı') })
+  // LocalDB, olmayan veritabanında bazen 4060 hatasını göndermeden bağlantıyı kapatır; yalnızca o durumda yeniden sorulur.
+  const olmayan = () => iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: 'YOK_BOYLE' } }, 'yonetici', 'PUT')
+  let r = await olmayan()
+  for (let i = 0; i < 5 && String(r.metin).includes('Named Pipes'); i++) r = await olmayan()
+  expect(r).toMatchObject({ durum: 400, metin: expect.stringContaining('YOK_BOYLE veritabanı') })
   // Var olan ama Netsis'e ait olmayan veritabanı
   expect(await iste('/api/netsis/ayar', { ayar: { ...ayar, sirket: s.db.ad } }, 'yonetici', 'PUT')).toMatchObject({ durum: 400, metin: expect.stringContaining('Netsis tabloları yok') })
   // Varsayılan TEST2026 bu sunucuda yok

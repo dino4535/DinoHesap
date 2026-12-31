@@ -29,3 +29,12 @@
   .iptal .iptal-temsilci { display: inline; font-size: inherit; }
   .iptal .iptal-temsilci::before { content: ', '; }
 }
+
+/* Fatura Eşleştirme */
+.eslestirme-yon { align-self: flex-start; }
+.eslestirme-ozet th[scope='row'] { text-align: left; font-weight: 600; white-space: nowrap; }
+.eslestirme-ozet .kontrol-sorun { color: var(--bad); font-weight: 600; }
+.eslestirme-ozet th, .eslestirme-ozet td { padding-left: 7px; padding-right: 7px; }
+.eslestirme-ozet th:first-child { padding-left: 20px; }
+.eslestirme-ozet tr > :last-child { padding-right: 20px; }
+.eslestirme-not { padding: 10px 20px 14px; }

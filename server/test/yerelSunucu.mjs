@@ -69,12 +69,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const elogo = await ornekElogo([
     { ettn: 'ORNEK-1', no: 'D362026000000007', neden: 3, gun: '2026-12-28' },
     { ettn: 'ORNEK-2', no: 'D402026000000003', neden: 1, aciklama: 'Tutar hatası', gun: '2026-12-29' },
-  ], [...[0, 1, 2, 3, 4].map((yanit) => ({ ettn: `YANIT-${yanit}`, no: `D362026${String(200 + yanit).padStart(9, '0')}`, gun: '2026-12-28', aciklama: 'Başarıyla tamamlandı', yanit })), ...Array.from({ length: 40 }, (_, i) => ({ ettn: `BELGE-${i}`, no: `${i % 4 ? 'D36' : 'I03'}2026${String(100 + i).padStart(9, '0')}`, gun: '2026-12-28', kod: i === 5 ? 1160 : i === 6 ? 50 : 1300, aciklama: i === 5 ? 'Şema kontrolünde hata' : i === 6 ? "GIB'e gönderildi" : 'Başarıyla tamamlandı', tur: i % 4 ? 'EINVOICE' : 'EARCHIVE' }))])
+    { ettn: 'GELEN-3', no: 'FTR2026000000003', neden: 3, gun: '2026-12-29', yon: 'GELEN' },
+  ], [...[0, 1, 2, 3, 4].map((yanit) => ({ ettn: `YANIT-${yanit}`, no: `D362026${String(200 + yanit).padStart(9, '0')}`, gun: '2026-12-28', aciklama: 'Başarıyla tamamlandı', yanit })), ...Array.from({ length: 40 }, (_, i) => ({ ettn: `BELGE-${i}`, no: `${i % 4 ? 'D36' : 'I03'}2026${String(100 + i).padStart(9, '0')}`, gun: '2026-12-28', kod: i === 5 ? 1160 : i === 6 ? 50 : 1300, aciklama: i === 5 ? 'Şema kontrolünde hata' : i === 6 ? "GIB'e gönderildi" : 'Başarıyla tamamlandı', tur: i % 4 ? 'EINVOICE' : 'EARCHIVE' })), ...Array.from({ length: 8 }, (_, i) => ({ ettn: `GELEN-${i}`, yon: 'GELEN', no: `FTR2026${String(i).padStart(9, '0')}`, gun: '2026-12-28', vergiNo: i % 2 ? '1111111111' : '2222222222', unvan: i % 2 ? 'ÖRNEK SATICI LTD. ŞTİ.' : 'DENEME TOPTAN A.Ş.', tutar: 1000 + i * 250.5, yanit: i === 5 ? 2 : 3, senaryo: 'TICARIFATURA' }))])
   const s = await sunucuAc(Number(process.argv[2] ?? 3101), { ...(await ornekBanka()), ...elogo.ortam, YEDEK_DIZINI: fs.mkdtempSync(path.join(os.tmpdir(), 'dinohesap-deneme-yedek-')), OTOMATIK_YEDEK: 'true', OTOMATIK_YEDEK_ILK_MS: '3000' })
   // Yalnızca bu geçici veritabanında geçerli deneme kullanıcısı
   const r = await fetch(`${s.adres}/api/users`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-secret': s.adminSecret }, body: JSON.stringify({ userName: 'deneme', password: 'deneme-1234', roleCode: 'ADMIN' }) })
   const { VARSAYILAN_AYAR } = await import('./varsayilanAyar.mjs')
   await s.db.pool.request().input('j', JSON.stringify({ ...VARSAYILAN_AYAR, sirket: s.netsis.ad })).query("INSERT dbo.NetsisAyar (Id, AyarJson, UpdatedBy) VALUES (1, @j, 'deneme')")
+  // Fatura Eşleştirme için uydurma Netsis faturaları: çoğu e-Logo'dakilerle eşleşir, bir kısmı eksik ya da fazladır
+  const fatura = (sube, yon, no, cari, tutar) => `(${sube}, 1, '${yon}', '${no}', '${cari}', '2026-12-28', 2, ${tutar}, ${yon === 2 ? `'${no.slice(0, 7)}0${no.slice(7)}'` : 'NULL'})`
+  const kisa = (seri, n) => `${seri}2026${String(n).padStart(8, '0')}`
+  await s.netsis.pool.request().query(`INSERT TBLFATUIRS (SUBE_KODU, ISLETME_KODU, FTIRSIP, FATIRS_NO, CARI_KODU, TARIH, TIPI, GENELTOPLAM, GIB_FATIRS_NO) VALUES ${[
+    ...Array.from({ length: 38 }, (_, i) => fatura(4, 1, kisa(i % 4 ? 'D36' : 'I03', 100 + i), i % 2 ? 'D2K0001' : 'D2K0002', 100 + i)),
+    ...[0, 1, 2, 3].map((i) => fatura(4, 1, kisa('D36', 200 + i), 'D2K0001', 500)), fatura(4, 1, kisa('D36', 7), 'D2K0002', 75), fatura(2, 1, kisa('D11', 1), 'D2K0001', 90), fatura(2, 1, kisa('D11', 2), 'D2K0002', 91),
+    ...[0, 1, 2, 3, 5].map((i) => fatura(i % 2 ? 4 : 6, 2, kisa('FTR', i), i % 2 ? 'D2K0001' : 'D2K0002', i === 2 ? 999 : 1000 + i * 250.5)), fatura(2, 2, '000000901618991', 'D2K0001', 45),
+  ].join(', ')}`)
   console.log(`Hazır: ${s.adres} (kullanıcı: ${r.status})`)
   for (const sinyal of ['SIGINT', 'SIGTERM']) process.on(sinyal, () => s.kapat().then(() => process.exit(0)))
 }
