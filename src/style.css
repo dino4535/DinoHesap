@@ -3516,6 +3516,11 @@ td.fark-var {
 .rapor.dikey { max-width: 900px; margin: 24px auto 60px; }
 .rapor.dikey td.metin:first-child { min-width: 170px; }
 body.rapor-acik { overflow: hidden; }
+.rapor-bekleme { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 18px; width: 460px; padding: 24px; }
+.rapor-bekleme h2 { font-size: 17px; font-weight: 600; color: var(--ink); }
+.rapor-bekleme p { margin-top: 6px; color: var(--text-2); }
+.rapor-bekleme-alt { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rapor-bekleme-alt .btn { margin-left: 0; }
 
 /* Bankaya yatan */
 .yatan { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
@@ -3611,4 +3616,32 @@ body.rapor-acik { overflow: hidden; }
   .rapor > footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14mm; margin-top: 14mm; break-inside: avoid; }
   .rapor > footer div { display: flex; flex-direction: column; gap: 14mm; font-size: 9pt; font-weight: 600; }
   .rapor > footer span:last-child { padding-top: 1.5mm; border-top: 1px solid #6b7280; font-size: 7.5pt; font-weight: 400; color: #6b7280; }
+  /* Tek sayfalık mutabakat raporu */
+  .rapor.tek { line-height: 1.25; }
+  .rapor.tek > header { padding-bottom: 2mm; }
+  .rapor.tek > header p { margin-top: 0; font-size: 9pt; }
+  .rapor.tek > header dl { gap: 0 4mm; font-size: 8.5pt; }
+  .rapor.tek h1 { font-size: 14pt; }
+  .rapor.tek h2 { margin-bottom: 0.8mm; font-size: 9.5pt; }
+  .rapor.tek section { margin-top: 3mm; }
+  .rapor.tek :is(th, td) { padding-block: 0.4mm; }
+  .rapor.tek section > p { font-size: 7pt; }
+  .rapor.tek .rapor-satis { display: grid; grid-template-columns: auto 1fr; align-items: end; gap: 0 7mm; }
+  .rapor.tek .rapor-satis h2 { grid-column: 1 / -1; }
+  .rapor.tek .rapor-esitlik { flex-wrap: nowrap; gap: 2.5mm; }
+  .rapor.tek :is(.rapor-esitlik span, .rapor-sayilar dt) { font-size: 7pt; white-space: nowrap; }
+  .rapor.tek .rapor-esitlik :is(b, .net b) { font-size: 11pt; letter-spacing: 0; line-height: 1.2; }
+  .rapor.tek .rapor-esitlik i { padding: 0; font-size: 11pt; }
+  .rapor.tek .rapor-sayilar { justify-content: space-between; gap: 0 3mm; margin: 0; padding: 0; border: 0; }
+  .rapor.tek .rapor-sayilar dd { font-size: 9pt; }
+  .rapor.tek .rapor-dortlu { display: grid; grid-template-columns: 1.12fr 1fr; gap: 5mm; }
+  .rapor.tek .rapor-ikili { gap: 5mm; }
+  .rapor.tek .rapor-dortlu :is(th, td) { padding-inline: 0; font-size: 7.5pt; }
+  .rapor.tek .rapor-dortlu th { white-space: normal; }
+  .rapor.tek .rapor-dortlu th i { width: 1.8mm; height: 1.8mm; margin-right: 1mm; }
+  .rapor.tek .rapor-dortlu td.pay { width: 9mm; }
+  .rapor.tek .rapor-serit { height: 1.2mm; margin-bottom: 0.6mm; }
+  .rapor.tek > footer { margin-top: 4mm; }
+  .rapor.tek > footer div { gap: 7mm; }
+  .rapor.tek > footer span:last-child { padding-top: 0.8mm; }
 }

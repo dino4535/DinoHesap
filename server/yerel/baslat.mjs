@@ -9,19 +9,21 @@ import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import dotenv from 'dotenv'
 import { baglantilariYaz, ilkYonetici } from '../kurulum.mjs'
+import { ayarDosyasiniBul } from './ayarDosyasi.mjs'
 import mssql, { ORNEK, YEREL, baglantiHatasi } from './surucu.mjs'
 
 const sunucu = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const kok = path.resolve(sunucu, '..')
 // DINO_DENEME: geliştirme sırasında açık uygulamaya dokunmadan ayrı port, veritabanı ve ayar dosyasıyla açar.
 const deneme = process.env.DINO_DENEME
-const ayarDosyasi = deneme || path.join(kok, 'yerel-ayar.txt')
 const [WEB, API, AKTARIM] = deneme ? [8190, 8191, 8192] : [8090, 8091, 8092]
 const VERITABANI = deneme ? 'DinoHesapDeneme' : 'DinoHesap'
 const adres = `http://localhost:${WEB}`
 const yaz = (x) => console.log(x)
+let ayarDosyasi = ''
 
 function ayarOku() {
+  ayarDosyasi = deneme || ayarDosyasiniBul(kok, yaz)
   if (!fs.existsSync(ayarDosyasi)) {
     fs.writeFileSync(
       ayarDosyasi,
@@ -139,7 +141,7 @@ async function ana() {
   const ayar = ayarOku()
   const sirket = ayar.NETSIS_SIRKET || 'TEST2026'
   // İlk açılıştaki veritabanı; sonra Yönetim > Veritabanı bölümünden değişir. Canlı şirkete yazma yerelde hep kapalıdır.
-  if (!/^TEST\w*$/i.test(sirket)) throw new Error(`yerel-ayar.txt: NETSIS_SIRKET yalnızca TEST ile başlayan bir şirket olabilir (yazılan: ${sirket}).`)
+  if (!/^TEST\w*$/i.test(sirket)) throw new Error(`.env: NETSIS_SIRKET yalnızca TEST ile başlayan bir şirket olabilir (yazılan: ${sirket}).`)
 
   yaz('Dino Hesap hazırlanıyor...')
   await veritabani()
@@ -151,7 +153,7 @@ async function ana() {
 
   const [aktarimAnahtar, yonetici] = [crypto.randomBytes(32).toString('hex'), crypto.randomBytes(32).toString('hex')]
   const oturum = path.join(kok, 'node_modules/.dinohesap-oturum')
-  // yerel-ayar.txt içinde YEDEK_DIZINI ile başka bir disk seçilebilir.
+  // .env içinde YEDEK_DIZINI ile başka bir disk seçilebilir.
   const yedekDizini = ayar.YEDEK_DIZINI?.trim() || path.join(kok, 'veritabani', 'yedek')
   try {
     fs.mkdirSync(yedekDizini, { recursive: true })
@@ -168,7 +170,7 @@ async function ana() {
   ac('Uygulama sunucusu', process.execPath, ['--import', 'tsx', '--import', './yerel/kanca.mjs', 'src/index.ts'], sunucu, {
     ...disBaglantilar(ayar),
     YEDEK_DIZINI: yedekDizini, OTOMATIK_YEDEK: ayar.OTOMATIK_YEDEK ?? '',
-    HOST: '127.0.0.1', PORT: String(API), SQL_SERVER: YEREL, SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: VERITABANI,
+    ENV_DOSYASI: 'kapali', HOST: '127.0.0.1', PORT: String(API), SQL_SERVER: YEREL, SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: VERITABANI,
     CARI_SQL_SERVER: ayar.NETSIS_SQL_SERVER ?? '', CARI_SQL_USER: ayar.NETSIS_SQL_USER ?? '', CARI_SQL_PASSWORD: ayar.NETSIS_SQL_PASSWORD ?? '', CARI_SQL_DATABASE: sirket, CARI_SQL_ENCRYPT: 'false',
     AUTH_TOKEN_SECRET: fs.readFileSync(oturum, 'utf8'), ADMIN_SECRET: yonetici, AKTARIM_URL: `http://127.0.0.1:${AKTARIM}`, AKTARIM_ANAHTAR: aktarimAnahtar,
   })

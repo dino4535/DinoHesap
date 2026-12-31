@@ -1,11 +1,13 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { formatMoney } from '../domain/format'
 import type { GunSonuOzeti, SatisToplami } from '../domain/gunSonu'
 import { adet, odemeTurleri, yuzde } from '../domain/raporMetni'
+import { sayfayaSigdir } from './sayfayaSigdir'
 
-/** Uygulamanın üstünde açılan, dikey A4 basılan rapor. Escape kapatır; bekleyen metni doluyken yazdırılamaz. */
-export function RaporPenceresi(props: { baslik: string; /** Kaydedilen PDF'in adı */ dosyaAdi: string; /** Her sayfanın sol altına basılır */ altBilgi?: string; bekleyen?: string; arac?: ReactNode; onKapat: () => void; children: ReactNode }) {
-  const { onKapat } = props
+/** Uygulamanın üstünde açılan, dikey A4 basılan rapor. Escape kapatır. */
+export function RaporPenceresi(props: { baslik: string; /** Kaydedilen PDF'in adı */ dosyaAdi: string; /** Her sayfanın sol altına basılır */ altBilgi?: string; /** Uzun rapor okunur kaldığı sürece küçültülüp tek sayfaya basılır */ tekSayfa?: boolean; arac?: ReactNode; onKapat: () => void; children: ReactNode }) {
+  const { onKapat, tekSayfa } = props
+  const pencere = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const tus = (e: KeyboardEvent) => e.key === 'Escape' && onKapat()
     document.addEventListener('keydown', tus)
@@ -16,6 +18,23 @@ export function RaporPenceresi(props: { baslik: string; /** Kaydedilen PDF'in ad
     }
   }, [onKapat])
 
+  // Düğmeyle de Ctrl+P ile de basılsa aynı ölçü kullanılır.
+  useEffect(() => {
+    if (!tekSayfa) return
+    let geriAl: (() => void) | undefined
+    const once = () => {
+      const rapor = pencere.current?.querySelector<HTMLElement>('.rapor')
+      if (rapor) geriAl = sayfayaSigdir(rapor)
+    }
+    const sonra = () => geriAl?.()
+    window.addEventListener('beforeprint', once)
+    window.addEventListener('afterprint', sonra)
+    return () => {
+      window.removeEventListener('beforeprint', once)
+      window.removeEventListener('afterprint', sonra)
+    }
+  }, [tekSayfa])
+
   const yazdir = () => {
     const eski = document.title
     document.title = props.dosyaAdi
@@ -24,14 +43,14 @@ export function RaporPenceresi(props: { baslik: string; /** Kaydedilen PDF'in ad
   }
 
   return (
-    <div className="rapor-penceresi" role="dialog" aria-modal="true" aria-label={props.baslik}>
+    <div className="rapor-penceresi" ref={pencere} role="dialog" aria-modal="true" aria-label={props.baslik}>
       {/* Bu pencere dikey basılır; gün sonu raporunun yatay sayfasını ezer. */}
       <style>{`@media print { @page { size: A4 portrait; margin: 11mm 11mm 13mm; @bottom-left { content: ${JSON.stringify(props.altBilgi ?? '')}; font: 7.5pt 'Segoe UI', sans-serif; color: #6b7280; } } }`}</style>
       <div className="rapor-arac">
         <strong>{props.baslik}</strong>
         {props.arac}
         <button className="btn btn-secondary" type="button" onClick={onKapat}>Kapat</button>
-        <button className="btn btn-primary" type="button" onClick={yazdir} disabled={!!props.bekleyen}>{props.bekleyen || 'Yazdır / PDF'}</button>
+        <button className="btn btn-primary" type="button" onClick={yazdir}>Yazdır / PDF</button>
       </div>
       {props.children}
     </div>

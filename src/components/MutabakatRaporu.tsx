@@ -1,14 +1,14 @@
+import { useEffect, useState } from 'react'
 import type { MutabakatRecord } from '../data/api'
 import { dekontToplami } from '../domain/bankaEslesme'
 import { depotLabel } from '../domain/depo'
 import { formatDateTimeTr, formatMoney } from '../domain/format'
 import type { GunSonuOzeti } from '../domain/gunSonu'
 import { DUZELTME, adet, uzunTarih } from '../domain/raporMetni'
-import { OdemeSekli, RaporPenceresi, SatisOzeti, TahsilatOzeti, UrunTablosu } from './RaporParcalari'
+import { OdemeSekli, RaporPenceresi, SatisOzeti, TahsilatOzeti } from './RaporParcalari'
 
 export type TipDegisikligi = { tur: 'Fatura' | 'Tahsilat'; belge: string; bayiKodu: string; bayi: string; onceki: string; yeni: string }
-/** Bayi bakiyeleri raporla birlikte sorulur ve sonradan gelir. */
-export type BayiFarklari = { durum: 'yukleniyor' } | { durum: 'hata'; mesaj: string } | { durum: 'tamam'; not: string; uyari: string; satirlar: Array<{ kod: string; ad: string; netsis: number; isms: number; fark: number }> }
+export type BayiFarklari = { durum: 'hata'; mesaj: string } | { durum: 'tamam'; not: string; uyari: string; satirlar: Array<{ kod: string; ad: string; netsis: number; isms: number; fark: number }> }
 
 const KUPURLER = [200, 100, 50, 20, 10, 5, 1] as const
 
@@ -27,8 +27,8 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
   const kapatan = k.completedBy || k.updatedBy || '-'
 
   return (
-    <RaporPenceresi baslik={`${k.positionCode} mutabakat raporu`} dosyaAdi={`Mutabakat-${k.sourceFileDate}-${k.positionCode}`} bekleyen={bayiler?.durum === 'yukleniyor' ? 'Bakiyeler bekleniyor…' : ''} onKapat={onKapat}>
-      <article className="rapor dikey">
+    <RaporPenceresi baslik={`${k.positionCode} mutabakat raporu`} dosyaAdi={`Mutabakat-${k.sourceFileDate}-${k.positionCode}`} tekSayfa onKapat={onKapat}>
+      <article className="rapor dikey tek">
         <header>
           <div>
             <h1>Mutabakat Raporu</h1>
@@ -44,34 +44,35 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
         </header>
 
         <SatisOzeti t={t} />
-        <div className="rapor-ikili">
-          <OdemeSekli t={t} />
-          <TahsilatOzeti t={t} />
-        </div>
-
-        <div className="rapor-ikili">
-          <section>
-            <h2>Torba</h2>
-            <table>
-              <tbody>
-                <tr><th scope="row">Nakit satış</th><td>{formatMoney(t.odeme.nakit)}</td></tr>
-                <tr><th scope="row">Nakit tahsilat</th><td>{formatMoney(t.tahsilat.nakit)}</td></tr>
-                {gelmeyen ? <tr><th scope="row">Gelmeyen havale, nakit alınan</th><td>{formatMoney(gelmeyen)}</td></tr> : null}
-              </tbody>
-              <tfoot><tr><th scope="row">Teslim edilmesi gereken</th><td>{formatMoney(k.torbaTutari)}</td></tr></tfoot>
-            </table>
-          </section>
-          <section>
-            <h2>Teslim edilen</h2>
-            <table>
-              <tbody>
-                <tr><th scope="row">Nakit</th><td>{formatMoney(nakit)}</td></tr>
-                <tr><th scope="row">Bankaya yatan</th><td>{formatMoney(yatan)}</td></tr>
-                <tr><th scope="row">Düzeltmeler</th><td>{formatMoney(duzeltme)}</td></tr>
-              </tbody>
-              <tfoot><tr className={Math.abs(k.diffAmount) >= 0.01 ? 'fark' : ''}><th scope="row">Fark</th><td>{formatMoney(k.diffAmount)}</td></tr></tfoot>
-            </table>
-          </section>
+        <div className="rapor-dortlu">
+          <div className="rapor-ikili">
+            <OdemeSekli t={t} />
+            <TahsilatOzeti t={t} />
+          </div>
+          <div className="rapor-ikili">
+            <section>
+              <h2>Torba</h2>
+              <table>
+                <tbody>
+                  <tr><th scope="row">Nakit satış</th><td>{formatMoney(t.odeme.nakit)}</td></tr>
+                  <tr><th scope="row">Nakit tahsilat</th><td>{formatMoney(t.tahsilat.nakit)}</td></tr>
+                  {gelmeyen ? <tr><th scope="row">Gelmeyen havale, nakit alınan</th><td>{formatMoney(gelmeyen)}</td></tr> : null}
+                </tbody>
+                <tfoot><tr><th scope="row">Teslim edilmesi gereken</th><td>{formatMoney(k.torbaTutari)}</td></tr></tfoot>
+              </table>
+            </section>
+            <section>
+              <h2>Teslim edilen</h2>
+              <table>
+                <tbody>
+                  <tr><th scope="row">Nakit</th><td>{formatMoney(nakit)}</td></tr>
+                  <tr><th scope="row">Bankaya yatan</th><td>{formatMoney(yatan)}</td></tr>
+                  <tr><th scope="row">Düzeltmeler</th><td>{formatMoney(duzeltme)}</td></tr>
+                </tbody>
+                <tfoot><tr className={Math.abs(k.diffAmount) >= 0.01 ? 'fark' : ''}><th scope="row">Fark</th><td>{formatMoney(k.diffAmount)}</td></tr></tfoot>
+              </table>
+            </section>
+          </div>
         </div>
 
         {dekontlar.length > 0 ? (
@@ -127,8 +128,8 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
         </section>
 
         {bayiler ? <section>
-          <h2>Bayi bakiyesi farkları</h2>
-          {bayiler.durum === 'yukleniyor' ? <p role="status">Netsis, ISMS ve banka bakiyeleri getiriliyor…</p> : bayiler.durum === 'hata' ? (
+          <h2>Gelmeyen havale bayileri</h2>
+          {bayiler.durum === 'hata' ? (
             <p className="rapor-gecici">Bayi bakiyeleri alınamadı, bu bölüm eksik. {bayiler.mesaj} <button className="netsis-baglanti" type="button" onClick={props.onYenidenDene}>Yeniden dene</button></p>
           ) : (
             <>
@@ -136,17 +137,15 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
               {bayiler.satirlar.length === 0 ? <p>Netsis bakiyesi ISMS bakiyesinden yüksek olan bayi yok.</p> : (
                 <div className="rapor-tablo">
                   <table>
-                    <thead><tr><th>Bayi</th><th>Netsis bakiyesi</th><th>ISMS bakiyesi</th><th>Fark</th></tr></thead>
-                    <tbody>{bayiler.satirlar.map((x) => <tr key={x.kod}><td className="metin">{x.ad}<small>{x.kod}</small></td><td>{formatMoney(x.netsis)}</td><td>{formatMoney(x.isms)}</td><td className="fark">{formatMoney(x.fark)}</td></tr>)}</tbody>
+                    <thead><tr><th>Bayi kodu</th><th className="metin">Bayi</th><th>Netsis bakiyesi</th><th>ISMS bakiyesi</th><th>Fark</th></tr></thead>
+                    <tbody>{bayiler.satirlar.map((x) => <tr key={x.kod}><th scope="row">{x.kod}</th><td className="metin">{x.ad}</td><td>{formatMoney(x.netsis)}</td><td>{formatMoney(x.isms)}</td><td className="fark">{formatMoney(x.fark)}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
-              <p>{bayiler.not}</p>
+              <p>Yalnızca Netsis bakiyesi ISMS bakiyesinden yüksek olan bayiler gösterilir. {bayiler.not}</p>
             </>
           )}
         </section> : null}
-
-        <UrunTablosu urunler={ozet.urunler} miktar={t.miktar} />
 
         <footer>
           <div><span>Temsilci</span><span>{temsilci || 'Ad soyad'}, imza</span></div>
@@ -154,5 +153,35 @@ export function MutabakatRaporu(props: { kayit: MutabakatRecord; temsilci: strin
         </footer>
       </article>
     </RaporPenceresi>
+  )
+}
+
+/** Rapor açılmadan önce gelmeyen havaleler hesaplanırken gösterilir. */
+export function RaporBekleme({ onVazgec }: { onVazgec: () => void }) {
+  const [saniye, setSaniye] = useState(0)
+  useEffect(() => {
+    const saat = setInterval(() => setSaniye((s) => s + 1), 1000)
+    const tus = (e: KeyboardEvent) => e.key === 'Escape' && onVazgec()
+    document.addEventListener('keydown', tus)
+    return () => {
+      clearInterval(saat)
+      document.removeEventListener('keydown', tus)
+    }
+  }, [onVazgec])
+  return (
+    <div className="modal-backdrop">
+      <div className="modal rapor-bekleme" role="dialog" aria-modal="true" aria-labelledby="rapor-bekleme-baslik">
+        <span className="bayi-match-spinner" aria-hidden="true" />
+        <div role="status">
+          <h2 id="rapor-bekleme-baslik">Rapor hazırlanıyor</h2>
+          <p>Gelmeyen havaleler hesaplanıyor. Netsis, ISMS ve banka hareketleri alınıyor, bitince rapor açılacak.</p>
+          {saniye >= 20 ? <p>Banka hareketleri ilk sorguda uzun sürebilir, bekleyin.</p> : null}
+        </div>
+        <div className="rapor-bekleme-alt">
+          <span aria-hidden="true">{saniye} sn</span>
+          <button className="btn btn-secondary" type="button" autoFocus onClick={onVazgec}>Vazgeç</button>
+        </div>
+      </div>
+    </div>
   )
 }

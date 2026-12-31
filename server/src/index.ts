@@ -27,6 +27,7 @@ import { adGeciyor, kendisininMi, pozisyonlariOku, pozisyonlariYaz, temsilciAdla
 import { chunk, safeDate, toNumberFlexible, toNumberOrUndef } from './ortak.js'
 import { cariAra } from './cariArama.js'
 import { eksikCariler } from './duzeltme.js'
+import { ortamDosyalari } from './ortamDosyalari.js'
 import { AKTARILMIS_MESAJI, LOOMIS_HESAP_MESAJI, dagilimYaz, hesabiAc, type DuzeltmeSonucu } from './kilit.js'
 import { yedekKapisi, yedekUclari } from './yedekUclar.js'
 import { silinecekler, veriSil, type SilmeKapsami } from './veriSil.js'
@@ -34,9 +35,8 @@ import { buildPositionSkeleton, importFile, normalizeDepotCode } from './yukleme
 import type { ImportPositionProgress, ImportResultFile, RawSalesFile } from './satisKayit.js'
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url))
-dotenv.config({ path: path.resolve(moduleDir, '../.env') })
-dotenv.config({ path: path.resolve(moduleDir, '../../.env') })
-dotenv.config()
+const envDosyalari = ortamDosyalari(process.env, moduleDir, process.cwd())
+for (const dosya of envDosyalari) if (path.basename(dosya) === '.env') dotenv.config({ path: dosya })
 
 function readEnvMs(name: string, fallback: number) {
   const raw = process.env[name]
@@ -111,30 +111,6 @@ const env = {
   importUploadDir: process.env.IMPORT_UPLOAD_DIR?.trim() || path.resolve(moduleDir, '../uploads/import-jobs'),
 }
 
-const manimEnvFileCandidates = Array.from(
-  new Set([
-    path.resolve(moduleDir, '../.env'),
-    path.resolve(moduleDir, '../.env.local'),
-    path.resolve(moduleDir, '../.env.production'),
-    path.resolve(moduleDir, '../.env.development'),
-    path.resolve(moduleDir, '../../.env'),
-    path.resolve(moduleDir, '../../.env.local'),
-    path.resolve(moduleDir, '../../.env.production'),
-    path.resolve(moduleDir, '../../.env.development'),
-    path.resolve(moduleDir, 'server/.env'),
-    path.resolve(moduleDir, 'server/.env.local'),
-    path.resolve(moduleDir, 'server/.env.production'),
-    path.resolve(moduleDir, 'server/.env.development'),
-    path.resolve(process.cwd(), '.env'),
-    path.resolve(process.cwd(), '.env.local'),
-    path.resolve(process.cwd(), '.env.production'),
-    path.resolve(process.cwd(), '.env.development'),
-    path.resolve(process.cwd(), 'server/.env'),
-    path.resolve(process.cwd(), 'server/.env.local'),
-    path.resolve(process.cwd(), 'server/.env.production'),
-    path.resolve(process.cwd(), 'server/.env.development'),
-  ]),
-)
 let manimEnvLastSyncDebug = 'sync-calismadi'
 
 function firstNonEmpty(values: Array<unknown>) {
@@ -148,7 +124,7 @@ function firstNonEmpty(values: Array<unknown>) {
 async function syncManimConfigFromEnvironment() {
   const parsedFromFiles: Record<string, string> = {}
   const debugRows: string[] = []
-  for (const candidate of manimEnvFileCandidates) {
+  for (const candidate of envDosyalari) {
     try {
       const raw = await fs.readFile(candidate, 'utf-8')
       const parsed = dotenv.parse(raw)

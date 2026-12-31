@@ -32,7 +32,7 @@ INSERT TBLMUPLAN (SUBE_KODU, ISLETME_KODU, HESAP_KODU, HS_ADI, HS_GRKOD) VALUES 
   const surec = spawn(process.execPath, ['--import', 'tsx', '--import', './test/kanca.mjs', 'src/index.ts'], {
     cwd: kok,
     env: {
-      ...ortak, AKTARIM_URL: `http://localhost:${port + 1}`, AKTARIM_ANAHTAR: aktarimAnahtar,
+      ...ortak, ENV_DOSYASI: 'kapali', AKTARIM_URL: `http://localhost:${port + 1}`, AKTARIM_ANAHTAR: aktarimAnahtar,
       SQL_SERVER: 'yerel', SQL_USER: 'yerel', SQL_PASSWORD: 'yerel', SQL_DATABASE: db.ad,
       CARI_SQL_SERVER: 'yerel', CARI_SQL_USER: 'yerel', CARI_SQL_PASSWORD: 'yerel', CARI_SQL_DATABASE: cari.ad,
       AUTH_TOKEN_SECRET: crypto.randomBytes(48).toString('hex'), ADMIN_SECRET: adminSecret, PORT: String(port),

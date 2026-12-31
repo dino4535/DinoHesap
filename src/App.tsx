@@ -44,7 +44,7 @@ import { CariSecici } from './components/CariSecici'
 import { BankayaYatan } from './components/BankayaYatan'
 import { GunSonuPage } from './components/GunSonuPage'
 import { OnayAdimi } from './components/OnayAdimi'
-import { MutabakatRaporu, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
+import { MutabakatRaporu, RaporBekleme, type BayiFarklari, type TipDegisikligi } from './components/MutabakatRaporu'
 import { NetsisPage } from './components/NetsisPage'
 import { NakitPage } from './components/NakitPage'
 import { FaturaEslestirmePage } from './components/FaturaEslestirmePage'
@@ -537,7 +537,10 @@ export default function App() {
   const [cashReceiptModalLoading, setCashReceiptModalLoading] = useState(false)
   const [cashReceiptModalSelectedIds, setCashReceiptModalSelectedIds] = useState<string[]>([])
   const [raporAcik, setRaporAcik] = useState(false)
-  const [raporBayileri, setRaporBayileri] = useState<{ anahtar: string; veri: BayiFarklari }>({ anahtar: '', veri: { durum: 'yukleniyor' } })
+  const [raporBayileri, setRaporBayileri] = useState<BayiFarklari | null>(null)
+  const [raporBekliyor, setRaporBekliyor] = useState(false)
+  /** Vazgeçilen ya da eskiyen hazırlık, sonradan bitince raporu açmaz. */
+  const raporSirasi = useRef(0)
   const [dekontlar, setDekontlar] = useState<Dekont[]>([])
   const [fieldErrors, setFieldErrors] = useState<{ dekont?: string; enteredTotal?: string }>({})
   const [mutabakatAdjustments, setMutabakatAdjustments] = useState<MutabakatAdjustment[]>([])
@@ -1954,6 +1957,8 @@ export default function App() {
   const formuBosalt = () => {
     mutabakatFormKeyRef.current = null
     setRaporAcik(false)
+    raporSirasi.current++
+    setRaporBekliyor(false)
     setMutabakatMode('NAKIT')
     setBanknoteCounts({ 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0 })
     setSelectedCashReceipts([])
@@ -2359,36 +2364,47 @@ export default function App() {
   }
 
   const raporuAc = (rec: MutabakatRecord) => {
-    setRaporBayileri({ anahtar: '', veri: { durum: 'yukleniyor' } })
-    setRaporAcik(true)
-    const anahtar = `${rec.sourceFileDate}|${rec.depotCode}|${rec.positionCode}`
-    if (!temsilciGirisi) void raporBayileriGetir(rec).then((veri) => setRaporBayileri({ anahtar, veri }))
+    const sira = ++raporSirasi.current
+    setRaporBayileri(null)
+    if (temsilciGirisi) {
+      setRaporAcik(true)
+      return
+    }
+    // Önce gelmeyen havaleler hesaplanır, rapor hazır olunca açılır.
+    setRaporAcik(false)
+    setRaporBekliyor(true)
+    void raporBayileriGetir(rec).then((veri) => {
+      if (sira !== raporSirasi.current) return
+      setRaporBayileri(veri)
+      setRaporBekliyor(false)
+      setRaporAcik(true)
+    })
   }
+  const raporBeklemeyiBirak = useCallback(() => {
+    raporSirasi.current++
+    setRaporBekliyor(false)
+  }, [])
   const raporuKapat = useCallback(() => setRaporAcik(false), [])
+  // Beklerken tarayıcıdan başka ekrana dönülürse rapor o ekranın üstünde açılmaz.
+  useEffect(() => {
+    if (page !== 'mutabakat') raporBeklemeyiBirak()
+  }, [page, raporBeklemeyiBirak])
 
   /** Raporun satış bölümü, gün sonu raporuyla aynı hesaptan geçer. */
   const pozisyonOzeti = useMemo(() => {
     if (!raporAcik) return null
-    const urunler = new Map<string, { kod: string; ad: string; sira: number; miktar: number; tutar: number }>()
     let miktar = 0
     for (const i of invoices) {
       if ((i.status ?? '').trim().toUpperCase() === 'X') continue
       for (const d of i.details ?? []) {
-        const q = Number(d.quantity) || 0
-        if (!q) continue
-        const kod = (d.product.code ?? '').trim()
-        const u = urunler.get(kod) ?? { kod, ad: (d.product.description ?? '').trim(), sira: Number(d.product.sequence) || 0, miktar: 0, tutar: 0 }
-        u.miktar += q
-        u.tutar += Number(d.netAmount) || 0
-        miktar += q
-        urunler.set(kod, u)
+        miktar += Number(d.quantity) || 0
       }
     }
     const odeme = (p: Payment) => ({ kod: p.paymentFormCode ?? '', ad: p.paymentFormDescription ?? '', tutar: Number(p.amount) || 0 })
     const degisen = (l?: Allocation[]) => (l && l.length > 0 ? l : undefined)
     return gunSonuOzeti({
       pozisyonlar: [{ kod: 'P', ad: '', temsilci: '', miktar, hesap: null }],
-      urunler: Array.from(urunler.values()),
+      urunler: [],
       faturalar: invoices.map((i) => ({ kod: i.code, pozisyon: 'P', musteri: bayiCodeOf(i.customer), iptal: (i.status ?? '').trim().toUpperCase() === 'X', tur: i.salesType, net: Number(i.netAmount) || 0, iskonto: Number(i.totalDiscount) || 0, odemeler: (i.payments ?? []).map(odeme), dagilim: degisen(invoiceAllocations[i.code]) })),
       tahsilatlar: collections.map((c) => {
         const anahtar = c.paymentKey ?? computePaymentKey(c.invoiceCode ?? '', c)
@@ -2470,11 +2486,12 @@ export default function App() {
         temsilci={selectedRepresentativeName}
         ozet={pozisyonOzeti}
         degisiklikler={raporDegisiklikleri}
-        bayiler={temsilciGirisi ? null : raporBayileri.anahtar === '' || raporBayileri.anahtar === pozisyonAnahtari ? raporBayileri.veri : { durum: 'yukleniyor' }}
+        bayiler={raporBayileri}
         onYenidenDene={() => raporuAc(mutabakatSaved)}
         onKapat={raporuKapat}
       />
     ) : null}
+    {raporBekliyor ? <RaporBekleme onVazgec={raporBeklemeyiBirak} /> : null}
     <div className="app-shell">
       <div className="layout">
         <aside className="sidebar">
