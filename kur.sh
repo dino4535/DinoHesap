@@ -2,11 +2,13 @@
 # Dino Hesap'ı Ubuntu'da Docker ile kurar ya da günceller.
 #   ./kur.sh           ilk seferde ayarları sorar, veritabanını oluşturur ve uygulamayı açar; sonra günceller
 #   ./kur.sh ayarlar   ayarları yeniden sorar
+#   ./kur.sh yedek-yukle DinoHesap_….bak   başka bilgisayarda alınan yedeği Yönetim > Yedekler listesine koyar
 set -euo pipefail
+if [ "${1:-}" = yedek-yukle ] && [ -n "${2:-}" ]; then set -- "$1" "$(realpath -m -- "$2")"; fi
 cd "$(dirname "$0")"
 dur() { printf '\n%s\n' "$*" >&2; exit 1; }
 evet() { local x; read -r -p "$1 (e/h) [$2]: " x || x=h; [[ "${x:-$2}" == [eE]* ]]; }
-case "${1:-}" in '' | ayarlar) ;; *) dur "Kullanım: ./kur.sh  ya da  ./kur.sh ayarlar" ;; esac
+case "${1:-}" in '' | ayarlar | yedek-yukle) ;; *) dur "Kullanım: ./kur.sh  ya da  ./kur.sh ayarlar  ya da  ./kur.sh yedek-yukle DOSYA.bak" ;; esac
 
 # Docker'a erişim yoksa yönetici olarak yeniden başlar (şifrenizi sorar).
 if [ "$(id -u)" != 0 ] && ! docker info >/dev/null 2>&1; then
@@ -34,6 +36,21 @@ if ! docker info >/dev/null 2>&1; then
   docker info >/dev/null 2>&1 || dur "Docker çalışmıyor. Ayrıntı: sudo systemctl status docker"
 fi
 
+oku() { sed -n "s/^$1=//p" .env | tail -1 | tr -d "'\" "; }
+koy() { sed -i "/^$1=/d" .env; printf '%s=%s\n' "$1" "$2" >> .env; }
+
+if [ "${1:-}" = yedek-yukle ]; then
+  [ -f .env ] && [ -n "$(oku MSSQL_SA_PASSWORD)" ] || dur "Veritabanı bu yığında değil. Yedeği SQL Server'ınıza SSMS ile yükleyin."
+  dosya=${2:-}
+  [ -f "$dosya" ] || dur "Dosya bulunamadı: $dosya"
+  ad=$(basename "$dosya")
+  printf '%s' "$ad" | grep -Eq '^DinoHesap_[A-Za-z0-9_-]+\.bak$' || dur "Dosya adı DinoHesap_….bak olmalı (DinoHesap-Yedekle.bat bu adla kaydeder)."
+  docker compose exec -T mssql test ! -e "/yedek/$ad" || dur "Bu adla bir yedek zaten var: $ad"
+  docker compose cp "$dosya" "mssql:/yedek/$ad" && docker compose exec -T --user 0 mssql chown 10001:0 "/yedek/$ad" || dur "Yedek kopyalanamadı."
+  printf '\nYedek listeye eklendi. Uygulamada Yönetim > Yedekler bölümünden "%s" yedeğine dönün.\n' "$ad"
+  exit 0
+fi
+
 # Disk dolarsa Docker yarıda takılır, aynı diskteki diğer programlar da durur.
 kok=$(docker info --format '{{.DockerRootDir}}')
 bos=$(df -Pk "$kok" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}') || bos=
@@ -52,6 +69,39 @@ for ad in AUTH_TOKEN_SECRET ADMIN_SECRET AKTARIM_ANAHTAR; do
   if grep -q "^$ad=\$" .env; then sed -i "s/^$ad=\$/$ad=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')/" .env; fi
 done
 
+# Uygulamanın veritabanı: bu yığında ya da ağdaki bir SQL Server'da
+if [ -z "$(oku SQL_SERVER)$(oku MSSQL_SA_PASSWORD)" ]; then
+  [ -t 0 ] || dur "Ayarların sorulabilmesi için ./kur.sh dosyasını bir terminalde çalıştırın."
+  printf '\nUygulamanın kendi veritabanı nerede dursun? (Netsis veritabanından ayrıdır)\n  1) Mevcut SQL Server: adresini ve bilgilerini siz yazarsınız\n  2) Bu sunucuda, uygulamayla birlikte kurulacak SQL Server Express\n'
+  read -r -p "Seçiminiz [1]: " yer || yer=
+  case "${yer:-1}" in 1 | 2) ;; *) dur "1 ya da 2 yazın. Yeniden çalıştırın: ./kur.sh" ;; esac
+  if [ "${yer:-1}" = 2 ]; then
+    [ "$(uname -m)" = x86_64 ] || dur "SQL Server yalnızca 64 bit Intel/AMD sunucuda çalışır. Mevcut bir SQL Server'ı seçin."
+    [ "$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo)" -ge 3500 ] || evet "Sunucunun belleği 4 GB'tan az, SQL Server yavaş çalışabilir ya da açılmayabilir. Sürdürülsün mü?" h || dur "Kurulum durduruldu."
+    if docker volume inspect dino-hesap_veritabani >/dev/null 2>&1; then
+      dur "Bu sunucuda önceki kurulumun veritabanı duruyor, şifresi eski .env dosyasında. O dosyayı bu klasöre geri koyup yeniden çalıştırın."
+    fi
+    printf 'SQL Server 2022 Express ücretsizdir (veritabanı başına en çok 10 GB).\nMicrosoft lisans koşulları: https://mcr.microsoft.com/en-us/artifact/mar/mssql/server/about\n'
+    evet "Lisans koşullarını kabul ediyor musunuz?" h || dur "Kabul edilmeden SQL Server kurulamaz. Mevcut bir SQL Server'ı da seçebilirsiniz."
+    koy MSSQL_EULA Y
+    koy MSSQL_SA_PASSWORD "Dh1-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  fi
+fi
+# Elle çalıştırılan docker compose komutları da aynı parçaları açsın diye .env'e yazılır.
+profiller() {
+  local p=
+  if [ -n "$(oku MSSQL_SA_PASSWORD)" ]; then p=veritabani; fi
+  if [ -n "$(oku SITE_ADRESI)" ]; then p="${p:+$p,}https"; fi
+  if [ -n "$p" ]; then koy COMPOSE_PROFILES "$p"; else sed -i '/^COMPOSE_PROFILES=/d' .env; fi
+}
+profiller
+if [ -n "$(oku MSSQL_SA_PASSWORD)" ]; then
+  printf '\nVeritabanı sunucusu açılıyor, ilk seferde indirildiği için birkaç dakika sürebilir...\n'
+  # Yeni volume'un sahibi root olur; SQL Server 10001 numaralı kullanıcıyla yazar.
+  docker compose run --rm --no-deps -T --user 0 --entrypoint chown mssql 10001:0 /yedek || dur "SQL Server indirilemedi. İnternet bağlantısını denetleyin."
+  docker compose up -d --wait mssql || dur "Veritabanı sunucusu açılmadı. Ayrıntı: docker compose logs --tail 50 mssql"
+fi
+
 eksik=
 for ad in SQL_SERVER SQL_USER SQL_PASSWORD; do
   if ! grep -Eq "^$ad=.+" .env; then eksik=1; fi
@@ -68,23 +118,17 @@ if [ -n "$eksik" ] || [ "${1:-}" = ayarlar ] || grep -q '^KURULUM_YARIM=1' .env;
     || dur "Ayarlar tamamlanmadı. Kaldığınız yerden sürdürmek için yeniden çalıştırın: ./kur.sh"
 fi
 
-oku() { sed -n "s/^$1=//p" .env | tail -1 | tr -d "'\" "; }
 site=$(oku SITE_ADRESI)
 if [ -n "$site" ] && ! printf '%s' "$site" | grep -Eq '^([a-z0-9-]+\.)+[a-z]{2,}$'; then
   dur ".env içindeki SITE_ADRESI yalnızca küçük harfle alan adı olmalı, örneğin hesap.firmaniz.com (yazılan: $site)"
 fi
-# Elle çalıştırılan docker compose komutları da aynı parçaları açsın diye .env'e yazılır.
-sed -i '/^COMPOSE_PROFILES=/d' .env
-if [ -n "$site" ]; then printf 'COMPOSE_PROFILES=https\n' >> .env; else docker compose --profile https rm -sf https >/dev/null 2>&1 || true; fi
-
-# Netsis'ten geri alınan belgelerin yedeği; servis 1654 numaralı kullanıcıyla yazar.
-mkdir -p netsis-yedek
-if [ "$(stat -c %u netsis-yedek)" != 1654 ]; then chown 1654 netsis-yedek 2>/dev/null || sudo chown 1654 netsis-yedek; fi
+profiller
+if [ -z "$site" ]; then docker compose --profile https rm -sf https >/dev/null 2>&1 || true; fi
 
 printf '\nUygulama kuruluyor...\n'
 # Önce hazırlanır: internet kesilirse çalışan sürüm olduğu gibi kalır.
 docker compose build || dur "Uygulama hazırlanamadı; çalışan bir sürüm varsa o açık kaldı. İnternet bağlantısını denetleyip yeniden çalıştırın: ./kur.sh"
-docker compose up -d --wait || dur "Uygulama açılmadı. Ayrıntı: docker compose logs --tail 50"
+docker compose up -d --wait || dur "Uygulama açılmadı. Yukarıda 'port is already allocated' yazıyorsa o numarayı başka bir program kullanıyor: ./kur.sh ayarlar ile değiştirin. Ayrıntı: docker compose logs --tail 50"
 kod=0
 docker compose exec api node kurulum.mjs || kod=$?
 if [ "$kod" = 3 ] && ! grep -q '^NETSIS_OPENSSL_CONF=.' .env; then

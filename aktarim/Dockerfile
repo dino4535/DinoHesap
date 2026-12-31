@@ -10,7 +10,7 @@ WORKDIR /app
 ENV TZ=Europe/Istanbul
 COPY --from=build /cikti .
 COPY openssl-eski.cnf .
-# Bağlanan klasörün sahibi sunucuda app (uid 1654) olmalı; kur.sh ayarlar.
+# Volume ilk açılışta bu klasörün sahibini alır; servis oraya yazabilir.
 RUN mkdir /yedek && chown app /yedek
 USER app
 EXPOSE 8080

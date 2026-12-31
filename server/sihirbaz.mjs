@@ -136,6 +136,22 @@ ALTER ROLE db_owner ADD MEMBER [${kullanici}];`
   await pool.request().batch(`EXEC [${ad}].sys.sp_executesql ${metinSql(icerde)}`)
 }
 
+/**
+ * Uygulamayla aynı yığındaki SQL Server'da veritabanını ve kullanıcısını kurar; yarıda kalmış kurulumu da tamamlar.
+ * Kullanıcı veritabanının sahibidir: Yönetim > Yedekler'den dönülen yedekte bu kullanıcı tanımlı olmasa da erişebilir.
+ */
+export async function icVeritabani(pool, { ad, kullanici, sifre }) {
+  if (!AD.test(ad) || !AD.test(kullanici)) throw new Error('Geçersiz ad')
+  const [g, s] = [metinSql(kullanici), metinSql(sifre)]
+  await pool.request().batch(`IF SUSER_ID(${g}) IS NULL CREATE LOGIN [${kullanici}] WITH PASSWORD = ${s}, DEFAULT_DATABASE = [master]
+ELSE ALTER LOGIN [${kullanici}] WITH PASSWORD = ${s};`)
+  // Yedeğe dönmek (RESTORE) bu rolü ister.
+  await pool.request().batch(`ALTER SERVER ROLE dbcreator ADD MEMBER [${kullanici}]`)
+  if ((await veritabaniDurumu(pool, ad)) === 'yok') await pool.request().batch(`CREATE DATABASE [${ad}] COLLATE Turkish_CI_AS`)
+  await pool.request().batch(`EXEC [${ad}].sys.sp_executesql ${metinSql(`IF USER_ID(${g}) IS NOT NULL DROP USER [${kullanici}]`)}`)
+  await pool.request().batch(`ALTER AUTHORIZATION ON DATABASE::[${ad}] TO [${kullanici}]`)
+}
+
 /** SQL Server'ın şifre kuralına uyan rastgele şifre */
 export const sifreUret = () => `Dh1-${crypto.randomBytes(24).toString('base64url')}`
 
@@ -176,7 +192,7 @@ export async function sihirbaz({ d, sor, yaz, kaydet, baglan = sqlBaglan, sunucu
       }),
     ).adres
   const adKurali = (x) => (AD.test(x) ? '' : 'Harfle başlamalı; yalnızca İngilizce harf, rakam ve _ kullanın.')
-  const bolum = (no, ad, aciklama) => yaz(`\n${no}/5  ${ad}\n${aciklama}`)
+  const bolum = (no, ad, aciklama) => yaz(`\n${no}/6  ${ad}\n${aciklama}`)
   const dolu = (...adlar) => adlar.every((x) => d[x])
   const bitir = async (yeni) => {
     Object.assign(d, yeni)
@@ -196,7 +212,21 @@ export async function sihirbaz({ d, sor, yaz, kaydet, baglan = sqlBaglan, sunucu
 
   // 1. Uygulamanın veritabanı
   bolum(1, 'Uygulamanın veritabanı', '  Hesapların tutulacağı SQL Server. Netsis’in veritabanı değildir.')
-  if (
+  if (d.MSSQL_SA_PASSWORD) {
+    // kur.sh SQL Server'ı aynı yığında açtı: soracak bir şey yok.
+    if (d.SQL_SERVER !== 'mssql' || !dolu('SQL_USER', 'SQL_PASSWORD', 'SQL_DATABASE')) {
+      const [ad, kullanici, sifre] = ['DinoHesap', 'dinohesap', sifreUret()]
+      const y = await baglan({ adres: 'mssql', kullanici: 'sa', sifre: d.MSSQL_SA_PASSWORD })
+      try {
+        await icVeritabani(y.pool, { ad, kullanici, sifre })
+        await kapat(await baglan({ adres: 'mssql', kullanici, sifre, veritabani: ad, sifreli: y.sifreli }))
+      } finally {
+        await kapat(y)
+      }
+      await bitir({ SQL_SERVER: 'mssql', SQL_USER: kullanici, SQL_PASSWORD: sifre, SQL_DATABASE: ad, SQL_ENCRYPT: String(y.sifreli), YEDEK_DIZINI: '/yedek' })
+    }
+    yaz('  Tamam: veritabanı bu sunucuda, uygulamayla birlikte çalışıyor.')
+  } else if (
     !dolu('SQL_SERVER', 'SQL_USER', 'SQL_PASSWORD', 'SQL_DATABASE') ||
     (await evet(`Şu an: ${d.SQL_SERVER} / ${d.SQL_DATABASE}. Değiştirilsin mi?`, false))
   ) {
@@ -423,8 +453,23 @@ export async function sihirbaz({ d, sor, yaz, kaydet, baglan = sqlBaglan, sunucu
       tablo: d.CARI2_SQL_TABLE || 'Cari$',
     })
 
-  // 5. Adres
-  bolum(5, 'Uygulamanın adresi', '  Ofis içinden http://sunucu:numara ile açılır.')
+  // 5. e-Logo
+  bolum(5, 'e-Logo', '  Faturaların iptal, red ve zarf durumu sorgulanır; belge gönderilmez.')
+  if (
+    dolu('ELOGO_URL', 'ELOGO_USER', 'ELOGO_PASSWORD')
+      ? await evet(`Şu an: ${d.ELOGO_URL}. Değiştirilsin mi?`, false)
+      : await evet('Şimdi tanımlansın mı?', true)
+  ) {
+    const url = await metin('Web servis adresi (https://…)', d.ELOGO_URL, (x) =>
+      /^https:\/\/[^\s/]+\S*$/.test(x) ? '' : 'https:// ile başlayan adresi yazın.',
+    )
+    const kullanici = await metin('Kullanıcı', d.ELOGO_USER, zorunlu)
+    await bitir({ ELOGO_URL: url, ELOGO_USER: kullanici, ELOGO_PASSWORD: await gizli('Şifresi', d.ELOGO_PASSWORD) })
+    yaz('  Kaydedildi; Fatura Eşleştirme ya da İptal E-Faturalar ekranında denenir.')
+  }
+
+  // 6. Adres
+  bolum(6, 'Uygulamanın adresi', '  Ofis içinden http://sunucu:numara ile açılır.')
   const port = await metin('Bağlantı noktası', d.WEB_PORT || '8090', (x) =>
     /^\d{2,5}$/.test(x) && x <= 65535 ? '' : 'Bir numara yazın, örneğin 8090.',
   )

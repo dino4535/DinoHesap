@@ -61,6 +61,7 @@ function sahteSunucu(vt: Record<string, string[]>, girisler: Record<string, stri
         let m
         if ((m = /CREATE LOGIN \[(\w+)\] WITH PASSWORD = N'(.*)', DEFAULT/.exec(q)))
           girisler[m[1]] = m[2].replaceAll("''", "'")
+        if ((m = /ALTER LOGIN \[(\w+)\] WITH PASSWORD = N'(.*)';/.exec(q))) girisler[m[1]] = m[2].replaceAll("''", "'")
         if ((m = /CREATE DATABASE \[(\w+)\]/.exec(q))) vt[m[1]] = []
       },
     }),
@@ -108,6 +109,7 @@ it('yeni veritabanını ve kullanıcısını oluşturur; yönetici şifresi kayd
       'h',
       'h',
       'h',
+      'h',
       '',
       '',
     ],
@@ -136,7 +138,7 @@ it('var olan Dino Hesap veritabanı ve kullanıcı korunarak kullanılır', asyn
   )
   const r = await calistir(
     SABLON,
-    ['1', '192.168.1.5,1444', '', 'y', '', 'e', '', 'eski-şifre', 'h', 'h', 'h', '8095', 'hesap.firma.com'],
+    ['1', '192.168.1.5,1444', '', 'y', '', 'e', '', 'eski-şifre', 'h', 'h', 'h', 'h', '8095', 'hesap.firma.com'],
     s.baglan,
   )
   expect(r.env).toMatchObject({
@@ -153,7 +155,7 @@ it('dolu ayarlar Enter ile olduğu gibi kalır; Netsis bilgisi denenerek kaydedi
   const dolu = envYaz(SABLON, { SQL_SERVER: 'x', SQL_USER: 'u', SQL_PASSWORD: "p'$" })
   const r = await calistir(
     dolu,
-    ['', 'e', '', 'okur', 'yanlış', '', 'e', '', '', "n'$1", '', 'h', 'h', '', ''],
+    ['', 'e', '', 'okur', 'yanlış', '', 'e', '', '', "n'$1", '', 'h', 'h', 'e', 'http://acik', 'https://e.ornek/x.svc', 'logo', 'l$1', '', ''],
     s.baglan,
   )
   expect(r.env).toMatchObject({
@@ -161,8 +163,33 @@ it('dolu ayarlar Enter ile olduğu gibi kalır; Netsis bilgisi denenerek kaydedi
     SQL_PASSWORD: "p'$",
     NETSIS_SQL_USER: 'okur',
     NETSIS_SQL_PASSWORD: "n'$1",
+    ELOGO_URL: 'https://e.ornek/x.svc',
+    ELOGO_USER: 'logo',
+    ELOGO_PASSWORD: 'l$1',
     NETSIS_SIRKET: 'TEST2026',
   })
+})
+
+it('aynı yığındaki SQL Server sorulmadan kurulur; yarıda kalan kurulum yeniden tamamlanır', async () => {
+  const s = sahteSunucu({}, { sa: 'Dh1-yonetici' })
+  const ic = envYaz(SABLON, { MSSQL_SA_PASSWORD: 'Dh1-yonetici' })
+  const r = await calistir(ic, ['h', 'h', 'h', 'h', '', ''], s.baglan)
+  expect(r.env).toMatchObject({ SQL_SERVER: 'mssql', SQL_USER: 'dinohesap', SQL_DATABASE: 'DinoHesap', SQL_ENCRYPT: 'true', YEDEK_DIZINI: '/yedek' })
+  expect(r.env.SQL_PASSWORD).toMatch(/^Dh1-[\w-]{32}$/)
+  expect(r.metin).not.toContain(r.env.SQL_PASSWORD)
+  expect(s.komutlar.join('\n')).toContain('CREATE DATABASE [DinoHesap] COLLATE Turkish_CI_AS')
+
+  // .env'e yazılamadan kesilmiş: kullanıcı ve veritabanı var, şifre bilinmiyor
+  const once = s.komutlar.length
+  const y = await calistir(ic, ['h', 'h', 'h', 'h', '', ''], s.baglan)
+  expect(y.env.SQL_PASSWORD).not.toBe(r.env.SQL_PASSWORD)
+  expect(s.komutlar.slice(once).some((x) => x.startsWith('CREATE DATABASE'))).toBe(false)
+
+  // Kurulmuşsa ayarlar yeniden sorulurken veritabanına dokunulmaz
+  const son = s.komutlar.length
+  const dolu = envYaz(ic, { SQL_SERVER: 'mssql', SQL_USER: 'dinohesap', SQL_PASSWORD: 'x' })
+  expect((await calistir(dolu, ['h', 'h', 'h', 'h', '', ''], s.baglan)).env.SQL_PASSWORD).toBe('x')
+  expect(s.komutlar).toHaveLength(son)
 })
 
 it('ada komut sızdırılamaz, başka uygulamanın veritabanı doğrudan çağrıda da korunur', async () => {

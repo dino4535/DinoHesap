@@ -12,3 +12,5 @@ yarn-debug.log*
 pnpm-debug.log*
 yerel-ayar.txt
 veritabani
+# Testler sunucu klasörüne de bakar; o klasör bu imaja girmez.
+**/*.test.ts
