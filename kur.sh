@@ -58,6 +58,17 @@ if [ -n "$bos" ] && [ "$bos" -lt 8 ]; then
   evet "Docker'ın diskinde yalnızca $bos GB boş yer var; en az 8 GB önerilir. Yine de sürdürülsün mü?" h || dur "Yer açıp yeniden çalıştırın: ./kur.sh"
 fi
 
+# sudo ile indirilen klasörün sahibi root olur; ayarlar yazılamaz.
+if [ ! -w . ] || { [ -e .env ] && [ ! -w .env ]; }; then
+  dur "Bu klasöre yazma izniniz yok. Sahibini kendiniz yapıp yeniden çalıştırın: sudo chown -R \"\$USER\": \"$PWD\""
+fi
+
+# Derleme sırasında bellek biterse Linux aynı sunucudaki başka programları (ör. SQL Server) kapatabilir.
+bellek=$(awk '/^(MemAvailable|SwapFree)/ {t += $2} END {print int(t / 1024)}' /proc/meminfo)
+if [ "$bellek" -lt 2000 ]; then
+  evet "Boş bellek ve takas alanı toplam $bellek MB. Derleme için en az 2000 MB önerilir; yetmezse sunucudaki başka programlar kapanabilir. Yine de sürdürülsün mü?" h || dur "Takas alanı ekleyip yeniden çalıştırın (README: Kurulum)."
+fi
+
 if [ ! -f .env ]; then
   (umask 077 && cp .env.example .env)
   printf 'KURULUM_YARIM=1\n' >> .env
@@ -127,7 +138,8 @@ if [ -z "$site" ]; then docker compose --profile https rm -sf https >/dev/null 2
 
 printf '\nUygulama kuruluyor...\n'
 # Önce hazırlanır: internet kesilirse çalışan sürüm olduğu gibi kalır.
-docker compose build || dur "Uygulama hazırlanamadı; çalışan bir sürüm varsa o açık kaldı. İnternet bağlantısını denetleyip yeniden çalıştırın: ./kur.sh"
+# Parçalar birer birer derlenir: aynı anda derlenince bellek yetmeyebilir.
+for parca in aktarim api web; do docker compose build "$parca" || dur "Uygulama hazırlanamadı; çalışan bir sürüm varsa o açık kaldı. İnternet bağlantısını denetleyip yeniden çalıştırın: ./kur.sh"; done
 docker compose up -d --wait || dur "Uygulama açılmadı. Yukarıda 'port is already allocated' yazıyorsa o numarayı başka bir program kullanıyor: ./kur.sh ayarlar ile değiştirin. Ayrıntı: docker compose logs --tail 50"
 kod=0
 docker compose exec api node kurulum.mjs || kod=$?

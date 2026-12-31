@@ -49,6 +49,8 @@ Kurulum kendi yığınında durur, sunucudaki başka Docker programlarına dokun
 
 Uygulama `http://sunucu:8090` adresinde açılır ve sunucu yeniden başlayınca kendiliğinden kalkar. Kurulum yarıda kalırsa `./kur.sh` kaldığı yerden sürdürür.
 
+- **"Bu klasöre yazma izniniz yok":** proje `sudo` ile indirilmiştir. Klasörün içinde `sudo chown -R "$USER": .` çalıştırın.
+- **Boş bellek azsa** derlemeden önce 4 GB takas alanı ekleyin: `sudo fallocate -l 4G /takas && sudo chmod 600 /takas && sudo mkswap /takas && sudo swapon /takas`. Sunucu yeniden başlayınca kapanır; kalıcı olması için `/etc/fstab` dosyasına `/takas none swap sw 0 0` satırı eklenir.
 - **Ayarları değiştirmek:** `./kur.sh ayarlar`. Değişmeyecek bölümleri Enter ile geçin.
 - **SQL Server aynı Ubuntu'daysa** adres olarak `localhost` değil sunucunun ağ adresini yazın.
 - **SQL Server tarafında** TCP/IP ve karma oturum (SQL Server authentication) açık olmalı, güvenlik duvarı Ubuntu'nun adresine 1433 izni vermeli.
